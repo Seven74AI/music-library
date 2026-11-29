@@ -8,11 +8,8 @@ function makeRequest(cookie?: string) {
 }
 
 describe("getTheme", () => {
-  test("returns null when there is no Cookie header", () => {
+  test("returns null when the Cookie header is missing or has no en_theme key", () => {
     expect(getTheme(makeRequest())).toBeNull();
-  });
-
-  test("returns null when the Cookie header has no en_theme key", () => {
     expect(getTheme(makeRequest("foo=bar"))).toBeNull();
   });
 

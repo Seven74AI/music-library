@@ -8,15 +8,9 @@ describe("coverImageUrl", () => {
     );
   });
 
-  test("returns empty string when objectKey is null", () => {
+  test("returns empty string when objectKey is null, undefined, or empty", () => {
     expect(coverImageUrl(null, 128)).toBe("");
-  });
-
-  test("returns empty string when objectKey is undefined", () => {
     expect(coverImageUrl(undefined, 128)).toBe("");
-  });
-
-  test("returns empty string when objectKey is empty string", () => {
     expect(coverImageUrl("", 128)).toBe("");
   });
 });
