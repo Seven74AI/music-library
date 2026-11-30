@@ -120,7 +120,7 @@ export async function promoteOnRepeatSnapshot(
   }
 
   const targetPlaylist = await prisma.userPlaylist.findFirst({
-    where: { id: input.targetPlaylistId, ownerId: input.userId },
+    where: { id: input.targetPlaylistId, ownerId: input.userId, deletedAt: null },
     select: { id: true, title: true },
   });
   if (!targetPlaylist) {

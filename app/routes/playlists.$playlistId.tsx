@@ -33,6 +33,10 @@ import {
   applyBulkQueueAction as applyBulkQueueActionToQueue,
   type BulkQueueAction,
 } from "#app/features/queue/bulk-queue-action.ts";
+import {
+  recordUsageEvent,
+  USAGE_EVENT_TYPES,
+} from "#app/features/usage-analytics/record-usage.server.ts";
 import { type FullTrack } from "#app/types/frontend/shared.ts";
 import { getUserIdOrNull, requireUserId } from "#app/utils/auth.server.ts";
 import { SHARED_PLAYLIST_VISIBILITIES } from "#app/utils/shared-playlist-access.server.ts";
@@ -94,8 +98,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const userId = await getUserIdOrNull(request);
   // Fetched without an owner filter: the owner/viewer/404 branching happens
   // below (ADR-045). A PRIVATE playlist is indistinguishable from a missing one.
-  const playlistMeta = await prisma.userPlaylist.findUnique({
-    where: { id: params.playlistId },
+  const playlistMeta = await prisma.userPlaylist.findFirst({
+    where: { id: params.playlistId, deletedAt: null },
     select: {
       id: true,
       title: true,
@@ -173,7 +177,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   // Get user's playlists for TrackListItem component
   const userPlaylists = await prisma.userPlaylist.findMany({
-    where: { ownerId: userId },
+    where: { ownerId: userId, deletedAt: null },
     select: {
       id: true,
       title: true,
@@ -240,11 +244,24 @@ export async function action({ request, params }: Route.ActionArgs) {
 
   if (intent === "delete") {
     try {
-      await prisma.userPlaylist.delete({
+      // Soft delete: the row (and its tracks) stay until the retention
+      // sweeper purges it. Already-deleted rows are treated as not found.
+      const existing = await prisma.userPlaylist.findFirst({
+        where: { id: params.playlistId, ownerId: userId, deletedAt: null },
+        select: { title: true },
+      });
+      if (!existing) return redirect("/playlists");
+      await prisma.userPlaylist.update({
         where: {
           id: params.playlistId,
           ownerId: userId,
         },
+        data: { deletedAt: new Date() },
+      });
+      await recordUsageEvent({
+        type: USAGE_EVENT_TYPES.playlist_deleted,
+        userId,
+        meta: { playlistId: params.playlistId, title: existing.title },
       });
     } catch (error) {
       // Playlist already gone (concurrent delete) or not owned — treat as

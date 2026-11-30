@@ -101,7 +101,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
 
   const playlists = await prisma.userPlaylist.findMany({
-    where: { ownerId: userId },
+    where: { ownerId: userId, deletedAt: null },
     select: {
       id: true,
       title: true,

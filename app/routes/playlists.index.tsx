@@ -78,6 +78,7 @@ export async function loader({ request, url }: Route.LoaderArgs) {
 
     const where: Prisma.UserPlaylistWhereInput = {
       ownerId: userId,
+      deletedAt: null,
       ...(q
         ? {
             OR: [{ title: { contains: q } }, { description: { contains: q } }],

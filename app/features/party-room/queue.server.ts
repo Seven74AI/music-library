@@ -178,7 +178,7 @@ export async function addPlaylistToQueue({
   }
 
   const playlist = await prisma.userPlaylist.findFirst({
-    where: { id: playlistId, ownerId: actor.userId },
+    where: { id: playlistId, ownerId: actor.userId, deletedAt: null },
     include: {
       tracks: {
         orderBy: { position: "asc" },

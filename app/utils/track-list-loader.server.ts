@@ -7,7 +7,7 @@ export async function loadUserPlaylists(userId: string | null) {
   }
 
   return prisma.userPlaylist.findMany({
-    where: { ownerId: userId },
+    where: { ownerId: userId, deletedAt: null },
     select: {
       id: true,
       title: true,

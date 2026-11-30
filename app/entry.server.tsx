@@ -109,6 +109,16 @@ if (process.env.NODE_ENV !== "test") {
   );
 }
 
+// Playlist retention: hard-delete soft-deleted playlists after 7 days.
+if (process.env.NODE_ENV !== "test") {
+  void import("./features/playlists/playlist-retention-sweeper.server.ts").then(
+    ({ startPlaylistRetentionSweeper, stopPlaylistRetentionSweeper }) => {
+      registerInProcessJobStopper("playlist-retention", stopPlaylistRetentionSweeper);
+      startPlaylistRetentionSweeper();
+    },
+  );
+}
+
 // Upload-progress TTL sweeper: reclaim abandoned in-memory upload sessions so
 // their audio buffers cannot accumulate without bound. No-op when the Redis
 // backend is configured (EXPIRE handles TTL there). See ADR-038.

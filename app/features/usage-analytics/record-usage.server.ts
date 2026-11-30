@@ -7,6 +7,7 @@ export const USAGE_EVENT_TYPES = {
   library_add: "library_add",
   play_started: "play_started",
   play_completed: "play_completed",
+  playlist_deleted: "playlist_deleted",
 } as const;
 
 export type UsageEventType = (typeof USAGE_EVENT_TYPES)[keyof typeof USAGE_EVENT_TYPES];
@@ -17,6 +18,7 @@ export const USAGE_METRICS = {
   library_adds: "library_adds",
   plays_started: "plays_started",
   plays_completed: "plays_completed",
+  playlist_deletions: "playlist_deletions",
   dau: "dau",
 } as const;
 
@@ -28,6 +30,7 @@ const EVENT_TO_METRIC: Record<UsageEventType, UsageMetric> = {
   library_add: USAGE_METRICS.library_adds,
   play_started: USAGE_METRICS.plays_started,
   play_completed: USAGE_METRICS.plays_completed,
+  playlist_deleted: USAGE_METRICS.playlist_deletions,
 };
 
 /**
