@@ -4,7 +4,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { act } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AlbumAutocomplete } from "./album-autocomplete";
 
 const searchLoad = vi.hoisted(() => vi.fn());
@@ -104,18 +105,25 @@ beforeEach(() => {
   installFetchMock();
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 function albumInput() {
   return screen.getByRole("combobox", { name: /^album$/i });
 }
 
 test("shows a parent-supplied album name immediately and does not fetch", async () => {
+  vi.useFakeTimers();
   const onChange = vi.fn();
   const fetchMock = vi.mocked(fetch);
   render(<AlbumAutocomplete value="album-ozoror" albumName="Ozoror" onChange={onChange} />);
 
   expect(albumInput()).toHaveValue("Ozoror");
   expect(albumInput()).toBeEnabled();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
   expect(fetchMock).not.toHaveBeenCalled();
   expect(onChange).not.toHaveBeenCalled();
 });

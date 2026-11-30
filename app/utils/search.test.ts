@@ -2,7 +2,7 @@
  * Unit tests for search functionality
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { USAGE_EVENT_TYPES } from "#app/features/usage-analytics/record-usage.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import {
@@ -1258,7 +1258,15 @@ describe("Search Utilities", () => {
         },
       });
 
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      // Poll until the FTS index reflects the inserted rows (track + album).
+      await vi.waitFor(
+        async () => {
+          const probe = await searchAll(stamp, 10, undefined, "all");
+          expect(probe.results.some((r) => r.type === "track" && r.id === track.id)).toBe(true);
+          expect(probe.results.some((r) => r.type === "album")).toBe(true);
+        },
+        { timeout: 5000, interval: 50 },
+      );
 
       const page1 = await searchAll(stamp, 2, undefined, "all");
       expect(page1.results).toHaveLength(2);
