@@ -209,7 +209,7 @@ export async function action({ request }: Route.ActionArgs) {
 
       // Verify ownership of target playlist
       const targetPlaylist = await prisma.userPlaylist.findFirst({
-        where: { id: targetPlaylistId, ownerId: userId },
+        where: { id: targetPlaylistId, ownerId: userId, deletedAt: null },
         select: { id: true, title: true },
       });
 

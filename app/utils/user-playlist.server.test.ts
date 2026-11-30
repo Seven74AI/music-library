@@ -171,7 +171,7 @@ describe("createUserPlaylistWithTrack", () => {
 
     expect(prisma.$transaction).toHaveBeenCalled();
     expect(prisma.userPlaylist.update).toHaveBeenCalledWith({
-      where: { id: "playlist-1", ownerId: "user-1" },
+      where: { id: "playlist-1", ownerId: "user-1", deletedAt: null },
       data: { updatedAt: expect.any(Date) },
     });
     expect(result).toEqual({
@@ -271,7 +271,7 @@ describe("addTrackToUserPlaylist", () => {
 
     expect(result).toEqual({ status: "success", playlistTitle: "My Playlist" });
     expect(prisma.userPlaylist.update).toHaveBeenCalledWith({
-      where: { id: "playlist-1", ownerId: "user-1" },
+      where: { id: "playlist-1", ownerId: "user-1", deletedAt: null },
       data: { updatedAt: expect.any(Date) },
     });
   });
@@ -364,7 +364,7 @@ describe("removeTrackFromUserPlaylist", () => {
       where: { playlistId: "playlist-1", trackId: "track-1" },
     });
     expect(prisma.userPlaylist.update).toHaveBeenCalledWith({
-      where: { id: "playlist-1", ownerId: "user-1" },
+      where: { id: "playlist-1", ownerId: "user-1", deletedAt: null },
       data: { updatedAt: expect.any(Date) },
     });
   });

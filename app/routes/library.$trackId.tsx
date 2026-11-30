@@ -232,6 +232,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     prisma.userPlaylist.findMany({
       where: {
         ownerId: userId,
+        deletedAt: null,
         tracks: { some: { trackId: trackRaw.id } },
       },
       select: { id: true, title: true },

@@ -393,9 +393,12 @@ model UserPlaylist {
   owner       User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   tracks      UserPlaylistTrack[]
   visibility  Visibility          @default(PRIVATE)
+  /// Soft delete; the retention sweeper hard-deletes after 7 days.
+  deletedAt   DateTime?
 
   @@index([ownerId])
   @@index([ownerId, updatedAt])
+  @@index([deletedAt])
 }
 
 /// Frozen monthly top tracks by play_completed (ADR-024). Not a UserPlaylist.

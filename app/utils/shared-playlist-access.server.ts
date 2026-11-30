@@ -11,9 +11,12 @@ export const SHARED_PLAYLIST_VISIBILITIES = ["PUBLIC", "UNLISTED"] as const;
 /** `UserPlaylist` where-fragment: playlists any logged-in user may read/play. */
 export const sharedPlaylistWhere = {
   visibility: { in: [...SHARED_PLAYLIST_VISIBILITIES] },
+  deletedAt: null,
 };
 
 /** `UserPlaylist` where-fragment: owned by `userId`, or shared. */
 export function ownedOrSharedPlaylistWhere(userId: string) {
-  return { OR: [{ ownerId: userId }, sharedPlaylistWhere] };
+  return {
+    OR: [{ ownerId: userId, deletedAt: null }, sharedPlaylistWhere],
+  };
 }

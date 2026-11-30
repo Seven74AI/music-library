@@ -54,7 +54,7 @@ export async function userPlaylistTitleTaken({
   }
 
   const playlists = await prisma.userPlaylist.findMany({
-    where: { ownerId: userId },
+    where: { ownerId: userId, deletedAt: null },
     select: { id: true, title: true },
   });
 
@@ -170,7 +170,7 @@ export async function createUserPlaylistWithTrack({
       });
 
       await tx.userPlaylist.update({
-        where: { id: created.id, ownerId: userId },
+        where: { id: created.id, ownerId: userId, deletedAt: null },
         data: { updatedAt: new Date() },
       });
 
@@ -206,7 +206,7 @@ export async function bumpUserPlaylistUpdatedAt({
   userId: string;
 }): Promise<void> {
   await prisma.userPlaylist.update({
-    where: { id: playlistId, ownerId: userId },
+    where: { id: playlistId, ownerId: userId, deletedAt: null },
     data: { updatedAt: new Date() },
   });
 }
@@ -252,7 +252,7 @@ export async function addTrackToUserPlaylist({
   forceDuplicate = false,
 }: AddTrackToUserPlaylistInput): Promise<AddTrackToUserPlaylistResult> {
   const playlist = await prisma.userPlaylist.findFirst({
-    where: { id: playlistId, ownerId: userId },
+    where: { id: playlistId, ownerId: userId, deletedAt: null },
     select: { id: true, title: true },
   });
 
@@ -319,7 +319,7 @@ export async function removeTrackFromUserPlaylist({
   trackId,
 }: RemoveTrackFromUserPlaylistInput): Promise<RemoveTrackFromUserPlaylistResult> {
   const playlist = await prisma.userPlaylist.findFirst({
-    where: { id: playlistId, ownerId: userId },
+    where: { id: playlistId, ownerId: userId, deletedAt: null },
     select: { id: true, title: true },
   });
 

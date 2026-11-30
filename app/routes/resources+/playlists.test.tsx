@@ -46,7 +46,7 @@ describe("playlists loader", () => {
 
     expect(response.data).toEqual({ playlists: [] });
     expect(prisma.userPlaylist.findMany).toHaveBeenCalledWith({
-      where: { ownerId: "user-1" },
+      where: { ownerId: "user-1", deletedAt: null },
       select: {
         id: true,
         title: true,
