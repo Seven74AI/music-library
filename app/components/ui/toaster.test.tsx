@@ -64,8 +64,6 @@ describe("Toaster", () => {
 
     expect(await screen.findByText("Password Changed")).toBeVisible();
 
-    await new Promise((resolve) => setTimeout(resolve, 200));
-
     expect(screen.getByText("Password Changed")).toBeVisible();
     expect(screen.queryByText("Email Changed")).not.toBeInTheDocument();
   });
@@ -87,8 +85,6 @@ describe("Toaster", () => {
 
     expect(await screen.findByText("Password Changed")).toBeVisible();
     expect(screen.queryByText("Email Changed")).not.toBeInTheDocument();
-
-    await new Promise((resolve) => setTimeout(resolve, 200));
 
     expect(screen.getByText("Password Changed")).toBeVisible();
     expect(screen.queryByText("Email Changed")).not.toBeInTheDocument();

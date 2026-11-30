@@ -4,7 +4,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { act } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ArtistAutocomplete } from "./artist-autocomplete";
 
 const searchLoad = vi.hoisted(() => vi.fn());
@@ -67,6 +68,10 @@ beforeEach(() => {
   installFetchMock();
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 function artistInput() {
   return screen.getByRole("combobox", { name: /artist/i });
 }
@@ -75,14 +80,20 @@ test("shows the artist name for the provided id without clearing it", async () =
   const onChange = vi.fn();
   render(<ArtistAutocomplete value="artist-meryl" onChange={onChange} />);
 
+  // The id lookup resolves via real Response streams, so wait for it with
+  // real timers, then drive the search debounce window with fake timers.
   expect(await screen.findByDisplayValue("Meryl")).toBe(artistInput());
   expect(onChange).not.toHaveBeenCalled();
 
-  await new Promise((resolve) => setTimeout(resolve, 350));
+  vi.useFakeTimers();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
   expect(searchLoad).not.toHaveBeenCalled();
 });
 
 test("shows a parent-supplied artist name immediately and does not fetch", async () => {
+  vi.useFakeTimers();
   const onChange = vi.fn();
   const fetchMock = vi.mocked(fetch);
   render(
@@ -90,7 +101,9 @@ test("shows a parent-supplied artist name immediately and does not fetch", async
   );
 
   expect(artistInput()).toHaveValue("Meryl");
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
   expect(fetchMock).not.toHaveBeenCalled();
   expect(onChange).not.toHaveBeenCalled();
 });

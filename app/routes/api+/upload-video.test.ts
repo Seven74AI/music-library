@@ -34,25 +34,35 @@ let webm!: Buffer;
 
 function ffmpegMake(name: string, codecArgs: string[]) {
   const out = join(dir, name);
-  const r = spawnSync(
-    "ffmpeg",
-    [
-      "-y",
-      "-f",
-      "lavfi",
-      "-i",
-      "testsrc=duration=1:size=160x120:rate=10",
-      "-f",
-      "lavfi",
-      "-i",
-      "sine=frequency=440:duration=1",
-      ...codecArgs,
-      out,
-    ],
-    { stdio: "ignore" },
-  );
-  expect(r.status).toBe(0);
-  return readFileSync(out);
+  const args = [
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc=duration=1:size=160x120:rate=10",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=frequency=440:duration=1",
+    ...codecArgs,
+    out,
+  ];
+  // spawnSync().status is null when the child is killed by a signal (e.g.
+  // OOM under CI load) or fails to spawn. Retry once, then fail explicitly.
+  let lastFailure = "";
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const r = spawnSync("ffmpeg", args, { stdio: "ignore" });
+    if (r.error) {
+      lastFailure = `spawn error: ${r.error.message}`;
+    } else if (r.status === null) {
+      lastFailure = `killed by signal ${r.signal ?? "unknown"}`;
+    } else if (r.status !== 0) {
+      lastFailure = `exited with status ${r.status}`;
+    } else {
+      return readFileSync(out);
+    }
+  }
+  throw new Error(`ffmpeg synthesis of ${name} failed: ${lastFailure}`);
 }
 
 beforeAll(() => {
