@@ -273,8 +273,8 @@ importers:
         specifier: ^1.12.0
         version: 1.12.1(supports-color@5.5.0)
       music-metadata:
-        specifier: ^12.7.0
-        version: 12.7.0(supports-color@5.5.0)
+        specifier: ^12.8.1
+        version: 12.8.1(supports-color@5.5.0)
       openimg:
         specifier: ^1.1.0
         version: 1.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.5(@types/node@26.6.6))
@@ -5282,8 +5282,8 @@ packages:
       vite:
         optional: true
 
-  music-metadata@12.7.0:
-    resolution: {integrity: sha512-E+cJkyXLFjVOhxl1C1Yw67Hrj3QaeW19908WOSJQrM0qDf0nm4fDc3zWhZFX6MWaXstkfykLYi/61YqOEw7KHg==}
+  music-metadata@12.8.1:
+    resolution: {integrity: sha512-05IsU5IzAlMfW2chAwmp+JsYh6ldJ6zQ1Hp8X8ncCjtwvU8CWeSapkvu1259uwrCICy7N+oUFRw8oAGlEvWIlA==}
     engines: {node: '>=22'}
 
   mute-stream@3.0.0:
@@ -11452,7 +11452,7 @@ snapshots:
       - '@types/node'
       - supports-color
 
-  music-metadata@12.7.0(supports-color@5.5.0):
+  music-metadata@12.8.1(supports-color@5.5.0):
     dependencies:
       '@borewit/text-codec': 0.2.3
       '@tokenizer/token': 0.3.0
