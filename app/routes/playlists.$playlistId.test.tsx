@@ -159,7 +159,7 @@ describe("playlists.$playlistId action — updatedAt bump", () => {
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       expect(txDeleteMany).toHaveBeenCalled();
       expect(txPlaylistUpdate).toHaveBeenCalledWith({
-        where: { id: "playlist-1", ownerId: "user-1" },
+        where: { id: "playlist-1", ownerId: "user-1", deletedAt: null },
         data: { updatedAt: expect.any(Date) },
       });
       expect(bumpUserPlaylistUpdatedAt).not.toHaveBeenCalled();

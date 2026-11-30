@@ -255,14 +255,21 @@ export async function action({ request, params }: Route.ActionArgs) {
         where: {
           id: params.playlistId,
           ownerId: userId,
+          deletedAt: null,
         },
         data: { deletedAt: new Date() },
       });
-      await recordUsageEvent({
-        type: USAGE_EVENT_TYPES.playlist_deleted,
-        userId,
-        meta: { playlistId: params.playlistId, title: existing.title },
-      });
+      // The delete already committed; a failed analytics write must not
+      // turn it into an error response.
+      try {
+        await recordUsageEvent({
+          type: USAGE_EVENT_TYPES.playlist_deleted,
+          userId,
+          meta: { playlistId: params.playlistId, title: existing.title },
+        });
+      } catch (eventError) {
+        console.error("Failed to record playlist_deleted event:", eventError);
+      }
     } catch (error) {
       // Playlist already gone (concurrent delete) or not owned — treat as
       // success rather than 500ing on Prisma's P2025.
@@ -339,6 +346,7 @@ export async function action({ request, params }: Route.ActionArgs) {
         where: {
           id: params.playlistId,
           ownerId: userId,
+          deletedAt: null,
         },
         data: {
           title: newTitle,
@@ -382,7 +390,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     try {
       await prisma.userPlaylist.update({
-        where: { id: params.playlistId, ownerId: userId },
+        where: { id: params.playlistId, ownerId: userId, deletedAt: null },
         data: { visibility },
       });
     } catch (error) {
@@ -447,6 +455,7 @@ export async function action({ request, params }: Route.ActionArgs) {
         playlist: {
           id: params.playlistId,
           ownerId: userId,
+          deletedAt: null,
         },
       },
       select: { id: true },
@@ -477,6 +486,7 @@ export async function action({ request, params }: Route.ActionArgs) {
             playlist: {
               ownerId: userId,
               id: params.playlistId,
+              deletedAt: null,
             },
           },
           data: { position },
@@ -525,6 +535,7 @@ export async function action({ request, params }: Route.ActionArgs) {
         playlist: {
           ownerId: userId,
           id: params.playlistId,
+          deletedAt: null,
         },
       },
     });
@@ -628,6 +639,7 @@ export async function action({ request, params }: Route.ActionArgs) {
             playlist: {
               ownerId: userId,
               id: params.playlistId,
+              deletedAt: null,
             },
           },
         });
@@ -654,13 +666,13 @@ export async function action({ request, params }: Route.ActionArgs) {
             where: {
               id: { in: idChunk },
               playlistId: params.playlistId,
-              playlist: { ownerId: userId },
+              playlist: { ownerId: userId, deletedAt: null },
             },
           });
         }
 
         await tx.userPlaylist.update({
-          where: { id: params.playlistId, ownerId: userId },
+          where: { id: params.playlistId, ownerId: userId, deletedAt: null },
           data: { updatedAt: new Date() },
         });
       });

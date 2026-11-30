@@ -27,7 +27,7 @@ export async function loader({ request, url }: { request: Request; url: URL }) {
     const playlistTracksRaw = await prisma.userPlaylistTrack.findMany({
       where: {
         playlistId: query.playlistId,
-        playlist: { ownerId: userId }, // Ensure user owns the playlist
+        playlist: { ownerId: userId, deletedAt: null }, // Ensure user owns a live playlist
       },
       include: {
         track: isMinimal

@@ -170,7 +170,7 @@ export async function createUserPlaylistWithTrack({
       });
 
       await tx.userPlaylist.update({
-        where: { id: created.id, ownerId: userId },
+        where: { id: created.id, ownerId: userId, deletedAt: null },
         data: { updatedAt: new Date() },
       });
 
@@ -206,7 +206,7 @@ export async function bumpUserPlaylistUpdatedAt({
   userId: string;
 }): Promise<void> {
   await prisma.userPlaylist.update({
-    where: { id: playlistId, ownerId: userId },
+    where: { id: playlistId, ownerId: userId, deletedAt: null },
     data: { updatedAt: new Date() },
   });
 }

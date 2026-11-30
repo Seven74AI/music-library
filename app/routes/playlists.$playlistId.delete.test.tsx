@@ -50,7 +50,7 @@ describe("playlists.$playlistId delete action (soft delete)", () => {
       }),
     );
     expect(prisma.userPlaylist.update).toHaveBeenCalledWith({
-      where: { id: "playlist-1", ownerId: "user-1" },
+      where: { id: "playlist-1", ownerId: "user-1", deletedAt: null },
       data: { deletedAt: expect.any(Date) },
     });
     expect(recordUsageEvent).toHaveBeenCalledWith({

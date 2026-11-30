@@ -106,7 +106,10 @@ describe("fetchPlaybackTracks", () => {
               playlists: {
                 some: {
                   playlist: {
-                    OR: [{ ownerId: "user-1" }, { visibility: { in: ["PUBLIC", "UNLISTED"] } }],
+                    OR: [
+                      { ownerId: "user-1", deletedAt: null },
+                      { visibility: { in: ["PUBLIC", "UNLISTED"] }, deletedAt: null },
+                    ],
                   },
                 },
               },
