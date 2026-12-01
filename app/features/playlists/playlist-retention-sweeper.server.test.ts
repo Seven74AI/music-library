@@ -3,7 +3,6 @@ import { prisma } from "#app/utils/db.server.ts";
 import { getInstanceInfo } from "#app/utils/litefs.server.ts";
 import {
   deleteExpiredPlaylists,
-  PLAYLIST_RETENTION_DAYS,
   startPlaylistRetentionSweeper,
   stopPlaylistRetentionSweeper,
 } from "./playlist-retention-sweeper.server.ts";
@@ -19,10 +18,6 @@ describe("playlist retention sweeper", () => {
     vi.mocked(prisma.userPlaylist.deleteMany).mockResolvedValue({ count: 2 } as never);
   });
   afterEach(() => stopPlaylistRetentionSweeper());
-
-  test("retention is 7 days", () => {
-    expect(PLAYLIST_RETENTION_DAYS).toBe(7);
-  });
 
   test("deletes only rows soft-deleted before now - 7 days", async () => {
     const now = new Date("2026-11-30T00:00:00.000Z");
