@@ -1,4 +1,4 @@
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { QueueTable } from "#app/components/dashboard/queue-table.tsx";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
 import { requireCuratorOrAdmin } from "#app/utils/permissions.server.ts";

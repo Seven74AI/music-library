@@ -4,7 +4,7 @@
  * See: docs/specs/admin-database-quality.md
  */
 
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { Link, useSearchParams } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary";
 import { HealthScoreRing } from "#app/components/admin/health-score-ring.tsx";

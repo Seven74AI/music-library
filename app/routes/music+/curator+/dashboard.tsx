@@ -1,4 +1,4 @@
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { ActivityTab } from "#app/components/dashboard/activity-tab.tsx";

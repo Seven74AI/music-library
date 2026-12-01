@@ -168,7 +168,6 @@ describe("dependabot config", () => {
       "react-router": "react-router",
       "@react-router/express": "react-router",
       "@react-router/dev": "react-router",
-      "@remix-run/server-runtime": "react-router",
       "@playwright/test": "testing",
       vitest: "testing",
       "@vitest/coverage-v8": "testing",
