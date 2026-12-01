@@ -42,3 +42,6 @@ ci-and-build.sh
 run-ci.sh
 .eslintcache
 prisma/test.db
+
+# BMAD
+/_bmad-output/
