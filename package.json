@@ -209,6 +209,10 @@
   },
   "overrides": {
     "@hono/node-server": ">=1.19.13",
+    "cross-spawn": "^7.1.2",
+    "npm-run-all": {
+      "cross-spawn": "^6.0.10"
+    },
     "shell-quote": ">=1.11.0",
     "turbo-stream": ">=3.0.0",
     "uuid": ">=11.1.1",
