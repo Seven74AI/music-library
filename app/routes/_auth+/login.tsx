@@ -1,6 +1,6 @@
 import { getFormProps, getInputProps, useForm } from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod/v4";
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { useOptimistic, useState, useTransition } from "react";
 import { data, Form, Link, useNavigate, useSearchParams } from "react-router";

@@ -1,6 +1,6 @@
 import { getFormProps, getInputProps, useForm } from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod/v4";
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { Form, useSearchParams } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
 import { ErrorList, OTPField } from "#app/components/forms.tsx";

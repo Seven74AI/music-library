@@ -1,6 +1,6 @@
 import { getFormProps, getInputProps, useForm } from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod/v4";
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { data, redirect, Form, Link } from "react-router";
 import { ErrorList, Field } from "#app/components/forms.tsx";
 import { Button } from "#app/components/ui/button.tsx";
