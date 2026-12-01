@@ -1,4 +1,4 @@
-import { generateRobotsTxt } from "@nasa-gcn/remix-seo";
+import { generateRobotsTxt } from "#app/utils/seo.ts";
 import { getDomainUrl } from "#app/utils/misc.tsx";
 import { type Route } from "./+types/robots[.]txt.ts";
 

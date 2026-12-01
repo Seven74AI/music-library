@@ -1,5 +1,5 @@
 // TEST FILE — see db-backup.test.tsx for unit tests
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { data, Form, useActionData, useNavigation } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary";
 import { Spacer } from "#app/components/spacer.tsx";

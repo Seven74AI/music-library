@@ -1,4 +1,4 @@
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { data, Form, Link, useFetcher, useSearchParams } from "react-router";
 import { useState, useEffect, useRef } from "react";
 import { GeneralErrorBoundary } from "#app/components/error-boundary";

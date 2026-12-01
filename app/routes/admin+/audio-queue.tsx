@@ -1,5 +1,5 @@
 // TEST FILE — see audio-queue.test.tsx for unit tests
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { data, Form, Link, useSearchParams } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary";
 import { Spacer } from "#app/components/spacer.tsx";

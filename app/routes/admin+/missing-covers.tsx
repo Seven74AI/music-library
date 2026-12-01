@@ -1,5 +1,5 @@
 // Admin dashboard for detecting and managing tracks/albums with missing cover images
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { data, Form, Link, useSearchParams } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary";
 import { Spacer } from "#app/components/spacer.tsx";

@@ -1,5 +1,5 @@
 import { invariantResponse } from "@epic-web/invariant";
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { redirect, Form, Link, useFetcher, useSearchParams, useSubmit } from "react-router";
 import { Field } from "#app/components/forms.tsx";
 import { OfflineAwareErrorBoundary } from "#app/components/offline/offline-aware-error-boundary.tsx";
