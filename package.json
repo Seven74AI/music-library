@@ -210,8 +210,11 @@
   "overrides": {
     "@hono/node-server": ">=1.19.13",
     "cross-spawn": "^7.1.2",
+    "glob": "$glob",
+    "minimatch": "^11.0.9",
     "npm-run-all": {
-      "cross-spawn": "^6.0.10"
+      "cross-spawn": "^6.0.10",
+      "minimatch": "^3.1.5"
     },
     "shell-quote": ">=1.11.0",
     "turbo-stream": ">=3.0.0",
