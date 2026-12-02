@@ -3,7 +3,7 @@
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { createMemoryRouter, Link, RouterProvider, useLoaderData, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   KaraokeEditor,
@@ -75,30 +75,53 @@ function Where() {
   return <div data-testid="where">{useLocation().pathname}</div>;
 }
 
+/** Mimics the editor route: loader picks the version per `:versionId`, keyed by id + job status. */
+function EditorRoute({ currentVersionId }: { currentVersionId: string | null }) {
+  const v = useLoaderData() as KaraokeEditorVersion;
+  return (
+    <>
+      <Link to="/library/t1">← track</Link>
+      <KaraokeEditor
+        key={`${v.id}:${v.jobStatus}`}
+        trackId="t1"
+        version={v}
+        versions={versions}
+        currentVersionId={currentVersionId}
+      />
+      <Where />
+    </>
+  );
+}
+
+/**
+ * Data router harness (useBlocker needs one). `db` holds versions by id; ids not in it
+ * load as a copy of v1 (e.g. the new version after Save), with job status null like a
+ * manual edit.
+ */
 function renderEditor(
   overrides: Partial<KaraokeEditorVersion> = {},
   currentVersionId: string | null = "v0",
+  db: Record<string, KaraokeEditorVersion> = {},
 ) {
-  return render(
-    <MemoryRouter initialEntries={["/library/t1/karaoke/v1"]}>
-      <Routes>
-        <Route
-          path="/library/:trackId/karaoke/:versionId"
-          element={
-            <>
-              <KaraokeEditor
-                trackId="t1"
-                version={{ ...version, ...overrides }}
-                versions={versions}
-                currentVersionId={currentVersionId}
-              />
-              <Where />
-            </>
-          }
-        />
-      </Routes>
-    </MemoryRouter>,
+  const first = { ...version, ...overrides };
+  db.v1 ??= first;
+  const loadVersion = (id: string) => db[id] ?? { ...first, id, jobStatus: null };
+  const router = createMemoryRouter(
+    [
+      {
+        id: "editor",
+        path: "/library/:trackId/karaoke/:versionId",
+        loader: ({ params }) => loadVersion(params.versionId!),
+        element: <EditorRoute currentVersionId={currentVersionId} />,
+      },
+      { path: "/library/:trackId", element: <Where /> },
+    ],
+    {
+      initialEntries: ["/library/t1/karaoke/v1"],
+      hydrationData: { loaderData: { editor: first } },
+    },
   );
+  return { ...render(<RouterProvider router={router} />), router };
 }
 
 function bodyOf(url: string) {
@@ -115,12 +138,17 @@ async function savedLines(user: ReturnType<typeof userEvent.setup>): Promise<any
 }
 
 beforeEach(() => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   fetchMock.mockReset();
   resolveMock.mockReset();
   resolveMock.mockResolvedValue("https://cdn.example/t1.mp3");
   vi.stubGlobal("fetch", fetchMock);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+});
 
 test("renders lines as compact word chips, with a single selected-word editor", async () => {
   const user = userEvent.setup();
@@ -362,4 +390,172 @@ test("selection clears after deleting the selected word", async () => {
   for (const chip of screen.getAllByRole("button", { name: /^Select word/ })) {
     expect(chip).toHaveAttribute("aria-pressed", "false");
   }
+});
+
+/** Stub the audio clock: reads return `now`, writes are recorded. */
+function stubAudioTime(audio: HTMLAudioElement, now: number) {
+  const setter = vi.fn();
+  Object.defineProperty(audio, "currentTime", { configurable: true, get: () => now, set: setter });
+  return setter;
+}
+
+async function deleteWord(user: ReturnType<typeof userEvent.setup>, id: string) {
+  await selectWord(user, id);
+  await user.click(screen.getByRole("button", { name: `Delete word ${id}` }));
+}
+
+test("save keeps my place: audio time, selected word and scroll survive the remount", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
+  const user = userEvent.setup();
+  const { container } = renderEditor();
+  await selectWord(user, "1.2");
+  await user.click(screen.getByRole("button", { name: "Start later 1.2" })); // unsaved edit
+  stubAudioTime(container.querySelector("audio")!, 40);
+  Object.defineProperty(window, "scrollY", { configurable: true, value: 337 });
+
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v2"),
+  );
+  // The v2 editor is a fresh instance with the selection carried over.
+  expect(screen.getByRole("button", { name: /^Select word 1.2:/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(window.scrollTo).toHaveBeenCalledWith(0, 337);
+  // The time is applied once the new audio element has metadata, then only once.
+  const setter = stubAudioTime(container.querySelector("audio")!, 0);
+  fireEvent.loadedMetadata(container.querySelector("audio")!);
+  expect(setter).toHaveBeenCalledWith(40);
+  fireEvent.loadedMetadata(container.querySelector("audio")!);
+  expect(setter).toHaveBeenCalledTimes(1);
+  // No leave prompt for Save's own navigation.
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("save drops the selection when the saved version has no such word, but keeps time and scroll", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
+  const user = userEvent.setup();
+  const short = { ...version, id: "v2", jobStatus: null, lines: [version.lines[0]!] };
+  const { container } = renderEditor({}, "v0", { v2: short });
+  await selectWord(user, "2.1");
+  stubAudioTime(container.querySelector("audio")!, 12);
+  Object.defineProperty(window, "scrollY", { configurable: true, value: 90 });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v2"),
+  );
+  expect(screen.queryAllByTestId("selected-word-editor")).toHaveLength(0);
+  expect(window.scrollTo).toHaveBeenCalledWith(0, 90);
+  const setter = stubAudioTime(container.querySelector("audio")!, 0);
+  fireEvent.loadedMetadata(container.querySelector("audio")!);
+  expect(setter).toHaveBeenCalledWith(12);
+});
+
+test("a failed save stays put with edits intact", async () => {
+  fetchMock.mockImplementation(() => json({ success: false, error: "boom" }, 500));
+  const user = userEvent.setup();
+  renderEditor();
+  await deleteWord(user, "2.1");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v1");
+  expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
+  expect(window.scrollTo).not.toHaveBeenCalled();
+});
+
+test("leaving with unsaved edits asks first; Stay keeps edits, Leave navigates", async () => {
+  const user = userEvent.setup();
+  renderEditor();
+  await deleteWord(user, "2.1");
+
+  await user.click(screen.getByRole("link", { name: "← track" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getByText(/leave without saving/i)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Stay" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v1");
+  expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
+
+  // A history link to another version is guarded too.
+  const history = screen.getByRole("region", { name: "Version history" });
+  await user.click(within(history).getAllByRole("link")[1]!);
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v0"),
+  );
+});
+
+test("leaving without edits navigates directly", async () => {
+  const user = userEvent.setup();
+  renderEditor();
+  await user.click(screen.getByRole("link", { name: "← track" }));
+  await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/library/t1"));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("tab close/reload is guarded only while there are unsaved edits", async () => {
+  const user = userEvent.setup();
+  renderEditor();
+  const fire = () => {
+    const e = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  expect(fire()).toBe(false);
+  await deleteWord(user, "2.1");
+  expect(fire()).toBe(true);
+});
+
+test("same-path navigations (restore) are never blocked by unsaved edits", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, currentVersionId: "v1" }));
+  const user = userEvent.setup();
+  renderEditor();
+  await deleteWord(user, "2.1");
+  const history = screen.getByRole("region", { name: "Version history" });
+  await user.click(within(history).getByRole("button", { name: "Restore v1" }));
+  expect(await screen.findByText("Restored")).toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
+});
+
+test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps edits", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v3", jobId: "j1" }));
+  const user = userEvent.setup();
+  renderEditor();
+  await deleteWord(user, "2.1");
+
+  await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
+  );
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
+
+  await user.click(screen.getByRole("button", { name: "Re-align" }));
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: /discard edits and re-align/i,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v3"),
+  );
+  expect(bodyOf("/resources/karaoke/re-align").get("text")).toBe("hello big\nbye");
+  // The editor's own navigation does not trigger the leave prompt.
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("a finished generation job reloads the editor with the new lines", async () => {
+  const db: Record<string, KaraokeEditorVersion> = {
+    v1: { ...version, jobStatus: "processing", lines: [] },
+  };
+  const { router } = renderEditor({ jobStatus: "processing", lines: [] }, "v0", db);
+  expect(screen.queryAllByTestId("word-chip")).toHaveLength(0);
+  db.v1 = { ...version, jobStatus: "completed" };
+  await router.revalidate();
+  await waitFor(() => expect(screen.getAllByTestId("word-chip")).toHaveLength(3));
 });

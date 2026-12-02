@@ -1,6 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { Button } from "#app/components/ui/button.tsx";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link, useBlocker, useNavigate } from "react-router";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "#app/components/ui/alert-dialog.tsx";
+import { Button, buttonVariants } from "#app/components/ui/button.tsx";
 import { Label } from "#app/components/ui/label.tsx";
 import { Textarea } from "#app/components/ui/textarea.tsx";
 import { resolveTrackPlaybackSource } from "#app/features/offline-storage/resolve-playback-url.client.ts";
@@ -36,6 +46,21 @@ export type KaraokeVersionSummary = {
 };
 
 const VIDEO_DRIFT_SECONDS = 0.3;
+
+type Selection = { l: number; w: number };
+
+/**
+ * Editor place carried across the remount that follows a successful Save (the
+ * route keys the editor by version id + job status). Written only from client
+ * event handlers and consumed once by the editor of the saved version, so a
+ * later reload of that URL starts fresh.
+ */
+let pendingResume: {
+  versionId: string;
+  time: number;
+  selected: Selection | null;
+  scrollY: number;
+} | null = null;
 
 /** Keep the muted preview video within drift of the audio clock; never touches audio. */
 function syncVideo(video: HTMLVideoElement | null, audio: HTMLAudioElement, t: number) {
@@ -81,20 +106,43 @@ export function KaraokeEditor({
   currentVersionId: string | null;
 }) {
   const navigate = useNavigate();
+  // Read (not consumed) during render so StrictMode's double render sees the
+  // same value; consumed in the layout effect below.
+  const [resume] = useState(() => (pendingResume?.versionId === version.id ? pendingResume : null));
   const [lines, setLines] = useState<KaraokeLines>(version.lines);
   const [text, setText] = useState(version.lyricsText);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [playhead, setPlayhead] = useState<number | null>(null);
+  const [playhead, setPlayhead] = useState<number | null>(resume?.time ?? null);
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<{ l: number; w: number } | null>(null);
+  const [selected, setSelected] = useState<Selection | null>(() => {
+    const s = resume?.selected;
+    return s && version.lines[s.l]?.[s.w] ? s : null;
+  });
   const [peaks, setPeaks] = useState<number[]>([0.5]);
   const [duration, setDuration] = useState(0);
   const [videoOk, setVideoOk] = useState(true);
   const audioRef = useRef<HTMLAudioElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  /** Audio time to apply once metadata is available (post-Save resume). */
+  const pendingSeekRef = useRef<number | null>(resume?.time ?? null);
+  /** Set right before the editor's own navigations away; never reset (they remount). */
+  const leavingRef = useRef(false);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const [confirmRegen, setConfirmRegen] = useState<"realign" | "retranscribe" | null>(null);
+
+  useLayoutEffect(() => {
+    if (!resume) return;
+    if (pendingResume === resume) pendingResume = null;
+    window.scrollTo(0, resume.scrollY);
+    const audio = audioRef.current;
+    if (audio && audio.readyState >= 1) applyPendingSeek(audio);
+    // Mount-only: resume is fixed for this editor instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -157,6 +205,24 @@ export function KaraokeEditor({
     [lines, version.lines],
   );
   const versionPath = (id: string) => `/library/${trackId}/karaoke/${id}`;
+
+  // Only cross-path navigations remount and lose edits; Restore and Mark ready
+  // navigate to the current URL and keep them.
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty && !leavingRef.current && currentLocation.pathname !== nextLocation.pathname,
+  );
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
   const apply = (next: KaraokeLines) => {
     // Structural edits (delete/split/move/remove) can shift which word occupies
     // the selected slot. Keep the selection only if that slot still holds a word
@@ -179,7 +245,17 @@ export function KaraokeEditor({
     if (word) seek(word.start);
   }
 
+  function applyPendingSeek(audio: HTMLAudioElement) {
+    const t = pendingSeekRef.current;
+    if (t === null) return;
+    pendingSeekRef.current = null;
+    audio.currentTime = t;
+    syncVideo(videoRef.current, audio, t);
+  }
+
   function seek(t: number) {
+    // A seek before metadata loads replaces the pending resume position.
+    if (pendingSeekRef.current !== null) pendingSeekRef.current = t;
     const audio = audioRef.current;
     if (audio) audio.currentTime = t;
     setPlayhead(t);
@@ -215,8 +291,35 @@ export function KaraokeEditor({
         lines: JSON.stringify(lines),
       },
       "Could not save",
-      (json) => navigate(versionPath(json.versionId)),
+      (json) => {
+        const audio = audioRef.current;
+        pendingResume = {
+          versionId: json.versionId,
+          time: pendingSeekRef.current ?? audio?.currentTime ?? playhead ?? 0,
+          selected: selectedRef.current,
+          scrollY: window.scrollY,
+        };
+        leavingRef.current = true;
+        void navigate(versionPath(json.versionId), { preventScrollReset: true });
+      },
     );
+  }
+
+  function regenerate(kind: "realign" | "retranscribe") {
+    void run(
+      "/resources/karaoke/re-align",
+      { versionId: version.id, text: kind === "realign" ? text : "" },
+      kind === "realign" ? "Could not re-align" : "Could not re-transcribe",
+      (json) => {
+        leavingRef.current = true;
+        void navigate(versionPath(json.versionId));
+      },
+    );
+  }
+
+  function requestRegenerate(kind: "realign" | "retranscribe") {
+    if (dirty) setConfirmRegen(kind);
+    else regenerate(kind);
   }
 
   const view = playhead === null ? null : selectKaraokeView(lines, playhead);
@@ -320,7 +423,10 @@ export function KaraokeEditor({
             setPlayhead(t);
             syncVideo(videoRef.current, e.currentTarget, t);
           }}
-          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+          onLoadedMetadata={(e) => {
+            setDuration(e.currentTarget.duration || 0);
+            applyPendingSeek(e.currentTarget);
+          }}
           onDurationChange={(e) => {
             const d = e.currentTarget.duration;
             setDuration(Number.isFinite(d) ? d : 0);
@@ -376,14 +482,7 @@ export function KaraokeEditor({
             type="button"
             variant="outline"
             disabled={busy || generating || !text.trim()}
-            onClick={() =>
-              void run(
-                "/resources/karaoke/re-align",
-                { versionId: version.id, text },
-                "Could not re-align",
-                (json) => navigate(versionPath(json.versionId)),
-              )
-            }
+            onClick={() => requestRegenerate("realign")}
           >
             Re-align
           </Button>
@@ -391,14 +490,7 @@ export function KaraokeEditor({
             type="button"
             variant="outline"
             disabled={busy || generating}
-            onClick={() =>
-              void run(
-                "/resources/karaoke/re-align",
-                { versionId: version.id, text: "" },
-                "Could not re-transcribe",
-                (json) => navigate(versionPath(json.versionId)),
-              )
-            }
+            onClick={() => requestRegenerate("retranscribe")}
           >
             Re-transcribe
           </Button>
@@ -444,6 +536,57 @@ export function KaraokeEditor({
           ))}
         </ul>
       </section>
+
+      <AlertDialog
+        open={confirmRegen !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRegen(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved edits?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your unsaved edits in Lines will be lost. The new draft is generated from the lyrics
+              text, not from your edits.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={() => {
+                if (confirmRegen) regenerate(confirmRegen);
+              }}
+            >
+              {confirmRegen === "retranscribe"
+                ? "Discard edits and re-transcribe"
+                : "Discard edits and re-align"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Controlled by the blocker only: each button settles it exactly once. */}
+      <AlertDialog open={blocker.state === "blocked"}>
+        <AlertDialogContent onEscapeKeyDown={() => blocker.reset?.()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You have unsaved edits in Lines. They will be lost if you leave this page.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => blocker.reset?.()}>Stay</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={() => blocker.proceed?.()}
+            >
+              Leave
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
