@@ -40,18 +40,6 @@ export function setWordTime(
   return updateWord(lines, l, w, { [field]: Math.max(0, round(value)) });
 }
 
-export function nudgeWord(
-  lines: KaraokeLines,
-  l: number,
-  w: number,
-  field: TimeField,
-  delta: number,
-) {
-  const word = wordAt(lines, l, w);
-  if (!word) return lines;
-  return setWordTime(lines, l, w, field, word[field] + delta);
-}
-
 /** Position of a word in reading order: line index and word index. */
 export type WordSlot = { l: number; w: number };
 

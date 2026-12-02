@@ -179,6 +179,8 @@ export function KaraokeEditor({
   const [tapMode, setTapMode] = useState(false);
   /** Set when an arrow key moved the selection while a chip had focus. */
   const focusChipRef = useRef(false);
+  /** Lines before the current drag, until its first real change is recorded. */
+  const dragBaseRef = useRef<KaraokeLines | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   /** Audio time to apply once metadata is available (post-Save resume). */
@@ -300,9 +302,8 @@ export function KaraokeEditor({
   };
 
   /** Push the current lines as one undo step; any new step clears redo. */
-  function record(key: string | null = null) {
+  function record(key: string | null = null, snapshot: KaraokeLines = lines) {
     lastEditKeyRef.current = key;
-    const snapshot = lines;
     setPast((p) => [...p.slice(-(HISTORY_CAP - 1)), snapshot]);
     setFuture([]);
   }
@@ -338,6 +339,8 @@ export function KaraokeEditor({
   }
 
   function selectWord(l: number, w: number) {
+    // Typing in another word's input later is a new undo step.
+    lastEditKeyRef.current = null;
     setSelected({ l, w });
     const word = lines[l]?.[w];
     if (word) seek(word.start);
@@ -427,6 +430,11 @@ export function KaraokeEditor({
     const edit = (fn: (l: number, w: number) => void) => {
       if (sel && !busy) fn(sel.l, sel.w);
     };
+    // Held keys: Space, S, T and ? act once (Space still blocks page scroll).
+    if (e.repeat && (lower === " " || lower === "s" || lower === "t" || lower === "?")) {
+      if (lower === " ") e.preventDefault();
+      return;
+    }
     switch (lower) {
       case " ":
         togglePlay();
@@ -766,8 +774,16 @@ export function KaraokeEditor({
             selected={selected}
             onSeek={seek}
             onSelect={selectWord}
-            onDragStart={() => record()}
+            onDragStart={() => {
+              dragBaseRef.current = lines;
+            }}
             onWordTimeChange={(l, w, field, t) => {
+              // One undo step per drag, recorded only once a frame changes a value.
+              const base = dragBaseRef.current;
+              if (base && base[l]?.[w]?.[field] !== t) {
+                dragBaseRef.current = null;
+                record(null, base);
+              }
               // Functional update: a drag may emit several changes per frame.
               setLines((prev) => setWordTime(prev, l, w, field, t));
               setNotice(null);

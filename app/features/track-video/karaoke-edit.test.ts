@@ -7,7 +7,6 @@ import {
   linesToText,
   mergeWithNext,
   moveWordToLine,
-  nudgeWord,
   nudgeWordClamped,
   removeLine,
   setWordEndAt,
@@ -30,12 +29,6 @@ describe("karaoke-edit", () => {
   test("editWordText changes only the text", () => {
     const out = editWordText(base(), 0, 1, "small");
     expect(out[0]![1]).toEqual({ word: "small", start: 1.6, end: 2 });
-  });
-
-  test("nudgeWord moves start/end, rounds to ms, never below 0", () => {
-    expect(nudgeWord(base(), 0, 0, "start", 0.05)[0]![0]!.start).toBe(1.05);
-    expect(nudgeWord(base(), 0, 0, "end", -0.05)[0]![0]!.end).toBe(1.45);
-    expect(nudgeWord(base(), 0, 0, "start", -5)[0]![0]!.start).toBe(0);
   });
 
   test("setWordTime sets an exact value", () => {
@@ -107,7 +100,7 @@ describe("karaoke-edit", () => {
 
   test("operations do not mutate their input", () => {
     const input = base();
-    nudgeWord(input, 0, 0, "start", 1);
+    nudgeWordClamped(input, 0, 0, "start", 0.2);
     deleteWord(input, 0, 0);
     expect(input).toEqual(base());
   });
@@ -148,6 +141,8 @@ describe("karaoke-edit", () => {
   test("nudgeWordClamped moves by the delta but never across a neighbour", () => {
     expect(nudgeWordClamped(base(), 0, 0, "start", 0.05)[0]![0]!.start).toBe(1.05);
     expect(nudgeWordClamped(base(), 0, 0, "end", -0.05)[0]![0]!.end).toBe(1.45);
+    expect(nudgeWordClamped(base(), 0, 0, "start", 0.0504)[0]![0]!.start).toBe(1.05); // rounded to ms
+    expect(nudgeWordClamped(base(), 0, 0, "start", -5)[0]![0]!.start).toBe(0); // never below 0
     // "big" starts at 1.6, previous start 1: an early nudge to 0.6 stops at 1.
     expect(nudgeWordClamped(base(), 0, 1, "start", -1)[0]![1]!.start).toBe(1);
     // "world" ends 2.5, next line starts 3: end stops at 3.

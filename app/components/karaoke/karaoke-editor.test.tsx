@@ -740,6 +740,9 @@ test("keyboard: Space plays/pauses, arrows walk words across lines, S/E/[ ] { } 
 
   press(" ");
   expect(play).toHaveBeenCalledTimes(1);
+  // Holding Space: auto-repeat keydowns don't toggle again, but still block scrolling.
+  expect(fireEvent.keyDown(document.body, { key: " ", repeat: true })).toBe(false);
+  expect(play).toHaveBeenCalledTimes(1);
   clock.paused = false;
   press(" ");
   expect(pause).toHaveBeenCalledTimes(1);
@@ -932,6 +935,27 @@ test("undo/redo: delete, merge, line break, typing and a timeline drag are one s
   );
   expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+});
+
+test("a timeline drag clamped to no change records no undo step", () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.dataset.testid === "karaoke-waveform" ? 1000 : 0;
+  });
+  vi.spyOn(Element.prototype, "scrollLeft", "get").mockReturnValue(0);
+  const { container } = renderEditor({
+    lines: [[{ word: "a", start: 1, end: 2 }], [{ word: "b", start: 2, end: 3 }]],
+  });
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  // "a"'s end edge (x 200) dragged right is held at "b"'s start.
+  const canvas = screen.getByRole("img", { name: "Waveform timeline" });
+  fireEvent.pointerDown(canvas, { clientX: 200, pointerId: 1 });
+  fireEvent.pointerMove(canvas, { clientX: 230, pointerId: 1 });
+  fireEvent.pointerUp(canvas, { clientX: 230, pointerId: 1 });
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
 });
 
 test("the word list is a single tab stop; arrows move focus within it", async () => {
