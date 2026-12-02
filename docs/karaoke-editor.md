@@ -39,10 +39,10 @@ The route renders the editor with `key={version.id + ":" + version.jobStatus}`, 
 Top to bottom, in one column; the page scrolls on `window`:
 
 1. **Header row**: "Version `<id>` · `<status>` · `<language>` · `<source>`", then **Save**, **Mark ready**, **Re-align…** and **Versions**.
-2. **Player** (pinned): a compact panel that sticks to the top of the viewport (`sticky top-0`) while the lines scroll under it. At its top are the **messages** — error (`role="alert"`), notice (`role="status"`), generating and generation-failed statuses — so an outcome is always in view, however far down the page you are. Below them it holds the small preview video (only once it has loaded), the current line plus the next two with the active word highlighted, the native `<audio controls>` player with a **Hide video / Show video** toggle, and (except while generating) the timeline with its zoom buttons.
+2. **Player** (pinned): a compact panel that sticks to the top of the viewport (`sticky top-0`) while the lines scroll under it. At its top are the **messages** — error (`role="alert"`), notice (`role="status"`), generating and generation-failed statuses — so an outcome is always in view, however far down the page you are. Below them it holds the small preview video (only once it has loaded), the current line plus the next two with the active word highlighted, the native `<audio controls>` player with a **Hide video / Show video** toggle, and (except while generating) an **Editing** toolbar — **Undo**, **Redo**, **Tap mode** (`aria-pressed`) and **Shortcuts** — followed by the timeline with its zoom buttons.
 3. **Lines** (hidden while generating): one box per line with word chips, in normal page flow below the player.
 
-**Re-align** and **Version history** are not on the page itself: **Re-align…** and **Versions** each open a right-side sheet (Radix dialog) in one click. Both buttons stay enabled while generating; the actions inside follow the rules below.
+**Re-align** and **Version history** are not on the page itself: **Re-align…** and **Versions** each open a right-side sheet (Radix dialog) in one click. Both buttons stay enabled while generating; the actions inside follow the rules below. **Shortcuts** (or `?`) opens a third right-side sheet, "Keyboard shortcuts", listing every binding in [Keyboard and accessibility](#keyboard-and-accessibility).
 
 ## Audio and preview
 
@@ -60,15 +60,17 @@ Top to bottom, in one column; the page scrolls on `window`:
 - Word blocks alternate blue/pink by line; the selected word is drawn solid. Every word gets a label: inside its block in white, running on into any gap before the next word's start in the block's colour. When the next word starts right at this word's end there is no gap, and the label is clipped to the block, so a short word may show only its first letters.
 - Click a word to select it and seek to its start; click empty space to seek.
 - Drag a word's **start edge**, **end edge** (8 px hit zone) or **middle** to change its timing. Pointer positions are measured from the start of the song (pointer x plus the horizontal scroll), so drags work at any zoom and scroll position. Drags are clamped so starts never decrease across words and `end ≥ start`. Dragging needs the audio duration, so it does nothing until metadata has loaded.
+- A whole drag is **one undo step**: the step is recorded when the pointer first moves, not per frame.
 - The canvas is not focusable (`role="img"`, no keyboard).
 
 ## Selecting and editing words
 
 - Each word is a chip (`aria-pressed` when selected). Clicking a chip selects the word and seeks the audio to its start; the start time shows under the chip as `mm:ss.cc`.
+- The word list is **one tab stop** (roving tabindex): only the selected chip, or the song's first chip when nothing is selected, has `tabIndex=0`. **←/→** move the selection (see [Keyboard and accessibility](#keyboard-and-accessibility)); when a chip had focus, focus follows the newly selected chip.
 - The selected word opens one **selected-word editor** under its line:
-  - **Word** text input (changes apply as you type; editing text never re-aligns).
+  - **Word** text input (changes apply as you type; editing text never re-aligns). Typing into one word's input is a single undo step until another edit, undo or redo happens.
   - **Start** and **End** number inputs in raw seconds; they commit on blur or Enter and revert invalid text.
-  - **◂ / ▸** nudge start or end by 50 ms.
+  - **◂ / ▸** nudge start or end by 50 ms, clamped like a timeline drag (start between the previous word's start and its own end / the next start; end between its start and the next word's start).
   - **+← / +→** add a word before/after. A new word is a zero-length placeholder named "word" at the neighbour's time.
   - **Merge** joins the word with the next one in the line (disabled on the last word).
   - **Del** deletes the word.
@@ -79,10 +81,19 @@ Top to bottom, in one column; the page scrolls on `window`:
 
 ## Editing lines
 
-- Each line box has **+** (add an empty line after it). An empty line shows **×** to remove it.
+- Each line box has **+** (add an empty line after it). Only the selected word's line has its **+** in the tab order; the others are click-only. An empty line shows **×** to remove it (always a tab stop).
 - Empty lines are valid data (instrumental breaks) and are saved as `[]`.
 - An empty line has no chips, so nothing can be selected in it; words only arrive via ↓ from the line above.
 - With zero lines the list says "No lines yet." and offers no way to add a first word; only Re-align creates lines.
+
+## Undo and redo
+
+- Every edit to Lines — chip editor buttons, Word text, Start/End inputs, line **+**/**×**, timeline drags and keyboard timing — is recorded as a whole-`lines` snapshot. **Undo** / **Redo** (toolbar, or `Ctrl/⌘+Z` and `Ctrl/⌘+Shift+Z` / `Ctrl+Y`) step back and forward one edit at a time. Any new edit clears the redo list.
+- One step per action: a drag is one step; consecutive typing in the same Word input is one step; each S/E/`[`/`]`/`{`/`}` key press that changes a timing is one step (a press clamped to no change records nothing).
+- Up to 200 steps are kept; older ones are dropped. Undo and Redo are disabled when there is nothing to undo/redo (and while an action is running).
+- Undo/redo keep the selection by the same rule as an edit (same slot, same start); otherwise it clears.
+- Undoing back to the loaded lines means **no unsaved edits** again (Mark ready re-enables, no leave prompt).
+- History is not persisted. It is empty whenever the editor remounts: after Save, opening another version, or a generation job finishing.
 
 ## Validation
 
@@ -126,10 +137,26 @@ Top to bottom, in one column; the page scrolls on `window`:
 
 ## Keyboard and accessibility
 
-- There are **no editor shortcuts** (Space does not play/pause; no keys for words or timing). The native audio controls and the time inputs (Enter commits) are the only keyboard handling.
-- The timeline zoom buttons and Hide/Show video are ordinary tab stops in the pinned player; the timeline canvas and its horizontal scroller are not focusable (the scroller has `tabIndex={-1}`, so it is not a tab stop and arrow keys never scroll it); there is no keyboard control of the timeline. The Re-align and Versions sheets trap focus while open and close on Escape.
-- Every chip and every line's **+** is a tab stop, so tab order grows with the song. Buttons and inputs in Lines have a top scroll margin about the pinned player's height (`scroll-mt-80`), so a control focused with Shift+Tab scrolls into view below the player rather than under it.
-- Kept on purpose: visible focus rings, labelled icon buttons and inputs, `aria-pressed` chips, `role="alert"`/`role="status"` messages. Dialogs are Radix alert dialogs.
+Editor shortcuts (also listed in the **Shortcuts** sheet):
+
+| Key                               | Effect                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Space`                           | Play / pause the audio.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `←` / `→`                         | Select the previous / next word in reading order (across line boundaries) and seek to its start. With nothing selected: the first word whose end is after the playhead, else the first word. Stops at the first/last word.                                                                                                                                                                                               |
+| `S`                               | Set the selected word's start to the playhead. Never before the previous word's start; the end is kept unless the new start passes it, then the word moves keeping its length; later words that would start earlier are pushed to the new start (keeping their length); the previous word's end is trimmed if it overlapped. In **tap mode**, also selects the next word without seeking (the last word stays selected). |
+| `E`                               | Set the selected word's end to the playhead, clamped to [its start, the next word's start].                                                                                                                                                                                                                                                                                                                              |
+| `[` / `]`                         | Move the selected word's start 50 ms earlier / later (clamped like a drag).                                                                                                                                                                                                                                                                                                                                              |
+| `Shift+[` / `Shift+]` (`{` / `}`) | Move the selected word's end 50 ms earlier / later (clamped like a drag).                                                                                                                                                                                                                                                                                                                                                |
+| `T`                               | Turn tap mode on/off (same as the **Tap mode** button).                                                                                                                                                                                                                                                                                                                                                                  |
+| `Ctrl/⌘+Z`                        | Undo.                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `Ctrl/⌘+Shift+Z`, `Ctrl+Y`        | Redo.                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `?`                               | Open the Keyboard shortcuts sheet.                                                                                                                                                                                                                                                                                                                                                                                       |
+
+- **Typing guard**: no shortcut runs when focus is in (or inside) an `input`, `textarea`, `select`, `contenteditable`, the `audio`/`video` element or a dialog; when any editor sheet or dialog is open; during IME composition; or while generating. Single-key shortcuts ignore Meta, and Ctrl without Alt (Ctrl+Alt is AltGr on some layouts); arrows ignore Alt and Ctrl, so **Alt+←** stays browser Back. Handled keys call `preventDefault()`; Space also does on keyup, so a focused button is not clicked.
+- Timing keys need a selected word; without one they do nothing. Every timing write keeps lines valid (starts non-decreasing, `end ≥ start`).
+- The timeline zoom buttons, Hide/Show video and the Editing toolbar are ordinary tab stops in the pinned player; the timeline canvas and its horizontal scroller are not focusable (the scroller has `tabIndex={-1}`, so it is not a tab stop and arrow keys never scroll it); there is no keyboard dragging on the timeline. The Re-align, Versions and Keyboard shortcuts sheets trap focus while open and close on Escape.
+- **Tab order**: the word list is a single tab stop (roving tabindex), and only the selected line's **+** is a tab stop, so tab order no longer grows with the song. Buttons and inputs in Lines have a top scroll margin about the pinned player's height (`scroll-mt-80`), so a control focused with Shift+Tab or an arrow key scrolls into view below the player rather than under it.
+- Kept on purpose: visible focus rings, labelled icon buttons and inputs, `aria-pressed` chips, `role="alert"`/`role="status"` messages, usable native audio controls. Dialogs are Radix alert dialogs.
 - Scope agreed with the product owner: practical keyboard use and visible focus; formal WCAG compliance is out of scope. Desktop is the main editing device; phone editing is a nice-to-have.
 
 ## Formats shown

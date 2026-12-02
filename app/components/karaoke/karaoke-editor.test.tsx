@@ -705,3 +705,260 @@ test("a finished generation job reloads the editor with the new lines", async ()
   await router.revalidate();
   await waitFor(() => expect(screen.getAllByTestId("word-chip")).toHaveLength(3));
 });
+
+/** Press a key the way a user does when focus is outside text fields. */
+function press(key: string, init: Partial<KeyboardEventInit> = {}) {
+  const target = document.activeElement ?? document.body;
+  fireEvent.keyDown(target, { key, ...init });
+  fireEvent.keyUp(target, { key, ...init });
+}
+
+/** A controllable audio clock: `clock.now` is read back, and seeks move it and are recorded. */
+function audioClock(audio: HTMLAudioElement, now = 0) {
+  const clock = { now, seeks: [] as number[], paused: true };
+  Object.defineProperty(audio, "currentTime", {
+    configurable: true,
+    get: () => clock.now,
+    set: (v: number) => {
+      clock.seeks.push(v);
+      clock.now = v;
+    },
+  });
+  Object.defineProperty(audio, "paused", { configurable: true, get: () => clock.paused });
+  return clock;
+}
+
+const chip = (id: string) =>
+  screen.getByRole("button", { name: new RegExp(`^Select word ${id}:`) });
+
+test("keyboard: Space plays/pauses, arrows walk words across lines, S/E/[ ] { } time the word, typing never triggers shortcuts", async () => {
+  const user = userEvent.setup();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const { container } = renderEditor();
+  const clock = audioClock(container.querySelector("audio")!, 1.2);
+
+  press(" ");
+  expect(play).toHaveBeenCalledTimes(1);
+  clock.paused = false;
+  press(" ");
+  expect(pause).toHaveBeenCalledTimes(1);
+  clock.paused = true;
+
+  // No selection: → picks the first word still running at the playhead.
+  press("ArrowRight");
+  expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+  expect(clock.seeks.at(-1)).toBe(1);
+  press("ArrowRight");
+  press("ArrowRight"); // across the line break
+  expect(chip("2.1")).toHaveAttribute("aria-pressed", "true");
+  expect(clock.seeks.at(-1)).toBe(3);
+  press("ArrowRight"); // last word: stays
+  expect(chip("2.1")).toHaveAttribute("aria-pressed", "true");
+  press("ArrowLeft");
+  expect(chip("1.2")).toHaveAttribute("aria-pressed", "true");
+  expect(clock.seeks.at(-1)).toBe(1.6);
+  press("ArrowLeft", { altKey: true }); // Alt+← is browser Back: not ours
+  expect(chip("1.2")).toHaveAttribute("aria-pressed", "true");
+
+  const start = () => (screen.getByLabelText("Start 1.2") as HTMLInputElement).value;
+  const end = () => (screen.getByLabelText("End 1.2") as HTMLInputElement).value;
+  clock.now = 1.7;
+  press("s");
+  clock.now = 1.9;
+  press("e");
+  expect([start(), end()]).toEqual(["1.7", "1.9"]);
+  press("[");
+  expect(start()).toBe("1.65");
+  press("]");
+  press("]");
+  expect(start()).toBe("1.75");
+  press("{");
+  expect(end()).toBe("1.85");
+  press("}");
+  expect(end()).toBe("1.9");
+  for (let i = 0; i < 20; i++) press("[");
+  expect(start()).toBe("1"); // clamped at the previous word's start
+  for (let i = 0; i < 40; i++) press("}");
+  expect(end()).toBe("3"); // clamped at the next line's first start
+  press("e", { ctrlKey: true }); // Ctrl+key is the browser's
+  clock.now = 2.5;
+  press("e", { metaKey: true });
+  expect(end()).toBe("3");
+
+  // Keys typed into the Word input, a time input or the Lyrics textarea edit text only.
+  const word = screen.getByLabelText("Word 1.2");
+  await user.type(word, " se[[]{{}t?");
+  expect(word).toHaveValue("big se[]{}t?");
+  await user.type(screen.getByLabelText("End 1.2"), "t");
+  await user.click(screen.getByRole("button", { name: "Re-align…" }));
+  const lyrics = await screen.findByLabelText("Lyrics text");
+  await user.type(lyrics, " t?");
+  expect(lyrics).toHaveValue("hello big\nbye t?");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  expect(play).toHaveBeenCalledTimes(1);
+  expect(start()).toBe("1");
+  expect(screen.getByRole("button", { name: "Tap mode" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.queryByRole("region", { name: "Keyboard shortcuts" })).toBeNull();
+
+  // ? and the Shortcuts button list every binding.
+  (document.activeElement as HTMLElement | null)?.blur();
+  press("?");
+  const help = await screen.findByRole("region", { name: "Keyboard shortcuts" });
+  for (const keys of ["Space", "← / →", "S", "E", "[ / ]", "Shift+[ / Shift+]", "T", "?"]) {
+    expect(within(help).getByText(keys, { selector: "kbd" })).toBeInTheDocument();
+  }
+  expect(within(help).getByText(/Ctrl\+Y/)).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Keyboard shortcuts" })).toBeNull(),
+  );
+  await user.click(screen.getByRole("button", { name: "Shortcuts" }));
+  expect(await screen.findByRole("region", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+});
+
+test("tap mode re-times a 6-word line with S taps, without the mouse or seeking", async () => {
+  const draft = ["one", "two", "three", "four", "five", "six"].map((word, i) => ({
+    word,
+    start: 10 + i,
+    end: 10.4 + i,
+  }));
+  const { container } = renderEditor({ lines: [draft] });
+  const clock = audioClock(container.querySelector("audio")!, 0);
+  press("ArrowRight");
+  expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+  press("t");
+  expect(screen.getByRole("button", { name: "Tap mode" })).toHaveAttribute("aria-pressed", "true");
+  const seeks = clock.seeks.length;
+  const taps = [2, 2.5, 3, 3.6, 4.1, 4.7];
+  taps.forEach((t, i) => {
+    expect(chip(`1.${i + 1}`)).toHaveAttribute("aria-pressed", "true");
+    clock.now = t;
+    press("s");
+  });
+  expect(chip("1.6")).toHaveAttribute("aria-pressed", "true"); // last word: selection stays
+  expect(clock.seeks).toHaveLength(seeks);
+  const lines = await savedLines(userEvent.setup());
+  expect(lines[0].map((w: { start: number }) => w.start)).toEqual(taps);
+  // Each word ends no later than the next tap, so the preview's active word follows the taps.
+  lines[0].slice(0, -1).forEach((w: { end: number }, i: number) => {
+    expect(w.end).toBeLessThanOrEqual(taps[i + 1]!);
+  });
+});
+
+test("undo/redo: delete, merge, line break, typing and a timeline drag are one step each; history ends with Save", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
+  const user = userEvent.setup();
+  // A 1000 px timeline at 10 s zoom: 100 px per second.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.dataset.testid === "karaoke-waveform" ? 1000 : 0;
+  });
+  vi.spyOn(Element.prototype, "scrollLeft", "get").mockReturnValue(0);
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  const undoBtn = screen.getByRole("button", { name: "Undo" });
+  const redoBtn = screen.getByRole("button", { name: "Redo" });
+  const markReady = screen.getByRole("button", { name: "Mark ready" });
+  const chips = () => screen.getAllByTestId("word-chip").map((c) => c.textContent);
+  const lineCount = () => screen.getAllByRole("button", { name: /^Add line after/ }).length;
+  expect(undoBtn).toBeDisabled();
+  expect(redoBtn).toBeDisabled();
+  press("z", { ctrlKey: true }); // nothing to undo: no-op
+  expect(chips()).toEqual(["hello", "big", "bye"]);
+
+  await deleteWord(user, "2.1");
+  expect(chips()).toEqual(["hello", "big"]);
+  expect(markReady).toBeDisabled();
+  (document.activeElement as HTMLElement).blur();
+  press("z", { ctrlKey: true });
+  expect(chips()).toEqual(["hello", "big", "bye"]);
+  expect(markReady).toBeEnabled(); // back to the loaded lines: nothing unsaved
+  expect(undoBtn).toBeDisabled();
+  expect(redoBtn).toBeEnabled();
+  press("z", { metaKey: true, shiftKey: true });
+  expect(chips()).toEqual(["hello", "big"]);
+  expect(redoBtn).toBeDisabled();
+  await user.click(undoBtn);
+  expect(chips()).toEqual(["hello", "big", "bye"]);
+  (document.activeElement as HTMLElement).blur();
+  press("y", { ctrlKey: true });
+  expect(chips()).toEqual(["hello", "big"]);
+  await user.click(undoBtn);
+
+  await selectWord(user, "1.1");
+  await user.click(screen.getByRole("button", { name: "Merge with next 1.1" }));
+  expect(chips()).toEqual(["hellobig", "bye"]);
+  await user.click(undoBtn);
+  expect(chips()).toEqual(["hello", "big", "bye"]);
+
+  await selectWord(user, "1.2");
+  await user.click(screen.getByRole("button", { name: "Break line before 1.2" }));
+  expect(lineCount()).toBe(3);
+  await user.click(undoBtn);
+  expect(lineCount()).toBe(2);
+  await user.click(redoBtn);
+  expect(lineCount()).toBe(3);
+  await user.click(undoBtn);
+
+  // Typing into one Word input is one step, not one per key.
+  await selectWord(user, "1.1");
+  await user.type(screen.getByLabelText("Word 1.1"), "yo");
+  expect(chips()[0]).toBe("helloyo");
+  await user.click(undoBtn);
+  expect(chips()[0]).toBe("hello");
+
+  // A drag of "bye"'s start edge (x 300) over several frames is a single step.
+  await selectWord(user, "2.1");
+  const canvas = screen.getByRole("img", { name: "Waveform timeline" });
+  fireEvent.pointerDown(canvas, { clientX: 300, pointerId: 1 });
+  fireEvent.pointerMove(canvas, { clientX: 310, pointerId: 1 });
+  fireEvent.pointerMove(canvas, { clientX: 320, pointerId: 1 });
+  fireEvent.pointerUp(canvas, { clientX: 320, pointerId: 1 });
+  expect(screen.getByLabelText("Start 2.1")).toHaveValue(3.2);
+  await user.click(undoBtn);
+  expect(screen.getByLabelText("Start 2.1")).toHaveValue(3);
+  expect(undoBtn).toBeDisabled();
+  await user.click(redoBtn);
+  expect(screen.getByLabelText("Start 2.1")).toHaveValue(3.2);
+
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v2"),
+  );
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+});
+
+test("the word list is a single tab stop; arrows move focus within it", async () => {
+  const user = userEvent.setup();
+  renderEditor();
+  const lines = screen.getByRole("region", { name: "Lines" });
+  const tabStops = () =>
+    within(lines)
+      .getAllByRole("button")
+      .filter((b) => b.tabIndex >= 0);
+  expect(tabStops()).toEqual([chip("1.1")]);
+
+  // Tabbing from the player lands on the list once, then leaves it.
+  screen.getByRole("button", { name: "10 s" }).focus();
+  await user.tab();
+  expect(document.activeElement).toBe(chip("1.1"));
+  await user.tab();
+  expect(document.activeElement).not.toHaveAttribute("data-word-chip");
+
+  await selectWord(user, "1.2");
+  expect(document.activeElement).toBe(chip("1.2"));
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(chip("2.1"));
+  expect(chip("2.1")).toHaveAttribute("aria-pressed", "true");
+  const chipStops = tabStops().filter((b) => b.hasAttribute("data-word-chip"));
+  expect(chipStops).toEqual([chip("2.1")]);
+  // Only the selected line's + is a tab stop.
+  expect(screen.getByRole("button", { name: "Add line after 1" }).tabIndex).toBe(-1);
+  expect(screen.getByRole("button", { name: "Add line after 2" }).tabIndex).toBe(0);
+});

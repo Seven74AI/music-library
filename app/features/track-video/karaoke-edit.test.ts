@@ -8,7 +8,10 @@ import {
   mergeWithNext,
   moveWordToLine,
   nudgeWord,
+  nudgeWordClamped,
   removeLine,
+  setWordEndAt,
+  setWordStartAt,
   setWordTime,
   splitLine,
 } from "./karaoke-edit.ts";
@@ -112,5 +115,47 @@ describe("karaoke-edit", () => {
   test("linesToText joins words with spaces and lines with newlines", () => {
     expect(linesToText(base())).toBe("hello big world\nbye");
     expect(linesToText([[], [{ word: "a", start: 0, end: 1 }]])).toBe("\na");
+  });
+
+  test("set start/end to the playhead keeps lines valid across words and lines", () => {
+    const valid = (lines: KaraokeLines) => expect(validateKaraokeLines(lines).success).toBe(true);
+    // Later than its own end: the word moves keeping its length.
+    let out = setWordStartAt(base(), 1, 0, 4);
+    expect(out[1]![0]).toEqual({ word: "bye", start: 4, end: 4.5 });
+    // Before the previous word's start (across the line break): clamped to it.
+    out = setWordStartAt(base(), 1, 0, 1.5);
+    expect(out[1]![0]!.start).toBe(2);
+    valid(out);
+    // Overlapping the previous end trims it; the word's own end is kept.
+    out = setWordStartAt(base(), 0, 1, 1.4);
+    expect(out[0]![0]).toEqual({ word: "hello", start: 1, end: 1.4 });
+    expect(out[0]![1]).toEqual({ word: "big", start: 1.4, end: 2 });
+    valid(out);
+    // Past later words: each is pushed to the new start, keeping its length.
+    out = setWordStartAt(base(), 0, 0, 3.2);
+    expect(out[0]![0]).toEqual({ word: "hello", start: 3.2, end: 3.7 });
+    expect(out[0]![1]).toEqual({ word: "big", start: 3.2, end: 3.6 });
+    expect(out[0]![2]).toEqual({ word: "world", start: 3.2, end: 3.7 });
+    expect(out[1]![0]).toEqual({ word: "bye", start: 3.2, end: 3.7 });
+    valid(out);
+
+    // End: never before start, never past the next start (across lines).
+    expect(setWordEndAt(base(), 0, 0, 0.5)[0]![0]!.end).toBe(1);
+    expect(setWordEndAt(base(), 0, 2, 9)[0]![2]!.end).toBe(3);
+    expect(setWordEndAt(base(), 1, 0, 9)[1]![0]!.end).toBe(9);
+  });
+
+  test("nudgeWordClamped moves by the delta but never across a neighbour", () => {
+    expect(nudgeWordClamped(base(), 0, 0, "start", 0.05)[0]![0]!.start).toBe(1.05);
+    expect(nudgeWordClamped(base(), 0, 0, "end", -0.05)[0]![0]!.end).toBe(1.45);
+    // "big" starts at 1.6, previous start 1: an early nudge to 0.6 stops at 1.
+    expect(nudgeWordClamped(base(), 0, 1, "start", -1)[0]![1]!.start).toBe(1);
+    // "world" ends 2.5, next line starts 3: end stops at 3.
+    expect(nudgeWordClamped(base(), 0, 2, "end", 1)[0]![2]!.end).toBe(3);
+    // Start never passes its own end; an unchanged result is the same lines.
+    const input = base();
+    expect(nudgeWordClamped(input, 0, 1, "start", 1)[0]![1]!.start).toBe(2);
+    expect(nudgeWordClamped(input, 0, 1, "end", 0.05)).toBe(input); // "world" starts at 2
+    expect(validateKaraokeLines(nudgeWordClamped(input, 1, 0, "start", -5)).success).toBe(true);
   });
 });

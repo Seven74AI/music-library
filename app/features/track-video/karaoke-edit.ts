@@ -52,6 +52,148 @@ export function nudgeWord(
   return setWordTime(lines, l, w, field, word[field] + delta);
 }
 
+/** Position of a word in reading order: line index and word index. */
+export type WordSlot = { l: number; w: number };
+
+/** Every word slot in reading order (across lines; empty lines contribute none). */
+export function wordSlots(lines: KaraokeLines): WordSlot[] {
+  return lines.flatMap((line, l) => line.map((_, w) => ({ l, w })));
+}
+
+/** The words just before and after (l, w) in reading order, across line boundaries. */
+export function flatNeighbours(
+  lines: KaraokeLines,
+  l: number,
+  w: number,
+): { prev: KaraokeWord | null; next: KaraokeWord | null } {
+  const before = flatSlotBefore(lines, l, w);
+  const prev = before ? lines[before.l]![before.w]! : null;
+  let next: KaraokeWord | null = null;
+  for (let i = l; i < lines.length && !next; i++) {
+    next = lines[i]![i === l ? w + 1 : 0] ?? null;
+  }
+  return { prev, next };
+}
+
+/**
+ * Clamp a dragged time so starts stay non-decreasing: start within
+ * [prevStart, min(end, nextStart)], end within [start, nextStart].
+ */
+export function clampWordTime(
+  field: TimeField,
+  t: number,
+  word: { start: number; end: number },
+  prev: { start: number } | null,
+  next: { start: number } | null,
+): number {
+  let v = Math.max(0, t);
+  if (field === "start") {
+    v = Math.max(v, prev?.start ?? 0);
+    v = Math.min(v, word.end);
+    if (next) v = Math.min(v, next.start);
+  } else {
+    v = Math.max(v, word.start);
+    if (next) v = Math.min(v, Math.max(next.start, word.start));
+  }
+  return round(v);
+}
+
+/**
+ * Clamp a whole-word move. The lower bound (previous word's start, or 0) always
+ * wins over the upper bound (so the word still fits before the next start).
+ */
+export function clampWordMove(
+  t: number,
+  len: number,
+  prev: { start: number } | null,
+  next: { start: number } | null,
+): { start: number; end: number } {
+  const lo = prev?.start ?? 0;
+  const hi = next ? next.start - len : Infinity;
+  const start = round(Math.max(lo, Math.min(hi, t)));
+  return { start, end: round(start + len) };
+}
+
+/**
+ * Set a word's start to `t` (the playhead) keeping lines valid:
+ * - never before the previous word's start;
+ * - the end is kept unless the new start passes it, then the word moves keeping its length;
+ * - later words that start before `t` are pushed to start at `t`, keeping their length;
+ * - the previous word's end is trimmed to `t` if it overlapped.
+ */
+export function setWordStartAt(lines: KaraokeLines, l: number, w: number, t: number) {
+  const word = wordAt(lines, l, w);
+  if (!word) return lines;
+  const { prev } = flatNeighbours(lines, l, w);
+  const start = round(Math.max(0, t, prev?.start ?? 0));
+  const out = cloneLines(lines);
+  const shift = (x: KaraokeWord) => {
+    x.end = round(start + (x.end - x.start));
+    x.start = start;
+  };
+  const self = out[l]![w]!;
+  let changed = start !== self.start;
+  if (start > self.end) shift(self);
+  else self.start = start;
+  // Push later words that would now start before this one.
+  let pushing = true;
+  for (let i = l; i < out.length && pushing; i++) {
+    const line = out[i]!;
+    for (let j = i === l ? w + 1 : 0; j < line.length; j++) {
+      if (line[j]!.start >= start) {
+        pushing = false;
+        break;
+      }
+      shift(line[j]!);
+      changed = true;
+    }
+  }
+  // Trim the previous word's end so it no longer overlaps this start.
+  const before = flatSlotBefore(out, l, w);
+  if (before) {
+    const p = out[before.l]![before.w]!;
+    if (p.end > start) {
+      p.end = start;
+      changed = true;
+    }
+  }
+  return changed ? out : lines;
+}
+
+/** Set a word's end to `t`, clamped like an end-edge drag: [start, next start]. */
+export function setWordEndAt(lines: KaraokeLines, l: number, w: number, t: number) {
+  const word = wordAt(lines, l, w);
+  if (!word) return lines;
+  const { next } = flatNeighbours(lines, l, w);
+  const end = clampWordTime("end", t, word, null, next);
+  return end === word.end ? lines : updateWord(lines, l, w, { end });
+}
+
+/** Move a word's start or end by `delta` seconds, clamped like a drag. */
+export function nudgeWordClamped(
+  lines: KaraokeLines,
+  l: number,
+  w: number,
+  field: TimeField,
+  delta: number,
+) {
+  const word = wordAt(lines, l, w);
+  if (!word) return lines;
+  const { prev, next } = flatNeighbours(lines, l, w);
+  const v = clampWordTime(field, word[field] + delta, word, field === "start" ? prev : null, next);
+  return v === word[field] ? lines : updateWord(lines, l, w, { [field]: v });
+}
+
+function flatSlotBefore(lines: KaraokeLines, l: number, w: number): WordSlot | null {
+  for (let i = l; i >= 0; i--) {
+    const line = lines[i];
+    if (!line) continue;
+    const j = i === l ? w - 1 : line.length - 1;
+    if (j >= 0) return { l: i, w: j };
+  }
+  return null;
+}
+
 /** First word of the whole structure that comes after (l, w), if any. */
 function nextWordStart(lines: KaraokeLines, l: number, w: number): number | null {
   for (let i = l; i < lines.length; i++) {
@@ -80,7 +222,11 @@ export function addWord(
   } else {
     const next = nextWordStart(lines, l, w);
     const at = next === null ? ref.end : Math.min(ref.end, next);
-    out[l]!.splice(w + 1, 0, { word: "word", start: Math.max(at, ref.start), end: Math.max(at, ref.start) });
+    out[l]!.splice(w + 1, 0, {
+      word: "word",
+      start: Math.max(at, ref.start),
+      end: Math.max(at, ref.start),
+    });
   }
   return out;
 }

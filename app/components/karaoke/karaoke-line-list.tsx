@@ -7,7 +7,7 @@ import {
   editWordText,
   mergeWithNext,
   moveWordToLine,
-  nudgeWord,
+  nudgeWordClamped,
   removeLine,
   setWordTime,
   splitLine,
@@ -69,11 +69,13 @@ function IconButton({
   label,
   onClick,
   disabled,
+  tabIndex,
   children,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  tabIndex?: number;
   children: React.ReactNode;
 }) {
   return (
@@ -85,6 +87,7 @@ function IconButton({
       aria-label={label}
       title={label}
       disabled={disabled}
+      tabIndex={tabIndex}
       onClick={onClick}
     >
       {children}
@@ -102,10 +105,18 @@ export function KaraokeLineList({
   lines: KaraokeLines;
   selected: { l: number; w: number } | null;
   onSelect: (l: number, w: number) => void;
-  onEdit: (next: KaraokeLines) => void;
+  /**
+   * Apply an edit. `coalesceKey` groups consecutive edits into one undo step
+   * (typing into the Word input passes `text:l:w`).
+   */
+  onEdit: (next: KaraokeLines, coalesceKey?: string) => void;
   disabled?: boolean;
 }) {
   const sel = selected && lines[selected.l]?.[selected.w] ? selected : null;
+  // Roving tabindex: the word list is one tab stop (the selected chip, else the
+  // song's first chip); arrow keys move within it (editor shortcuts).
+  const firstLine = lines.findIndex((line) => line.length > 0);
+  const tabStop = sel ?? (firstLine >= 0 ? { l: firstLine, w: 0 } : null);
 
   function renderEditor(l: number, w: number) {
     const line = lines[l]!;
@@ -121,13 +132,13 @@ export function KaraokeLineList({
           className="border-input bg-background w-32 rounded border px-1 py-0.5 text-sm font-medium"
           value={word.word}
           disabled={disabled}
-          onChange={(e) => onEdit(editWordText(lines, l, w, e.target.value))}
+          onChange={(e) => onEdit(editWordText(lines, l, w, e.target.value), `text:${l}:${w}`)}
         />
         <div className="flex items-center gap-1">
           <IconButton
             label={`Start earlier ${id}`}
             disabled={disabled}
-            onClick={() => onEdit(nudgeWord(lines, l, w, "start", -NUDGE))}
+            onClick={() => onEdit(nudgeWordClamped(lines, l, w, "start", -NUDGE))}
           >
             ◂
           </IconButton>
@@ -139,7 +150,7 @@ export function KaraokeLineList({
           <IconButton
             label={`Start later ${id}`}
             disabled={disabled}
-            onClick={() => onEdit(nudgeWord(lines, l, w, "start", NUDGE))}
+            onClick={() => onEdit(nudgeWordClamped(lines, l, w, "start", NUDGE))}
           >
             ▸
           </IconButton>
@@ -148,7 +159,7 @@ export function KaraokeLineList({
           <IconButton
             label={`End earlier ${id}`}
             disabled={disabled}
-            onClick={() => onEdit(nudgeWord(lines, l, w, "end", -NUDGE))}
+            onClick={() => onEdit(nudgeWordClamped(lines, l, w, "end", -NUDGE))}
           >
             ◂
           </IconButton>
@@ -160,7 +171,7 @@ export function KaraokeLineList({
           <IconButton
             label={`End later ${id}`}
             disabled={disabled}
-            onClick={() => onEdit(nudgeWord(lines, l, w, "end", NUDGE))}
+            onClick={() => onEdit(nudgeWordClamped(lines, l, w, "end", NUDGE))}
           >
             ▸
           </IconButton>
@@ -234,6 +245,8 @@ export function KaraokeLineList({
                 <IconButton
                   label={`Add line after ${n}`}
                   disabled={disabled}
+                  // Only the selected line's + is a tab stop, so tab order doesn't grow with the song.
+                  tabIndex={lineSelected ? 0 : -1}
                   onClick={() => onEdit(addLine(lines, l))}
                 >
                   +
@@ -256,6 +269,8 @@ export function KaraokeLineList({
                       <button
                         type="button"
                         data-testid="word-chip"
+                        data-word-chip=""
+                        tabIndex={tabStop?.l === l && tabStop.w === w ? 0 : -1}
                         aria-pressed={isSel}
                         aria-label={`Select word ${n}.${w + 1}: ${word.word}`}
                         disabled={disabled}
