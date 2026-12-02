@@ -21,6 +21,7 @@ Music library web app: React Router, Prisma + SQLite, Vitest + Playwright, oxlin
 
 - Use `docs/CONTEXT.md` terms in issue titles, tests, and proposals.
 - Writing tests? Read `testingprinciples.md` first.
+- Feature docs in `docs/` (e.g. `docs/karaoke-editor.md`) describe current behaviour. Read the one for the area you change; if your change makes it wrong, update it in the same PR. Docs win over older tickets.
 - Issue tracker, triage labels, domain-doc rules: `docs/agents/`.
 - Process detail: `Seven74AI/agent-workflow` (`docs/domains/`, `docs/decisions/`).
 - ADRs live only in `docs/decisions/`; `docs/adr/` no longer exists.
