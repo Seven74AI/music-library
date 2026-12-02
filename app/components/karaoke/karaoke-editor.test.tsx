@@ -10,6 +10,7 @@ import {
   type KaraokeEditorVersion,
   type KaraokeVersionSummary,
 } from "./karaoke-editor.tsx";
+import { formatVersionDate } from "./karaoke-format.ts";
 
 const resolveMock = vi.hoisted(() => vi.fn());
 vi.mock("#app/features/offline-storage/resolve-playback-url.client.ts", () => ({
@@ -81,6 +82,10 @@ const versions: KaraokeVersionSummary[] = [
     createdBy: "u1",
   },
 ];
+
+/** Restore buttons are named by the version's local, friendly date. */
+const restoreName = (v: KaraokeVersionSummary) =>
+  `Restore version from ${formatVersionDate(v.createdAt)}`;
 
 function Where() {
   return <div data-testid="where">{useLocation().pathname}</div>;
@@ -172,10 +177,36 @@ test("renders lines as compact word chips, with a single selected-word editor", 
 
   await selectWord(user, "1.2");
   expect((screen.getByLabelText("Word 1.2") as HTMLInputElement).value).toBe("big");
-  expect((screen.getByLabelText("Start 1.2") as HTMLInputElement).value).toBe("1.6");
+  expect((screen.getByLabelText("Start 1.2") as HTMLInputElement).value).toBe("00:01.60");
   expect(screen.getAllByTestId("selected-word-editor")).toHaveLength(1);
   expect(screen.getAllByRole("button", { name: /^Delete word/ })).toHaveLength(1);
   expect(screen.getAllByRole("button", { name: /^Add word after/ })).toHaveLength(1);
+
+  // Controls sit in labelled Timing · Word · Line groups and say what they do in visible text.
+  const editor = screen.getByTestId("selected-word-editor");
+  const group = (name: string) => within(editor).getByRole("group", { name });
+  const visible = (name: string, el: HTMLElement) =>
+    within(el).getByRole("button", { name }).textContent?.trim();
+  expect(within(group("Timing")).getByText("Start")).toBeInTheDocument();
+  expect(within(group("Timing")).getByText("End")).toBeInTheDocument();
+  expect(visible("Start earlier 1.2", group("Timing"))).toBe("− 50 ms");
+  expect(visible("End later 1.2", group("Timing"))).toBe("+ 50 ms");
+  expect(within(group("Word")).getByLabelText("Word 1.2")).toBeInTheDocument();
+  expect(visible("Add word before 1.2", group("Word"))).toBe("+ Before");
+  expect(visible("Add word after 1.2", group("Word"))).toBe("+ After");
+  expect(visible("Merge with next 1.2", group("Word"))).toBe("Merge with next");
+  expect(visible("Delete word 1.2", group("Word"))).toBe("Delete");
+  expect(visible("Break line here 1.2", group("Line"))).toMatch(/Break line$/);
+  expect(visible("Move to previous line 1.2", group("Line"))).toMatch(/To previous line$/);
+  expect(visible("Move to next line 1.2", group("Line"))).toMatch(/To next line$/);
+  // Timing tooltips name the shortcut.
+  const tip = (name: string) => within(editor).getByRole("button", { name }).title;
+  expect(tip("Start earlier 1.2")).toContain("([)");
+  expect(tip("Start later 1.2")).toContain("(])");
+  expect(tip("End earlier 1.2")).toContain("(Shift+[)");
+  expect(tip("End later 1.2")).toContain("(Shift+])");
+  expect(screen.getByLabelText("Start 1.2").title).toMatch(/\bS\b/);
+  expect(screen.getByLabelText("End 1.2").title).toMatch(/\bE\b/);
 });
 
 test("the video takes no space until it loads, can be hidden, and is removed on error", async () => {
@@ -230,6 +261,25 @@ test("header opens Re-align and Version history sheets; the pinned player holds 
 
   const history = await openSheet(user, "Versions");
   expect(within(history).getAllByRole("listitem")).toHaveLength(2);
+});
+
+test("header and version history speak in plain words and local dates", async () => {
+  const user = userEvent.setup();
+  renderEditor();
+  // Header: a status badge and plain language/source names, no version id or raw codes.
+  const header = screen.getByRole("button", { name: "Save" }).parentElement!;
+  expect(within(header).getByText("Draft")).toBeInTheDocument();
+  expect(within(header).getByText("English · Pasted lyrics")).toBeInTheDocument();
+  expect(header.textContent).not.toMatch(/\bv1\b|\bdraft\b|\ben\b|\bpaste\b/);
+
+  const history = await openSheet(user, "Versions");
+  const [newer, older] = within(history).getAllByRole("listitem");
+  expect(
+    within(newer!).getByRole("link", { name: formatVersionDate(versions[0]!.createdAt) }),
+  ).toBeInTheDocument();
+  expect(newer).toHaveTextContent("Draft · English · Pasted lyrics");
+  expect(older).toHaveTextContent("Ready · English · Transcription");
+  expect(history.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}|\bwhisper\b|\bpaste\b|\bdraft\b/);
 });
 
 test("selecting a chip seeks the audio to the word start", async () => {
@@ -349,8 +399,8 @@ test("line journeys: join, break, add a timed word, move a mid-line word, delete
     ["b", "c", "d"],
   ]);
   expect(chip("1.2")).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByLabelText("Start 1.2")).toHaveValue(1.5);
-  expect(screen.getByLabelText("End 1.2")).toHaveValue(2);
+  expect(screen.getByLabelText("Start 1.2")).toHaveValue("00:01.50");
+  expect(screen.getByLabelText("End 1.2")).toHaveValue("00:02.00");
   expect(screen.queryByLabelText("New word text")).toBeNull();
   expect(chip("1.2")).toHaveFocus();
   // Escape cancels without adding and returns focus to the button that opened the field.
@@ -389,7 +439,7 @@ test("an empty version offers Add first word at the playhead; a pre-existing emp
   await user.type(screen.getByLabelText("First word text"), "hi");
   await user.click(add);
   expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByLabelText("Start 1.1")).toHaveValue(12.3);
+  expect(screen.getByLabelText("Start 1.1")).toHaveValue("00:12.30");
   expect(screen.queryByLabelText("First word text")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Remove line 2" }));
   const lines = await savedLines(user);
@@ -415,8 +465,8 @@ test("version history lists versions, marks current, restore posts", async () =>
   const history = await openSheet(user, "Versions");
   expect(within(history).getAllByRole("listitem")).toHaveLength(2);
   expect(within(history).getByText(/current/i)).toBeInTheDocument();
-  expect(within(history).queryByRole("button", { name: "Restore v0" })).toBeNull();
-  await user.click(within(history).getByRole("button", { name: "Restore v1" }));
+  expect(within(history).queryByRole("button", { name: restoreName(versions[1]!) })).toBeNull();
+  await user.click(within(history).getByRole("button", { name: restoreName(versions[0]!) }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   expect(bodyOf("/resources/karaoke/restore").get("versionId")).toBe("v1");
   // The sheet closes so the outcome shows on the page.
@@ -504,7 +554,7 @@ test("re-align, re-transcribe and restore are disabled while generating", async 
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
   const history = await openSheet(user, "Versions");
-  expect(within(history).getByRole("button", { name: "Restore v1" })).toBeDisabled();
+  expect(within(history).getByRole("button", { name: restoreName(versions[0]!) })).toBeDisabled();
 });
 
 test("with no lines, Mark ready is disabled and Add first word starts a line at the playhead", async () => {
@@ -517,25 +567,55 @@ test("with no lines, Mark ready is disabled and Add first word starts a line at 
   await user.click(screen.getByRole("button", { name: "Add first word" }));
   expect(screen.getAllByTestId("word-chip").map((c) => c.textContent)).toEqual(["hi"]);
   expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByLabelText("Start 1.1")).toHaveValue(7.5);
+  expect(screen.getByLabelText("Start 1.1")).toHaveValue("00:07.50");
   expect(screen.queryByText("No lines yet.")).toBeNull();
 });
 
-test("time input commits on blur, not per keystroke, and reverts invalid text", async () => {
+test("time inputs show mm:ss.cc, commit typed times on blur or Enter, and revert invalid text", async () => {
   const user = userEvent.setup();
-  renderEditor();
+  renderEditor({
+    lines: [
+      [
+        { word: "hello", start: 1.234, end: 1.5 },
+        { word: "big", start: 1.6, end: 2 },
+      ],
+      [{ word: "bye", start: 3, end: 3.5 }],
+    ],
+  });
+  const markReady = screen.getByRole("button", { name: "Mark ready" });
   await selectWord(user, "1.1");
   const start = screen.getByLabelText("Start 1.1") as HTMLInputElement;
-  await user.clear(start);
-  expect(screen.getByRole("button", { name: "Mark ready" })).toBeEnabled();
+  const end = screen.getByLabelText("End 1.1") as HTMLInputElement;
+  expect(start.value).toBe("00:01.23");
+  // Leaving the displayed (rounded) text untouched is not an edit.
+  await user.click(start);
   await user.tab();
-  expect(start.value).toBe("1");
+  expect(markReady).toBeEnabled();
+
+  for (const bad of ["", "abc", "1:75", "-1"]) {
+    await user.clear(start);
+    if (bad) await user.type(start, bad);
+    await user.tab();
+    expect(start.value).toBe("00:01.23");
+  }
+  expect(markReady).toBeEnabled();
+
   await user.clear(start);
-  await user.type(start, "1.25");
-  expect(screen.getByRole("button", { name: "Mark ready" })).toBeEnabled();
+  await user.type(start, "00:01.25");
+  expect(markReady).toBeEnabled(); // not per keystroke
   await user.tab();
-  expect(start.value).toBe("1.25");
-  expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
+  expect(start.value).toBe("00:01.25");
+  expect(markReady).toBeDisabled();
+
+  await user.clear(end);
+  await user.type(end, "0:1.4{Enter}");
+  expect(end.value).toBe("00:01.40");
+  await user.clear(end);
+  await user.type(end, "1.45{Enter}"); // bare seconds are accepted too
+  expect(end.value).toBe("00:01.45");
+
+  const lines = await savedLines(user);
+  expect(lines[0][0]).toEqual({ word: "hello", start: 1.25, end: 1.45 });
 });
 
 test("peaks failure leaves an empty (no-bar) waveform", async () => {
@@ -735,7 +815,7 @@ test("same-path navigations (restore) are never blocked by unsaved edits", async
   renderEditor();
   await deleteWord(user, "2.1");
   const history = await openSheet(user, "Versions");
-  await user.click(within(history).getByRole("button", { name: "Restore v1" }));
+  await user.click(within(history).getByRole("button", { name: restoreName(versions[0]!) }));
   expect(await screen.findByText("Restored")).toBeInTheDocument();
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
@@ -865,24 +945,24 @@ test("keyboard: Space plays/pauses, arrows walk words across lines, S/E/[ ] { } 
   press("s");
   clock.now = 1.9;
   press("e");
-  expect([start(), end()]).toEqual(["1.7", "1.9"]);
+  expect([start(), end()]).toEqual(["00:01.70", "00:01.90"]);
   press("[");
-  expect(start()).toBe("1.65");
+  expect(start()).toBe("00:01.65");
   press("]");
   press("]");
-  expect(start()).toBe("1.75");
+  expect(start()).toBe("00:01.75");
   press("{");
-  expect(end()).toBe("1.85");
+  expect(end()).toBe("00:01.85");
   press("}");
-  expect(end()).toBe("1.9");
+  expect(end()).toBe("00:01.90");
   for (let i = 0; i < 20; i++) press("[");
-  expect(start()).toBe("1"); // clamped at the previous word's start
+  expect(start()).toBe("00:01.00"); // clamped at the previous word's start
   for (let i = 0; i < 40; i++) press("}");
-  expect(end()).toBe("3"); // clamped at the next line's first start
+  expect(end()).toBe("00:03.00"); // clamped at the next line's first start
   press("e", { ctrlKey: true }); // Ctrl+key is the browser's
   clock.now = 2.5;
   press("e", { metaKey: true });
-  expect(end()).toBe("3");
+  expect(end()).toBe("00:03.00");
 
   // Keys typed into the Word input, a time input or the Lyrics textarea edit text only.
   const word = screen.getByLabelText("Word 1.2");
@@ -896,7 +976,7 @@ test("keyboard: Space plays/pauses, arrows walk words across lines, S/E/[ ] { } 
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
   expect(play).toHaveBeenCalledTimes(1);
-  expect(start()).toBe("1");
+  expect(start()).toBe("00:01.00");
   expect(screen.getByRole("button", { name: "Tap mode" })).toHaveAttribute("aria-pressed", "false");
   expect(screen.queryByRole("region", { name: "Keyboard shortcuts" })).toBeNull();
 
@@ -1017,12 +1097,12 @@ test("undo/redo: delete, merge, line break, typing and a timeline drag are one s
   fireEvent.pointerMove(canvas, { clientX: 310, pointerId: 1 });
   fireEvent.pointerMove(canvas, { clientX: 320, pointerId: 1 });
   fireEvent.pointerUp(canvas, { clientX: 320, pointerId: 1 });
-  expect(screen.getByLabelText("Start 2.1")).toHaveValue(3.2);
+  expect(screen.getByLabelText("Start 2.1")).toHaveValue("00:03.20");
   await user.click(undoBtn);
-  expect(screen.getByLabelText("Start 2.1")).toHaveValue(3);
+  expect(screen.getByLabelText("Start 2.1")).toHaveValue("00:03.00");
   expect(undoBtn).toBeDisabled();
   await user.click(redoBtn);
-  expect(screen.getByLabelText("Start 2.1")).toHaveValue(3.2);
+  expect(screen.getByLabelText("Start 2.1")).toHaveValue("00:03.20");
 
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>

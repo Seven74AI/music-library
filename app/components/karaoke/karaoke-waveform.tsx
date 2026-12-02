@@ -22,6 +22,25 @@ const HEIGHT = 120;
 const FOLLOW_EDGE_PX = 24;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
+/** Canvas colours from the theme tokens in tailwind.css; fallbacks when a token is unset (jsdom). */
+const TIMELINE_COLORS = {
+  peak: ["--timeline-peak", "rgba(128,128,128,0.35)"],
+  wordA: ["--timeline-word-a", "rgb(59,130,246)"],
+  wordB: ["--timeline-word-b", "rgb(236,72,153)"],
+  wordLabel: ["--timeline-word-label", "#fff"],
+  foreground: ["--foreground", "rgba(255,255,255,0.8)"],
+  playhead: ["--timeline-playhead", "#f59e0b"],
+} as const;
+
+function readTimelineColors(el: Element): Record<keyof typeof TIMELINE_COLORS, string> {
+  const style = getComputedStyle(el);
+  const out = {} as Record<keyof typeof TIMELINE_COLORS, string>;
+  for (const [key, [token, fallback]] of Object.entries(TIMELINE_COLORS)) {
+    out[key as keyof typeof TIMELINE_COLORS] = style.getPropertyValue(token).trim() || fallback;
+  }
+  return out;
+}
+
 /** Visible window: the whole song, or a fixed number of seconds. */
 export type TimelineZoom = "song" | 30 | 10;
 const ZOOMS: { zoom: TimelineZoom; label: string }[] = [
@@ -161,6 +180,7 @@ export function KaraokeWaveform({
     canvas.style.height = `${HEIGHT}px`;
     const ctx = canvas.getContext?.("2d");
     if (!ctx) return;
+    const colors = readTimelineColors(canvas);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, HEIGHT);
     const full = duration * pxPerSecond(zoom, width, duration);
@@ -172,7 +192,7 @@ export function KaraokeWaveform({
     // Peaks
     // A single placeholder peak means "no waveform data": draw no bars.
     if (peaks.length > 1) {
-      ctx.fillStyle = "rgba(128,128,128,0.35)";
+      ctx.fillStyle = colors.peak;
       const barW = full / peaks.length;
       const mid = (HEIGHT - 32) / 2;
       const from = Math.max(0, Math.floor(scrollLeft / barW));
@@ -195,13 +215,17 @@ export function KaraokeWaveform({
       const labelEnd = Math.max(x0 + bw, next ? timeToX(next.start, full, duration) - 1 : full);
       if (labelEnd < scrollLeft || x0 > viewEnd) return;
       const isSel = selected?.l === word.l && selected?.w === word.w;
-      const rgb = word.l % 2 === 0 ? "59,130,246" : "236,72,153";
-      ctx.fillStyle = isSel ? `rgb(${rgb})` : `rgba(${rgb},0.4)`;
+      const color = word.l % 2 === 0 ? colors.wordA : colors.wordB;
+      // Unselected blocks are a translucent tint of the word colour; the selected one is solid.
+      ctx.save();
+      ctx.globalAlpha = isSel ? 1 : 0.35;
+      ctx.fillStyle = color;
       ctx.beginPath();
       if (typeof ctx.roundRect === "function") ctx.roundRect(x0, top, bw, 24, 4);
       else ctx.rect(x0, top, bw, 24);
       ctx.fill();
-      // Inside the block: light text; in the gap: the block's colour on the background.
+      ctx.restore();
+      // Inside the block: label colour on solid, page text on a tint; in the gap: the word colour.
       const label = (fill: string, cx0: number, cx1: number) => {
         if (cx1 <= cx0) return;
         ctx.save();
@@ -212,19 +236,27 @@ export function KaraokeWaveform({
         ctx.fillText(word.word, x0 + 3, top + 16);
         ctx.restore();
       };
-      label(isSel ? "#fff" : "rgba(255,255,255,0.8)", x0, x0 + bw);
-      label(`rgb(${rgb})`, x0 + bw, labelEnd);
+      label(isSel ? colors.wordLabel : colors.foreground, x0, x0 + bw);
+      label(color, x0 + bw, labelEnd);
     });
 
     // Playhead
     const px = timeToX(currentTime, full, duration);
-    ctx.fillStyle = "#f59e0b";
+    ctx.fillStyle = colors.playhead;
     ctx.fillRect(px - 1, 0, 2, HEIGHT);
   };
 
   useEffect(() => {
     drawRef.current();
   }, [peaks, duration, currentTime, words, selected, zoom, viewWidth]);
+
+  // A theme switch (class on <html>) repaints, even while paused.
+  useEffect(() => {
+    if (typeof MutationObserver === "undefined") return;
+    const mo = new MutationObserver(() => drawRef.current());
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => mo.disconnect();
+  }, []);
 
   useEffect(() => {
     const scroller = scrollRef.current;

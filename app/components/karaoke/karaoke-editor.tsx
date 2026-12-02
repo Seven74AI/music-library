@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "#app/components/ui/alert-dialog.tsx";
+import { Badge } from "#app/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#app/components/ui/button.tsx";
 import { Label } from "#app/components/ui/label.tsx";
 import {
@@ -36,6 +37,7 @@ import {
   type KaraokeLines,
 } from "#app/features/track-video/karaoke-lines.ts";
 import { errorMessage, postForm } from "./karaoke-api.ts";
+import { formatVersionDate, languageName, sourceName, statusLabel } from "./karaoke-format.ts";
 import { KaraokeLineList } from "./karaoke-line-list.tsx";
 import { KaraokeWaveform, type FlatWord } from "./karaoke-waveform.tsx";
 
@@ -579,8 +581,11 @@ export function KaraokeEditor({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={version.status === "ready" ? "default" : "secondary"}>
+          {statusLabel(version.status)}
+        </Badge>
         <span className="text-sm">
-          Version {version.id} · {version.status} · {version.language} · {version.source}
+          {languageName(version.language)} · {sourceName(version.source)}
         </span>
         <Button type="button" disabled={busy || generating} onClick={save}>
           Save
@@ -864,41 +869,49 @@ export function KaraokeEditor({
               </SheetDescription>
             </SheetHeader>
             <ul className="space-y-1">
-              {versions.map((v) => (
-                <li key={v.id} className="flex flex-wrap items-center gap-2 text-sm">
-                  <Link className="underline" to={versionPath(v.id)} onClick={() => setSheet(null)}>
-                    {new Date(v.createdAt).toISOString().slice(0, 16).replace("T", " ")}
-                  </Link>
-                  <span>
-                    {v.status} · {v.language} · {v.source}
-                  </span>
-                  {v.id === currentVersionId ? (
-                    <span className="font-semibold">Current</span>
-                  ) : (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      aria-label={`Restore ${v.id}`}
-                      disabled={busy || generating}
-                      onClick={() => {
-                        setSheet(null);
-                        void run(
-                          "/resources/karaoke/restore",
-                          { versionId: v.id },
-                          "Could not restore",
-                          () => {
-                            setNotice("Restored");
-                            navigate(versionPath(version.id));
-                          },
-                        );
-                      }}
+              {versions.map((v) => {
+                // The sheet only renders on the client, so local time can't mismatch hydration.
+                const date = formatVersionDate(v.createdAt);
+                return (
+                  <li key={v.id} className="flex flex-wrap items-center gap-2 text-sm">
+                    <Link
+                      className="underline"
+                      to={versionPath(v.id)}
+                      onClick={() => setSheet(null)}
                     >
-                      Restore
-                    </Button>
-                  )}
-                </li>
-              ))}
+                      {date}
+                    </Link>
+                    <span>
+                      {statusLabel(v.status)} · {languageName(v.language)} · {sourceName(v.source)}
+                    </span>
+                    {v.id === currentVersionId ? (
+                      <span className="font-semibold">Current</span>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Restore version from ${date}`}
+                        disabled={busy || generating}
+                        onClick={() => {
+                          setSheet(null);
+                          void run(
+                            "/resources/karaoke/restore",
+                            { versionId: v.id },
+                            "Could not restore",
+                            () => {
+                              setNotice("Restored");
+                              navigate(versionPath(version.id));
+                            },
+                          );
+                        }}
+                      >
+                        Restore
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         </SheetContent>

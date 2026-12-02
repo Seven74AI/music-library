@@ -19,18 +19,20 @@ A track's karaoke is a list of **immutable versions** (`TrackKaraokeVersion`: la
 
 ## Code map
 
-| Concern                                                 | File                                                                                                                       |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Route, loader, polling while generating                 | `app/routes/library.$trackId_.karaoke.$versionId.tsx`                                                                      |
-| Editor shell: preview, actions, unsaved-edit protection | `app/components/karaoke/karaoke-editor.tsx`                                                                                |
-| Waveform timeline (canvas, zoom, scroll, drag)          | `app/components/karaoke/karaoke-waveform.tsx`                                                                              |
-| Lines list and selected-word controls                   | `app/components/karaoke/karaoke-line-list.tsx`                                                                             |
-| Pure edit operations on `lines`                         | `app/features/track-video/karaoke-edit.ts`                                                                                 |
-| `lines` schema and limits                               | `app/features/track-video/karaoke-lines.ts`                                                                                |
-| Active line/word for the preview                        | `app/features/track-video/karaoke-active.ts`                                                                               |
-| Server actions                                          | `app/routes/resources+/karaoke+/{save-edit,mark-ready,re-align,restore}.tsx`                                               |
-| Edit lock, publish/repoint                              | `app/features/karaoke-generation/versions.server.ts`                                                                       |
-| Tests                                                   | `app/components/karaoke/karaoke-editor.test.tsx`, `karaoke-waveform.test.ts`, `app/features/track-video/karaoke-*.test.ts` |
+| Concern                                                 | File                                                                                                                                                                                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Route, loader, polling while generating                 | `app/routes/library.$trackId_.karaoke.$versionId.tsx`                                                                                                                                                        |
+| Editor shell: preview, actions, unsaved-edit protection | `app/components/karaoke/karaoke-editor.tsx`                                                                                                                                                                  |
+| Waveform timeline (canvas, zoom, scroll, drag)          | `app/components/karaoke/karaoke-waveform.tsx`                                                                                                                                                                |
+| Lines list and selected-word controls                   | `app/components/karaoke/karaoke-line-list.tsx`                                                                                                                                                               |
+| Display formats (times, status/language/source, dates)  | `app/components/karaoke/karaoke-format.ts`                                                                                                                                                                   |
+| Pure edit operations on `lines`                         | `app/features/track-video/karaoke-edit.ts`                                                                                                                                                                   |
+| `lines` schema and limits                               | `app/features/track-video/karaoke-lines.ts`                                                                                                                                                                  |
+| Active line/word for the preview                        | `app/features/track-video/karaoke-active.ts`                                                                                                                                                                 |
+| Server actions                                          | `app/routes/resources+/karaoke+/{save-edit,mark-ready,re-align,restore}.tsx`                                                                                                                                 |
+| Edit lock, publish/repoint                              | `app/features/karaoke-generation/versions.server.ts`                                                                                                                                                         |
+| Timeline colour tokens (`--timeline-*`, light and dark) | `app/styles/tailwind.css`                                                                                                                                                                                    |
+| Tests                                                   | `app/components/karaoke/karaoke-editor.test.tsx`, `karaoke-waveform.test.ts`, `karaoke-format.test.ts`, `app/features/track-video/karaoke-*.test.ts`, E2E `tests/e2e/karaoke-editor.test.ts` (control sizes) |
 
 The route renders the editor with `key={version.id + ":" + version.jobStatus}`, so the editor **remounts** whenever the version or its generation status changes. That remount is how a finished generation job shows its new lines.
 
@@ -38,7 +40,7 @@ The route renders the editor with `key={version.id + ":" + version.jobStatus}`, 
 
 Top to bottom, in one column; the page scrolls on `window`:
 
-1. **Header row**: "Version `<id>` · `<status>` · `<language>` · `<source>`", then **Save**, **Mark ready**, **Re-align…** and **Versions**.
+1. **Header row**: a **Draft** or **Ready** badge, then the language and source in plain words (e.g. "English · Pasted lyrics"; no version id), then **Save**, **Mark ready**, **Re-align…** and **Versions**.
 2. **Player** (pinned): a compact panel that sticks to the top of the viewport (`sticky top-0`) while the lines scroll under it. At its top are the **messages** — error (`role="alert"`), notice (`role="status"`), generating and generation-failed statuses — so an outcome is always in view, however far down the page you are. Below them it holds the small preview video (only once it has loaded), the current line plus the next two with the active word highlighted, the native `<audio controls>` player with a **Hide video / Show video** toggle, and (except while generating) an **Editing** toolbar — **Undo**, **Redo**, **Tap mode** (`aria-pressed`) and **Shortcuts** — followed by the timeline with its zoom buttons.
 3. **Lines** (hidden while generating): one box per line with word chips, in normal page flow below the player.
 
@@ -57,7 +59,7 @@ Top to bottom, in one column; the page scrolls on `window`:
 - **Zoom**: buttons **Song**, **30 s** and **10 s** (`aria-pressed` on the active one) above the canvas. The default is **10 s**: the view shows a 10 s window (about 99 px per second on a ~990 px track). **Song** fits the whole song in the width (no scroll). A song shorter than the window always fits; zoom never shrinks it below the width. Changing zoom centres the playhead in the new window. There is no pinch or wheel zoom.
 - **Follow**: while the audio is playing (and no drag is in progress), when the playhead leaves the view or comes within 24 px of its right edge, the view scrolls so the playhead sits about 10 % from the left. While paused the view never moves on its own, so you can scroll freely.
 - **Reveal**: when the selected word changes (chip, canvas click or post-Save restore), the view scrolls to centre it unless it is already fully visible.
-- Word blocks alternate blue/pink by line; the selected word is drawn solid. Every word gets a label: inside its block in white, running on into any gap before the next word's start in the block's colour. When the next word starts right at this word's end there is no gap, and the label is clipped to the block, so a short word may show only its first letters.
+- Word blocks alternate between two word colours by line (blue/pink); unselected blocks are a translucent tint (35 %) of the colour and the selected word is drawn solid. Every word gets a label: inside its block (in the page text colour on a tint, in the label colour on the solid selected block), running on into any gap before the next word's start in the word colour. Colours come from theme tokens (see [Formats shown](#formats-shown)). When the next word starts right at this word's end there is no gap, and the label is clipped to the block, so a short word may show only its first letters.
 - Click a word to select it and seek to its start; click empty space to seek.
 - Drag a word's **start edge**, **end edge** (8 px hit zone) or **middle** to change its timing. Pointer positions are measured from the start of the song (pointer x plus the horizontal scroll), so drags work at any zoom and scroll position. Drags are clamped so starts never decrease across words and `end ≥ start`. Dragging needs the audio duration, so it does nothing until metadata has loaded.
 - A whole drag is **one undo step**: the step is recorded when the pointer first moves, not per frame.
@@ -65,29 +67,31 @@ Top to bottom, in one column; the page scrolls on `window`:
 
 ## Selecting and editing words
 
-- Each word is a chip (`aria-pressed` when selected). Clicking a chip selects the word and seeks the audio to its start; the start time shows under the chip as `mm:ss.cc`.
+- Each word is a chip (`aria-pressed` when selected). Clicking a chip selects the word and seeks the audio to its start; the start time shows under the chip as `mm:ss.cc` (e.g. `00:01.60`).
 - The word list is **one tab stop** (roving tabindex): only the selected chip, or the song's first chip when nothing is selected, has `tabIndex=0`. **Enter** activates a focused chip (Space plays/pauses instead); **←/→** move the selection (see [Keyboard and accessibility](#keyboard-and-accessibility)); when a chip had focus, focus follows the newly selected chip.
-- The selected word opens one **selected-word editor** under its line:
-  - **Word** text input (changes apply as you type; editing text never re-aligns). Typing into one word's input is a single undo step until another edit, undo or redo happens.
-  - **Start** and **End** number inputs in raw seconds; they commit on blur or Enter and revert invalid text.
-  - **◂ / ▸** nudge start or end by 50 ms, clamped like a timeline drag (start between the previous word's start and its own end / the next start; end between its start and the next word's start).
-  - **+← / +→** (Add word before / after) open a small **New word text** field (focused, up to 100 characters) with **Add** and **Cancel**; clicking the same button again closes it, and it closes when the selection moves. **Enter** or **Add** inserts the trimmed text (Add is disabled while it is blank); **Escape** or **Cancel** closes it without adding. The new word is timed into the gap next to the selected word:
-    - after: from the word's end, up to 1 s long, never past the next word's start;
-    - before: the last (up to) 1 s before the word's start, never before the previous word's end;
-    - no gap (the neighbour starts right at, or overlaps, the word's edge): the new word and the selected word split the selected word's span at its middle (clamped to the next word's start). A zero-length word gives two zero-length words. Either way the timings stay valid.
-  - The new word is then selected (no seek) and its Start/End show its gap time. Focus moves to its chip; **Escape**/**Cancel** returns focus to the +←/+→ button that opened the field.
-  - **Merge** joins the word with the next one in the line (disabled on the last word).
-  - **Del** deletes the word. If it was the line's only word, the emptied line is removed too.
-  - **⏎** (Break line here) breaks the line before this word (disabled on the first word).
-  - **↑** (Move to previous line) moves the word, with every word before it in its line, to the end of the previous line; **↓** (Move to next line) moves the word, with every word after it, to the start of the next line (the next line may be an empty one). Any word can move; reading order never changes. A line the move empties is removed. The moved word stays selected. ↑ is disabled on the first line, ↓ on the last.
-  - All controls are small outline buttons with their meaning in `aria-label`/`title` only.
+- The selected word opens one **selected-word editor** under its line, in three labelled groups (`role="group"` named **Timing**, **Word** and **Line**, each with a small visible heading). Every button shows its meaning as visible text (some with a leading symbol); its `title` tooltip describes it in full, and timing tooltips name their shortcut. Accessible names (`aria-label`, e.g. `Start earlier 1.2`, `Delete word 1.2`) are unchanged from the old icon buttons. Controls are 32 px tall on desktop and 44 px on phones and touch screens (`h-11 sm:h-8 pointer-coarse:h-11`).
+  - **Timing**: a **Start** row and an **End** row, each `− 50 ms` · time input · `+ 50 ms`.
+    - The time inputs show `mm:ss.cc` (e.g. `00:01.60`, rounded to the centisecond; 59.999 shows `01:00.00`). They accept `mm:ss.cc` and its short forms (`1:02`, `0:7.25`, 1–3 decimals, seconds below 60) or bare seconds (`17.4`), and commit on blur or Enter. Leaving the displayed text unchanged commits nothing (no rounding, no undo step); invalid text (`abc`, `1:75`, `-1`, empty) reverts to the current value. Tooltip: "Start time, mm:ss.cc (S sets it to the playhead)" / "End time … (E …)".
+    - `− 50 ms` / `+ 50 ms` nudge start or end by 50 ms, clamped like a timeline drag (start between the previous word's start and its own end / the next start; end between its start and the next word's start). Tooltips: "Start 50 ms earlier ([)", "Start 50 ms later (])", "End 50 ms earlier (Shift+[)", "End 50 ms later (Shift+])".
+  - **Word**:
+    - **Text** input (accessible name `Word 1.2`; changes apply as you type; editing text never re-aligns). Typing into one word's input is a single undo step until another edit, undo or redo happens.
+    - **+ Before** / **+ After** (Add word before / after) open a small **New word text** field (focused, up to 100 characters) with **Add** and **Cancel**; clicking the same button again closes it, and it closes when the selection moves. **Enter** or **Add** inserts the trimmed text (Add is disabled while it is blank); **Escape** or **Cancel** closes it without adding. The new word is timed into the gap next to the selected word:
+      - after: from the word's end, up to 1 s long, never past the next word's start;
+      - before: the last (up to) 1 s before the word's start, never before the previous word's end;
+      - no gap (the neighbour starts right at, or overlaps, the word's edge): the new word and the selected word split the selected word's span at its middle (clamped to the next word's start). A zero-length word gives two zero-length words. Either way the timings stay valid.
+    - The new word is then selected (no seek) and its Start/End show its gap time. Focus moves to its chip; **Escape**/**Cancel** returns focus to the + Before/+ After button that opened the field.
+    - **Merge with next** joins the word with the next one in the line (disabled on the last word).
+    - **Delete** deletes the word. If it was the line's only word, the emptied line is removed too.
+  - **Line**:
+    - **⏎ Break line** breaks the line before this word (disabled on the first word).
+    - **↑ To previous line** moves the word, with every word before it in its line, to the end of the previous line; **↓ To next line** moves the word, with every word after it, to the start of the next line (the next line may be an empty one). Any word can move; reading order never changes. A line the move empties is removed. The moved word stays selected. ↑ is disabled on the first line, ↓ on the last.
 - After an edit that changes the shape of the lines, the selection is kept only if the same slot still holds a word with the same start; otherwise it clears. Adding and moving a word select that word instead.
 
 ## Editing lines
 
-- Each line box has **Join** (join this line with the next one: the next line's words are appended and the next line disappears). It is disabled on the last line and when this line or the next has no words. Only the selected word's line has its **Join** in the tab order; the others are click-only. There is no control to add an empty line; new lines come from **⏎**.
-- No editor action creates a line without words: Del and ↑/↓ remove a line they empty.
-- Empty lines are still valid data (instrumental breaks, e.g. from generation or older versions) and are saved as `[]`. An empty line shows **×** to remove it (always a tab stop).
+- Each line box has **Join** (join this line with the next one: the next line's words are appended and the next line disappears). It is disabled on the last line and when this line or the next has no words. Only the selected word's line has its **Join** in the tab order; the others are click-only. There is no control to add an empty line; new lines come from **⏎ Break line**.
+- No editor action creates a line without words: Delete and ↑/↓ remove a line they empty.
+- Empty lines are still valid data (instrumental breaks, e.g. from generation or older versions) and are saved as `[]`. An empty line shows **Remove** (accessible name `Remove line 2`) to remove it (always a tab stop).
 - An empty line has no chips, so nothing can be selected in it; words only arrive via ↓ from the line above or ↑ from the line below (which then fills it).
 - With zero lines the list says "No lines yet." Whenever the song has no words at all (zero lines, or only empty lines) it offers a **First word text** field and **Add first word** (disabled while the text is blank; Enter also adds). The word goes on a new first line, starting at the playhead and 1 s long, and is selected.
 
@@ -110,7 +114,7 @@ Top to bottom, in one column; the page scrolls on `window`:
 - **Save** posts `versionId`, `text` (derived from the lines) and `lines` to `/resources/karaoke/save-edit`, which creates a **new draft version** (copy-on-write) and returns its id. The editor then navigates to the new version.
 - **Keeping your place across Save**: just before that navigation the editor records the audio time, the selected word and the page scroll, and navigates with `preventScrollReset`. The new version's editor restores them once on mount: the audio seeks when its metadata loads, the selection returns only if that line/word slot exists, and the page scrolls back. The record is cleared on the next editor mount, so a later reload or visit starts fresh. Playback does not auto-resume.
 - **Mark ready** (disabled while generating, with unsaved edits, or with no lines) posts to `/resources/karaoke/mark-ready`, which marks the version ready and repoints the track to it.
-- **Versions** opens the version history sheet: one row per version (UTC date link, status · language · source), "Current" on the pointed version, **Restore** on the others. Following a version link closes the sheet first.
+- **Versions** opens the version history sheet: one row per version (a link with the creation date in the viewer's locale and time zone, e.g. "Jan 2, 2026, 1:00 AM"; then status · language · source in plain words, e.g. "Draft · English · Pasted lyrics"), "Current" on the pointed version, **Restore** (accessible name "Restore version from `<date>`") on the others. Following a version link closes the sheet first.
 - **Restore** closes the sheet, posts the chosen version to `/resources/karaoke/restore` (same publish semantics as Mark ready) and reloads the current page; the "Restored" notice or the error shows on the page.
 
 ## Unsaved edits
@@ -162,10 +166,16 @@ Editor shortcuts (also listed in the **Shortcuts** sheet):
 - Timing keys need a selected word; without one they do nothing. Every timing write keeps lines valid (starts non-decreasing, `end ≥ start`).
 - The timeline zoom buttons, Hide/Show video and the Editing toolbar are ordinary tab stops in the pinned player; the timeline canvas and its horizontal scroller are not focusable (the scroller has `tabIndex={-1}`, so it is not a tab stop and arrow keys never scroll it); there is no keyboard dragging on the timeline. The Re-align, Versions and Keyboard shortcuts sheets trap focus while open and close on Escape.
 - **Tab order**: the word list is a single tab stop (roving tabindex), and only the selected line's **Join** is a tab stop, so tab order no longer grows with the song. Buttons and inputs in Lines have a top scroll margin about the pinned player's height (`scroll-mt-80`), so a control focused with Shift+Tab or an arrow key scrolls into view below the player rather than under it.
-- Kept on purpose: visible focus rings, labelled icon buttons and inputs, `aria-pressed` chips, `role="alert"`/`role="status"` messages, usable native audio controls. Dialogs are Radix alert dialogs.
+- Kept on purpose: visible focus rings, labelled buttons and inputs, `aria-pressed` chips, `role="alert"`/`role="status"` messages, usable native audio controls. Dialogs are Radix alert dialogs.
 - Scope agreed with the product owner: practical keyboard use and visible focus; formal WCAG compliance is out of scope. Desktop is the main editing device; phone editing is a nice-to-have.
 
 ## Formats shown
 
-- Chip start time: `mm:ss.cc`. Time inputs: raw seconds (e.g. `17.4`). Version history dates: UTC `YYYY-MM-DD HH:mm`. Status, language and source appear as raw codes (`draft`, `en`, `whisper`).
-- Timeline colours are hard-coded RGBA, not theme tokens.
+All display formats live in `karaoke-format.ts`.
+
+- Times (chip start time and the Start/End inputs): `mm:ss.cc`, rounded to the centisecond (`00:01.60`; never `00:60.00`).
+- Version history dates: medium date + short time in the viewer's locale and time zone (`Intl.DateTimeFormat`, `dateStyle: "medium"`, `timeStyle: "short"`). The sheet only renders on the client, so this never mismatches hydration.
+- Status: **Draft** / **Ready** (a badge in the header); other values humanised.
+- Language: the English name from `Intl.DisplayNames` (`en` → English, `de` → German); the raw code if Intl can't name it.
+- Source: `paste` → Pasted lyrics, `track-lyrics` → Track lyrics, `whisper` → Transcription, `az-genius` → AZLyrics/Genius; other values humanised (`foo-bar` → Foo bar).
+- Timeline colours come from CSS theme tokens in `:root` and `.dark` (`--timeline-peak`, `--timeline-word-a`, `--timeline-word-b`, `--timeline-word-label`, `--timeline-playhead`, plus `--foreground` for labels on tinted blocks). The canvas reads them on every draw (falling back to the old hard-coded colours when a token is unset, as in jsdom) and repaints when the `<html>` class changes, so a theme switch while paused repaints.
