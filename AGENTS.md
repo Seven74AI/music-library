@@ -15,6 +15,7 @@ Music library web app: React Router, Prisma + SQLite, Vitest + Playwright, oxlin
 - Never put secrets in context. Never ship without a risk gate.
 - Read the ADRs in `docs/decisions/` for the area you change before proposing a new primitive or surface; they are the steering veto list. If an output contradicts an ADR, say so.
 - Track work in GitHub Issues and the "Development" board. `ready-for-agent`: implement unattended. `needs-info`, `ready-for-human`, `wontfix`: stop. Label roles: `docs/agents/triage-labels.md`.
+- Getting the required approval: once CI is green, add the `needs-review` label to your PR (`gh api -X POST repos/Seven74AI/music-library/issues/<n>/labels -f 'labels[]=needs-review'`). A Hermes poller turns it into a reviewer task and swaps it for `review-pending`. The outcome arrives as a review by `hermes-sevenai-reviewer[bot]` (approve, request changes, or a comment if blocked) or, after 90 min of silence, a poller comment; subscribe to the PR to hear it. A push dismisses the approval: re-add the label. Requesting the bot as a reviewer does nothing.
 - Never delete `pnpm-lock.yaml` or `pnpm-workspace.yaml`; npm is canonical (`package-lock.json`) but dependency and override changes update all three files together.
 
 ## Where things are
