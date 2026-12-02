@@ -135,8 +135,10 @@ export function KaraokeEditor({
   const [confirmRegen, setConfirmRegen] = useState<"realign" | "retranscribe" | null>(null);
 
   useLayoutEffect(() => {
+    // Any editor mount ends the post-Save handoff, so a place left behind by a
+    // navigation that never reached its editor cannot resurface later.
+    pendingResume = null;
     if (!resume) return;
-    if (pendingResume === resume) pendingResume = null;
     window.scrollTo(0, resume.scrollY);
     const audio = audioRef.current;
     if (audio && audio.readyState >= 1) applyPendingSeek(audio);

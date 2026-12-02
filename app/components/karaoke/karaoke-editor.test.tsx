@@ -316,6 +316,7 @@ test("re-align posts the text; re-transcribe posts an explicit empty text", asyn
   await waitFor(() =>
     expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v3"),
   );
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   const body = bodyOf("/resources/karaoke/re-align");
   expect(body.get("versionId")).toBe("v1");
   expect(body.get("text")).toBe("new words");
@@ -323,6 +324,7 @@ test("re-align posts the text; re-transcribe posts an explicit empty text", asyn
   fetchMock.mockClear();
   await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   const body2 = bodyOf("/resources/karaoke/re-align");
   expect(body2.has("text")).toBe(true);
   expect(body2.get("text")).toBe("");
@@ -546,6 +548,24 @@ test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps 
   );
   expect(bodyOf("/resources/karaoke/re-align").get("text")).toBe("hello big\nbye");
   // The editor's own navigation does not trigger the leave prompt.
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+
+  // Confirming re-transcribe posts an explicit empty text and navigates, also unprompted.
+  fetchMock.mockClear();
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v4", jobId: "j2" }));
+  await deleteWord(user, "2.1");
+  await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: /discard edits and re-transcribe/i,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v4"),
+  );
+  const retranscribe = bodyOf("/resources/karaoke/re-align");
+  expect(retranscribe.get("versionId")).toBe("v3");
+  expect(retranscribe.get("text")).toBe("");
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
