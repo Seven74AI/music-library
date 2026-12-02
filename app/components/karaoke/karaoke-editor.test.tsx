@@ -316,8 +316,8 @@ test("line journeys: join, break, add a timed word, move a mid-line word, delete
     ],
   });
   const lineWords = () =>
-    screen.getAllByText(/^Line \d+$/).map((label) =>
-      within(label.closest(".rounded.border") as HTMLElement)
+    screen.getAllByTestId("karaoke-line").map((box) =>
+      within(box)
         .queryAllByTestId("word-chip")
         .map((c) => c.textContent),
     );
@@ -352,10 +352,12 @@ test("line journeys: join, break, add a timed word, move a mid-line word, delete
   expect(screen.getByLabelText("Start 1.2")).toHaveValue(1.5);
   expect(screen.getByLabelText("End 1.2")).toHaveValue(2);
   expect(screen.queryByLabelText("New word text")).toBeNull();
-  // Escape cancels without adding.
+  expect(chip("1.2")).toHaveFocus();
+  // Escape cancels without adding and returns focus to the button that opened the field.
   await user.click(screen.getByRole("button", { name: "Add word before 1.2" }));
   await user.type(screen.getByLabelText("New word text"), "nope{Escape}");
   expect(screen.queryByLabelText("New word text")).toBeNull();
+  expect(screen.getByRole("button", { name: "Add word before 1.2" })).toHaveFocus();
   expect(lineWords()).toEqual([
     ["a", "x"],
     ["b", "c", "d"],
@@ -505,11 +507,18 @@ test("re-align, re-transcribe and restore are disabled while generating", async 
   expect(within(history).getByRole("button", { name: "Restore v1" })).toBeDisabled();
 });
 
-test("mark ready is disabled when there are no lines", () => {
-  renderEditor({ lines: [] });
+test("with no lines, Mark ready is disabled and Add first word starts a line at the playhead", async () => {
+  const user = userEvent.setup();
+  const { container } = renderEditor({ lines: [] });
+  stubAudioTime(container.querySelector("audio")!, 7.5);
   expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
   expect(screen.getByText("No lines yet.")).toBeInTheDocument();
-  expect(screen.getByLabelText("First word text")).toBeInTheDocument();
+  await user.type(screen.getByLabelText("First word text"), "hi");
+  await user.click(screen.getByRole("button", { name: "Add first word" }));
+  expect(screen.getAllByTestId("word-chip").map((c) => c.textContent)).toEqual(["hi"]);
+  expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("Start 1.1")).toHaveValue(7.5);
+  expect(screen.queryByText("No lines yet.")).toBeNull();
 });
 
 test("time input commits on blur, not per keystroke, and reverts invalid text", async () => {
@@ -1069,6 +1078,9 @@ test("the word list is a single tab stop; arrows move focus within it", async ()
   const chipStops = tabStops().filter((b) => b.hasAttribute("data-word-chip"));
   expect(chipStops).toEqual([chip("2.1")]);
   // Only the selected line's Join is a tab stop.
-  expect(screen.getByRole("button", { name: "Join line 1 with next" }).tabIndex).toBe(-1);
-  expect(screen.getByRole("button", { name: "Join line 2 with next" }).tabIndex).toBe(0);
+  await selectWord(user, "1.1");
+  const join1 = screen.getByRole("button", { name: "Join line 1 with next" });
+  expect(join1.tabIndex).toBe(0);
+  expect(join1).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Join line 2 with next" }).tabIndex).toBe(-1);
 });

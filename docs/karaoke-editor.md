@@ -75,7 +75,7 @@ Top to bottom, in one column; the page scrolls on `window`:
     - after: from the word's end, up to 1 s long, never past the next word's start;
     - before: the last (up to) 1 s before the word's start, never before the previous word's end;
     - no gap (the neighbour starts right at, or overlaps, the word's edge): the new word and the selected word split the selected word's span at its middle (clamped to the next word's start). A zero-length word gives two zero-length words. Either way the timings stay valid.
-  - The new word is then selected (no seek), so its block is revealed on the timeline and its Start/End show its gap time.
+  - The new word is then selected (no seek) and its Start/End show its gap time. Focus moves to its chip; **Escape**/**Cancel** returns focus to the +←/+→ button that opened the field.
   - **Merge** joins the word with the next one in the line (disabled on the last word).
   - **Del** deletes the word. If it was the line's only word, the emptied line is removed too.
   - **⏎** (Break line here) breaks the line before this word (disabled on the first word).
@@ -88,7 +88,7 @@ Top to bottom, in one column; the page scrolls on `window`:
 - Each line box has **Join** (join this line with the next one: the next line's words are appended and the next line disappears). It is disabled on the last line and when this line or the next has no words. Only the selected word's line has its **Join** in the tab order; the others are click-only. There is no control to add an empty line; new lines come from **⏎**.
 - No editor action creates a line without words: Del and ↑/↓ remove a line they empty.
 - Empty lines are still valid data (instrumental breaks, e.g. from generation or older versions) and are saved as `[]`. An empty line shows **×** to remove it (always a tab stop).
-- An empty line has no chips, so nothing can be selected in it; words only arrive via ↓ from the line above (which then fills it).
+- An empty line has no chips, so nothing can be selected in it; words only arrive via ↓ from the line above or ↑ from the line below (which then fills it).
 - With zero lines the list says "No lines yet." Whenever the song has no words at all (zero lines, or only empty lines) it offers a **First word text** field and **Add first word** (disabled while the text is blank; Enter also adds). The word goes on a new first line, starting at the playhead and 1 s long, and is selected.
 
 ## Undo and redo

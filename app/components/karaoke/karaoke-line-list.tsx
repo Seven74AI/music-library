@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "#app/components/ui/button.tsx";
 import {
   addFirstWord,
@@ -197,6 +197,15 @@ export function KaraokeLineList({
     setAdding(null);
   }
   const hasWords = lines.some((line) => line.length > 0);
+  /** Where focus goes once the new-word form closes (it unmounts with the focused input). */
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusAfterRef = useRef<string | null>(null);
+  useEffect(() => {
+    const target = focusAfterRef.current;
+    if (!target) return;
+    focusAfterRef.current = null;
+    listRef.current?.querySelector<HTMLElement>(target)?.focus();
+  });
   // Roving tabindex: the word list is one tab stop (the selected chip, else the
   // song's first chip); arrow keys move within it (editor shortcuts).
   const firstLine = lines.findIndex((line) => line.length > 0);
@@ -328,10 +337,15 @@ export function KaraokeLineList({
             autoFocus
             onAdd={(text) => {
               const r = addWordTimed(lines, l, w, adding, text);
+              focusAfterRef.current = '[data-word-chip][aria-pressed="true"]';
               setAdding(null);
               onEdit(r.lines, undefined, r.at);
             }}
-            onCancel={() => setAdding(null)}
+            onCancel={() => {
+              const label = adding === "before" ? `Add word before ${id}` : `Add word after ${id}`;
+              focusAfterRef.current = `button[aria-label="${label}"]`;
+              setAdding(null);
+            }}
           />
         ) : null}
       </div>
@@ -339,7 +353,7 @@ export function KaraokeLineList({
   }
 
   return (
-    <div className="space-y-1">
+    <div ref={listRef} className="space-y-1">
       {lines.length === 0 ? <p className="text-muted-foreground text-sm">No lines yet.</p> : null}
       {!hasWords ? (
         <NewWordForm
@@ -355,7 +369,7 @@ export function KaraokeLineList({
         const n = l + 1;
         const lineSelected = sel?.l === l;
         return (
-          <div key={l} className="rounded border px-2 py-1">
+          <div key={l} data-testid="karaoke-line" className="rounded border px-2 py-1">
             <div className="flex items-start gap-2">
               <div className="flex w-28 shrink-0 items-center gap-1 pt-0.5 text-xs">
                 <span className="font-medium">Line {n}</span>
