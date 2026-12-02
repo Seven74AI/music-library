@@ -18,6 +18,7 @@ test("times format as mm:ss.cc and parse back from clock, short and bare-second 
   expect(parseTime("1:02")).toBe(62);
   expect(parseTime("0:7.25")).toBe(7.25);
   expect(parseTime("17.4")).toBe(17.4);
+  expect(parseTime("1.2341")).toBe(1.234); // bare seconds round to the millisecond
   expect(parseTime(" 00:01.60 ")).toBe(1.6);
   // Every formatted value parses back to itself (to the centisecond).
   for (const t of [0, 0.01, 1.6, 59.99, 61.23, 3599.99]) expect(parseTime(formatTime(t))).toBe(t);
@@ -48,7 +49,7 @@ test("version dates use the viewer's locale, not an ISO string", () => {
   const iso = "2026-01-02T00:00:00.000Z";
   const shown = formatVersionDate(iso);
   expect(shown).toBe(
-    new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
+    new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" }).format(
       new Date(iso),
     ),
   );

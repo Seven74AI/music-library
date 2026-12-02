@@ -259,21 +259,16 @@ test("header opens Re-align and Version history sheets; the pinned player holds 
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
 
-  const history = await openSheet(user, "Versions");
-  expect(within(history).getAllByRole("listitem")).toHaveLength(2);
-});
-
-test("header and version history speak in plain words and local dates", async () => {
-  const user = userEvent.setup();
-  renderEditor();
   // Header: a status badge and plain language/source names, no version id or raw codes.
   const header = screen.getByRole("button", { name: "Save" }).parentElement!;
   expect(within(header).getByText("Draft")).toBeInTheDocument();
   expect(within(header).getByText("English · Pasted lyrics")).toBeInTheDocument();
   expect(header.textContent).not.toMatch(/\bv1\b|\bdraft\b|\ben\b|\bpaste\b/);
 
+  // Version history: local friendly dates and plain words.
   const history = await openSheet(user, "Versions");
   const [newer, older] = within(history).getAllByRole("listitem");
+  expect([newer, older]).toHaveLength(2);
   expect(
     within(newer!).getByRole("link", { name: formatVersionDate(versions[0]!.createdAt) }),
   ).toBeInTheDocument();
@@ -598,7 +593,13 @@ test("time inputs show mm:ss.cc, commit typed times on blur or Enter, and revert
     await user.tab();
     expect(start.value).toBe("00:01.23");
   }
+  // Extra precision that rounds back to the current value is not an edit either.
+  await user.clear(start);
+  await user.type(start, "1.2341");
+  await user.tab();
+  expect(start.value).toBe("00:01.23");
   expect(markReady).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
 
   await user.clear(start);
   await user.type(start, "00:01.25");

@@ -114,7 +114,7 @@ Top to bottom, in one column; the page scrolls on `window`:
 - **Save** posts `versionId`, `text` (derived from the lines) and `lines` to `/resources/karaoke/save-edit`, which creates a **new draft version** (copy-on-write) and returns its id. The editor then navigates to the new version.
 - **Keeping your place across Save**: just before that navigation the editor records the audio time, the selected word and the page scroll, and navigates with `preventScrollReset`. The new version's editor restores them once on mount: the audio seeks when its metadata loads, the selection returns only if that line/word slot exists, and the page scrolls back. The record is cleared on the next editor mount, so a later reload or visit starts fresh. Playback does not auto-resume.
 - **Mark ready** (disabled while generating, with unsaved edits, or with no lines) posts to `/resources/karaoke/mark-ready`, which marks the version ready and repoints the track to it.
-- **Versions** opens the version history sheet: one row per version (a link with the creation date in the viewer's locale and time zone, e.g. "Jan 2, 2026, 1:00 AM"; then status · language · source in plain words, e.g. "Draft · English · Pasted lyrics"), "Current" on the pointed version, **Restore** (accessible name "Restore version from `<date>`") on the others. Following a version link closes the sheet first.
+- **Versions** opens the version history sheet: one row per version (a link with the creation date in the viewer's locale and time zone, e.g. "Jan 2, 2026, 1:00:00 AM"; then status · language · source in plain words, e.g. "Draft · English · Pasted lyrics"), "Current" on the pointed version, **Restore** (accessible name "Restore version from `<date>`") on the others. Following a version link closes the sheet first.
 - **Restore** closes the sheet, posts the chosen version to `/resources/karaoke/restore` (same publish semantics as Mark ready) and reloads the current page; the "Restored" notice or the error shows on the page.
 
 ## Unsaved edits
@@ -174,7 +174,7 @@ Editor shortcuts (also listed in the **Shortcuts** sheet):
 All display formats live in `karaoke-format.ts`.
 
 - Times (chip start time and the Start/End inputs): `mm:ss.cc`, rounded to the centisecond (`00:01.60`; never `00:60.00`).
-- Version history dates: medium date + short time in the viewer's locale and time zone (`Intl.DateTimeFormat`, `dateStyle: "medium"`, `timeStyle: "short"`). The sheet only renders on the client, so this never mismatches hydration.
+- Version history dates: medium date + time with seconds in the viewer's locale and time zone (`Intl.DateTimeFormat`, `dateStyle: "medium"`, `timeStyle: "medium"`), so two versions saved in the same minute stay distinguishable. The sheet only renders on the client, so this never mismatches hydration.
 - Status: **Draft** / **Ready** (a badge in the header); other values humanised.
 - Language: the English name from `Intl.DisplayNames` (`en` → English, `de` → German); the raw code if Intl can't name it.
 - Source: `paste` → Pasted lyrics, `track-lyrics` → Track lyrics, `whisper` → Transcription, `az-genius` → AZLyrics/Genius; other values humanised (`foo-bar` → Foo bar).

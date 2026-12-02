@@ -26,7 +26,7 @@ export function parseTime(text: string): number | null {
   }
   if (SECONDS.test(s)) {
     const n = Number(s);
-    return Number.isFinite(n) ? n : null;
+    return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : null;
   }
   return null;
 }
@@ -63,9 +63,9 @@ export function sourceName(source: string): string {
   return SOURCES[source] ?? humanise(source);
 }
 
-/** Medium date + short time in the viewer's locale and time zone. */
+/** Medium date + time with seconds in the viewer's locale and time zone. */
 export function formatVersionDate(date: string | number | Date): string {
   const d = new Date(date);
   if (Number.isNaN(d.getTime())) return String(date);
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(d);
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" }).format(d);
 }
