@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "#app/components/ui/button.tsx";
+import { clampWordMove, clampWordTime } from "#app/features/track-video/karaoke-edit.ts";
+
+// The timing clamps live with the other pure edit ops; re-exported for existing callers.
+export { clampWordMove, clampWordTime };
 
 export type FlatWord = {
   l: number;
@@ -97,45 +101,6 @@ export function hitTestWord(
   return best ? { word: best.word, edge: best.edge } : { word: null, edge: null };
 }
 
-/**
- * Clamp a dragged time so starts stay non-decreasing: start within
- * [prevStart, min(end, nextStart)], end within [start, nextStart].
- */
-export function clampWordTime(
-  field: "start" | "end",
-  t: number,
-  word: { start: number; end: number },
-  prev: { start: number } | null,
-  next: { start: number } | null,
-): number {
-  let v = Math.max(0, t);
-  if (field === "start") {
-    v = Math.max(v, prev?.start ?? 0);
-    v = Math.min(v, word.end);
-    if (next) v = Math.min(v, next.start);
-  } else {
-    v = Math.max(v, word.start);
-    if (next) v = Math.min(v, Math.max(next.start, word.start));
-  }
-  return round3(v);
-}
-
-/**
- * Clamp a whole-word move. The lower bound (previous word's start, or 0) always
- * wins over the upper bound (so the word still fits before the next start).
- */
-export function clampWordMove(
-  t: number,
-  len: number,
-  prev: { start: number } | null,
-  next: { start: number } | null,
-): { start: number; end: number } {
-  const lo = prev?.start ?? 0;
-  const hi = next ? next.start - len : Infinity;
-  const start = round3(Math.max(lo, Math.min(hi, t)));
-  return { start, end: round3(start + len) };
-}
-
 type Drag = {
   word: FlatWord;
   edge: WordEdge;
@@ -160,6 +125,7 @@ export function KaraokeWaveform({
   onSeek,
   onSelect,
   onWordTimeChange,
+  onDragStart,
 }: {
   peaks: number[];
   duration: number;
@@ -170,6 +136,8 @@ export function KaraokeWaveform({
   onSeek: (t: number) => void;
   onSelect: (l: number, w: number) => void;
   onWordTimeChange: (l: number, w: number, field: "start" | "end", t: number) => void;
+  /** Called once per drag, when it first moves (before the first time change). */
+  onDragStart?: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -404,8 +372,11 @@ export function KaraokeWaveform({
               const d = dragRef.current;
               if (!d) return;
               const x = pointerX(e);
-              if (!d.moved && Math.abs(x - d.startX) < 2) return;
-              d.moved = true;
+              if (!d.moved) {
+                if (Math.abs(x - d.startX) < 2) return;
+                d.moved = true;
+                onDragStart?.();
+              }
               applyDrag(d, x);
             }}
             onPointerUp={(e) => {

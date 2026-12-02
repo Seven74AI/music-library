@@ -23,7 +23,14 @@ import { Textarea } from "#app/components/ui/textarea.tsx";
 import { resolveTrackPlaybackSource } from "#app/features/offline-storage/resolve-playback-url.client.ts";
 import { computePeaks } from "#app/features/track-video/audio-peaks.client.ts";
 import { selectKaraokeView } from "#app/features/track-video/karaoke-active.ts";
-import { linesToText, setWordTime } from "#app/features/track-video/karaoke-edit.ts";
+import {
+  linesToText,
+  nudgeWordClamped,
+  setWordEndAt,
+  setWordStartAt,
+  setWordTime,
+  wordSlots,
+} from "#app/features/track-video/karaoke-edit.ts";
 import {
   validateKaraokeLines,
   type KaraokeLines,
@@ -53,6 +60,35 @@ export type KaraokeVersionSummary = {
 };
 
 const VIDEO_DRIFT_SECONDS = 0.3;
+/** Most undo steps kept; older ones are dropped. */
+const HISTORY_CAP = 200;
+const NUDGE = 0.05;
+
+/** Every editor shortcut, as listed in the Keyboard shortcuts sheet. */
+const SHORTCUTS: { keys: string; effect: string }[] = [
+  { keys: "Space", effect: "Play / pause" },
+  {
+    keys: "← / →",
+    effect:
+      "Select the previous / next word (across lines) and seek to its start. With nothing selected: the first word ending after the playhead.",
+  },
+  {
+    keys: "S",
+    effect:
+      "Set the selected word's start to the playhead. In tap mode, also select the next word (no seek).",
+  },
+  { keys: "E", effect: "Set the selected word's end to the playhead" },
+  { keys: "[ / ]", effect: "Move the selected word's start 50 ms earlier / later" },
+  { keys: "Shift+[ / Shift+]", effect: "Move the selected word's end 50 ms earlier / later" },
+  { keys: "T", effect: "Turn tap mode on / off" },
+  { keys: "Ctrl+Z (⌘Z)", effect: "Undo" },
+  { keys: "Ctrl+Shift+Z (⌘⇧Z) or Ctrl+Y", effect: "Redo" },
+  { keys: "?", effect: "Show this list" },
+];
+
+/** Shortcuts never run while focus is in one of these (typing, media controls, dialogs). */
+const NO_SHORTCUT_TARGETS =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), audio, video, [role="dialog"], [role="alertdialog"]';
 
 type Selection = { l: number; w: number };
 
@@ -134,7 +170,15 @@ export function KaraokeEditor({
   const [video, setVideo] = useState<"loading" | "ready" | "error">("loading");
   const [videoHidden, setVideoHidden] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [sheet, setSheet] = useState<"realign" | "versions" | null>(null);
+  const [sheet, setSheet] = useState<"realign" | "versions" | "shortcuts" | null>(null);
+  /** Undo history: whole `lines` snapshots. Resets with the editor (remount per version). */
+  const [past, setPast] = useState<KaraokeLines[]>([]);
+  const [future, setFuture] = useState<KaraokeLines[]>([]);
+  /** Coalesce key of the last commit; a repeat of it adds no undo step (word typing). */
+  const lastEditKeyRef = useRef<string | null>(null);
+  const [tapMode, setTapMode] = useState(false);
+  /** Set when an arrow key moved the selection while a chip had focus. */
+  const focusChipRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   /** Audio time to apply once metadata is available (post-Save resume). */
@@ -238,7 +282,8 @@ export function KaraokeEditor({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
-  const apply = (next: KaraokeLines) => {
+  /** Adopt new lines (edit, undo or redo), keeping the selection only where it still fits. */
+  const adopt = (next: KaraokeLines) => {
     // Structural edits (delete/split/move/remove) can shift which word occupies
     // the selected slot. Keep the selection only if that slot still holds a word
     // with the same start (e.g. merge, text/time edits); otherwise clear it so the
@@ -254,6 +299,44 @@ export function KaraokeEditor({
     setNotice(null);
   };
 
+  /** Push the current lines as one undo step; any new step clears redo. */
+  function record(key: string | null = null) {
+    lastEditKeyRef.current = key;
+    const snapshot = lines;
+    setPast((p) => [...p.slice(-(HISTORY_CAP - 1)), snapshot]);
+    setFuture([]);
+  }
+
+  /**
+   * The single entry for Lines edits. Consecutive edits with the same
+   * `coalesceKey` (typing into one Word input) share one undo step.
+   */
+  function commit(next: KaraokeLines, coalesceKey?: string) {
+    if (next === lines) return;
+    if (!coalesceKey || coalesceKey !== lastEditKeyRef.current) record(coalesceKey ?? null);
+    adopt(next);
+  }
+
+  function undo() {
+    const prev = past[past.length - 1];
+    if (!prev) return;
+    lastEditKeyRef.current = null;
+    const current = lines;
+    setPast((p) => p.slice(0, -1));
+    setFuture((f) => [current, ...f]);
+    adopt(prev);
+  }
+
+  function redo() {
+    const next = future[0];
+    if (!next) return;
+    lastEditKeyRef.current = null;
+    const current = lines;
+    setFuture((f) => f.slice(1));
+    setPast((p) => [...p.slice(-(HISTORY_CAP - 1)), current]);
+    adopt(next);
+  }
+
   function selectWord(l: number, w: number) {
     setSelected({ l, w });
     const word = lines[l]?.[w];
@@ -267,6 +350,149 @@ export function KaraokeEditor({
     audio.currentTime = t;
     syncVideo(videoRef.current, audio, t);
   }
+
+  /** Current playback time, preferring a seek still waiting for metadata. */
+  function audioTime() {
+    return pendingSeekRef.current ?? audioRef.current?.currentTime ?? playhead ?? 0;
+  }
+
+  function togglePlay() {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) {
+      try {
+        void Promise.resolve(audio.play()).catch(() => {});
+      } catch {
+        // No playable source yet.
+      }
+    } else {
+      audio.pause();
+    }
+  }
+
+  /** ←/→: move the selection through every word in reading order. */
+  function stepWord(dir: -1 | 1) {
+    const slots = wordSlots(lines);
+    if (slots.length === 0) return;
+    let target;
+    const cur = selected ? slots.findIndex((s) => s.l === selected.l && s.w === selected.w) : -1;
+    if (cur >= 0) {
+      target = slots[Math.max(0, Math.min(slots.length - 1, cur + dir))]!;
+    } else {
+      const t = audioTime();
+      target = slots.find((s) => lines[s.l]![s.w]!.end > t) ?? slots[0]!;
+    }
+    selectWord(target.l, target.w);
+  }
+
+  /** S: start to the playhead; in tap mode also advance to the next word without seeking. */
+  function setStartToPlayhead() {
+    if (!selected) return;
+    commit(setWordStartAt(lines, selected.l, selected.w, audioTime()));
+    if (!tapMode) return;
+    const slots = wordSlots(lines);
+    const i = slots.findIndex((s) => s.l === selected.l && s.w === selected.w);
+    const next = slots[i + 1];
+    if (next) setSelected(next);
+  }
+
+  /** Shared guard: should a key event on this target run editor shortcuts? */
+  function shortcutsActive(e: KeyboardEvent) {
+    if (generating || sheet !== null || confirmRegen !== null || blocker.state === "blocked") {
+      return false;
+    }
+    if (e.isComposing || e.keyCode === 229) return false;
+    const target = e.target;
+    return !(target instanceof Element && target.closest(NO_SHORTCUT_TARGETS));
+  }
+
+  function onShortcutKeyDown(e: KeyboardEvent) {
+    if (!shortcutsActive(e)) return;
+    const key = e.key;
+    const lower = key.length === 1 ? key.toLowerCase() : key;
+    // Undo / redo: Ctrl or Cmd, without Alt.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const isUndo = lower === "z" && !e.shiftKey;
+      const isRedo = (lower === "z" && e.shiftKey) || (lower === "y" && e.ctrlKey && !e.metaKey);
+      if (!isUndo && !isRedo) return;
+      e.preventDefault();
+      if (busy) return;
+      if (isUndo) undo();
+      else redo();
+      return;
+    }
+    // Single keys: never with Meta, or Ctrl without Alt (Ctrl+Alt is AltGr on some layouts).
+    if (e.metaKey) return;
+    const sel = selected;
+    const edit = (fn: (l: number, w: number) => void) => {
+      if (sel && !busy) fn(sel.l, sel.w);
+    };
+    switch (lower) {
+      case " ":
+        togglePlay();
+        break;
+      case "ArrowLeft":
+      case "ArrowRight": {
+        if (e.altKey || e.ctrlKey) return; // Alt+← is browser Back.
+        const active = document.activeElement;
+        focusChipRef.current =
+          active instanceof HTMLElement && active.hasAttribute("data-word-chip");
+        stepWord(key === "ArrowLeft" ? -1 : 1);
+        break;
+      }
+      case "s":
+        edit(() => setStartToPlayhead());
+        break;
+      case "e":
+        edit((l, w) => commit(setWordEndAt(lines, l, w, audioTime())));
+        break;
+      case "[":
+      case "]":
+        edit((l, w) =>
+          commit(nudgeWordClamped(lines, l, w, "start", key === "[" ? -NUDGE : NUDGE)),
+        );
+        break;
+      case "{":
+      case "}":
+        edit((l, w) => commit(nudgeWordClamped(lines, l, w, "end", key === "{" ? -NUDGE : NUDGE)));
+        break;
+      case "t":
+        setTapMode((on) => !on);
+        break;
+      case "?":
+        setSheet("shortcuts");
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
+
+  // Latest handlers, read by stable window listeners (no stale state, no re-subscribing).
+  const keyHandlersRef = useRef({ down: onShortcutKeyDown, active: shortcutsActive });
+  keyHandlersRef.current = { down: onShortcutKeyDown, active: shortcutsActive };
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => keyHandlersRef.current.down(e);
+    // Space also activates a focused button on keyup; swallow that when Space played/paused.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === " " && !e.metaKey && !e.ctrlKey && keyHandlersRef.current.active(e)) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, []);
+
+  // After ←/→ from a focused chip, keep focus on the newly selected chip (roving tabindex).
+  useEffect(() => {
+    if (!focusChipRef.current) return;
+    focusChipRef.current = false;
+    document.querySelector<HTMLElement>('[data-word-chip][aria-pressed="true"]')?.focus();
+  }, [selected]);
 
   function seek(t: number) {
     // A seek before metadata loads replaces the pending resume position.
@@ -307,10 +533,9 @@ export function KaraokeEditor({
       },
       "Could not save",
       (json) => {
-        const audio = audioRef.current;
         pendingResume = {
           versionId: json.versionId,
-          time: pendingSeekRef.current ?? audio?.currentTime ?? playhead ?? 0,
+          time: audioTime(),
           selected: selectedRef.current,
           scrollY: window.scrollY,
         };
@@ -488,6 +713,50 @@ export function KaraokeEditor({
           </div>
         </div>
         {!generating ? (
+          <div role="group" aria-label="Editing" className="flex flex-wrap items-center gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              disabled={busy || past.length === 0}
+              onClick={undo}
+            >
+              Undo
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              disabled={busy || future.length === 0}
+              onClick={redo}
+            >
+              Redo
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={tapMode ? "secondary" : "outline"}
+              className="h-7 px-2 text-xs"
+              aria-pressed={tapMode}
+              title="S sets the start and selects the next word (T)"
+              onClick={() => setTapMode((on) => !on)}
+            >
+              Tap mode
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              onClick={() => setSheet("shortcuts")}
+            >
+              Shortcuts
+            </Button>
+          </div>
+        ) : null}
+        {!generating ? (
           <KaraokeWaveform
             peaks={peaks}
             duration={duration}
@@ -497,6 +766,7 @@ export function KaraokeEditor({
             selected={selected}
             onSeek={seek}
             onSelect={selectWord}
+            onDragStart={() => record()}
             onWordTimeChange={(l, w, field, t) => {
               // Functional update: a drag may emit several changes per frame.
               setLines((prev) => setWordTime(prev, l, w, field, t));
@@ -518,7 +788,7 @@ export function KaraokeEditor({
             selected={selected}
             disabled={busy}
             onSelect={selectWord}
-            onEdit={apply}
+            onEdit={commit}
           />
         </section>
       ) : null}
@@ -611,6 +881,32 @@ export function KaraokeEditor({
                 </li>
               ))}
             </ul>
+          </section>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={sheet === "shortcuts"}
+        onOpenChange={(open) => setSheet(open ? "shortcuts" : null)}
+      >
+        <SheetContent side="right" className="overflow-y-auto">
+          <section aria-label="Keyboard shortcuts" className="space-y-3">
+            <SheetHeader>
+              <SheetTitle>Keyboard shortcuts</SheetTitle>
+              <SheetDescription>
+                Work when focus is not in a text or time field, the audio controls or a dialog.
+              </SheetDescription>
+            </SheetHeader>
+            <dl className="space-y-2 text-sm">
+              {SHORTCUTS.map(({ keys, effect }) => (
+                <div key={keys}>
+                  <dt>
+                    <kbd className="bg-muted rounded px-1 font-mono text-xs">{keys}</kbd>
+                  </dt>
+                  <dd className="text-muted-foreground">{effect}</dd>
+                </div>
+              ))}
+            </dl>
           </section>
         </SheetContent>
       </Sheet>
