@@ -2,7 +2,9 @@
 
 ## For AI Workers
 
-This project uses automated kanban workers (coder, reviewer, researcher, planner).
+This project uses automated kanban workers (Hermes: coder, reviewer, researcher, planner). Also read `AGENTS.md` for policy, Node setup, and the dev server.
+
+Issues and PRs target `Seven74AI/music-library` (the fork, `origin`). `mnlamart/music-library` is upstream only: never open a PR or issue there.
 
 ### Quick Start
 
@@ -15,26 +17,26 @@ npm run migrate:deploy && npx prisma generate --sql
 ### Running Tests
 
 ```bash
-# All tests (background-friendly for workers)
-npm run test:all
+# Gate: lint + all tests (test:all does not lint)
+npm run lint && npm run test:all
 
 # Individual suites
 npm run typecheck     # TypeScript
 npm test -- --run     # Vitest unit tests
 npm run test:e2e:run  # Playwright E2E
-npm run lint          # ESLint
+npm run lint          # oxlint
 ```
 
 ### PR Workflow
 
 1. Branch from `main`: `git checkout -b feat/t_XXXXX`
 2. Implement + tests
-3. Run `npm run test:all` — must pass
-4. Push to fork, create PR
+3. Run `npm run lint && npm run test:all` — both must pass
+4. Push to `origin` (`Seven74AI/music-library`), open the PR against `Seven74AI/music-library` (`gh pr create --repo Seven74AI/music-library`)
 5. CI must pass (`lint`, `typecheck`, `vitest`, `playwright`)
 
 ### Environment
 
 - `MOCKS=true` enables mocked external services
-- Node.js 22+
-- npm (lockfile: `package-lock.json`)
+- Node.js 24 (`package.json` engines)
+- npm is canonical (lockfile: `package-lock.json`); `pnpm-lock.yaml` and `pnpm-workspace.yaml` are kept in sync — do not delete

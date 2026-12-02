@@ -7,7 +7,6 @@ How the engineering skills should consume this repo's domain documentation when 
 - **`docs/CONTEXT.md`** (glossary).
 - **`CONTEXT-MAP.md`** at the repo root only if it exists — it points at one `CONTEXT.md` per context. Read each one relevant to the topic.
 - **`docs/decisions/`** — numbered ADRs. Read the ones that touch the area you're about to work in.
-- **`docs/adr/`** — sparse extra ADRs. Read any that touch the area you're about to work in.
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The producer skill (`/grill-with-docs`) creates them lazily when terms or decisions actually get resolved.
 
@@ -17,7 +16,6 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 /
 ├── docs/CONTEXT.md
 ├── docs/decisions/
-├── docs/adr/
 └── app/
 ```
 
