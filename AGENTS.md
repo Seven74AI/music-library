@@ -21,6 +21,7 @@ Music library web app: React Router, Prisma + SQLite, Vitest + Playwright, oxlin
 
 - Use `docs/CONTEXT.md` terms in issue titles, tests, and proposals.
 - Writing tests? Read `testingprinciples.md` first.
+- UI, styling, logo, covers or motion? Read `docs/design/DESIGN.md` (visual tokens) and `docs/design/EXPERIENCE.md` (behaviour, motion, WCAG 2.2 AA) first; they win over ad-hoc styling.
 - Issue tracker, triage labels, domain-doc rules: `docs/agents/`.
 - Process detail: `Seven74AI/agent-workflow` (`docs/domains/`, `docs/decisions/`).
 - ADRs live only in `docs/decisions/`; `docs/adr/` no longer exists.
