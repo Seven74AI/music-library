@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Button } from "#app/components/ui/button.tsx";
 import {
-  addLine,
-  addWord,
+  addFirstWord,
+  addWordTimed,
   deleteWord,
   editWordText,
+  joinWithNextLine,
   mergeWithNext,
   moveWordToLine,
   nudgeWordClamped,
@@ -71,11 +72,13 @@ function IconButton({
   disabled,
   tabIndex,
   children,
+  "aria-expanded": expanded,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
   tabIndex?: number;
+  "aria-expanded"?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -88,10 +91,78 @@ function IconButton({
       title={label}
       disabled={disabled}
       tabIndex={tabIndex}
+      aria-expanded={expanded}
       onClick={onClick}
     >
       {children}
     </Button>
+  );
+}
+
+/** Text field + Add/Cancel for a new word: Enter adds, Escape cancels; blank text can't be added. */
+function NewWordForm({
+  label,
+  submitLabel,
+  disabled,
+  autoFocus,
+  onAdd,
+  onCancel,
+}: {
+  label: string;
+  submitLabel: string;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  onAdd: (text: string) => void;
+  onCancel?: () => void;
+}) {
+  const [text, setText] = useState("");
+  const blank = text.trim() === "";
+  const add = () => {
+    if (blank || disabled) return;
+    onAdd(text);
+    setText("");
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <input
+        aria-label={label}
+        maxLength={100}
+        autoFocus={autoFocus}
+        className="border-input bg-background w-32 rounded border px-1 py-0.5 text-sm"
+        value={text}
+        disabled={disabled}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            add();
+          } else if (e.key === "Escape" && onCancel) {
+            e.preventDefault();
+            onCancel();
+          }
+        }}
+      />
+      <Button
+        type="button"
+        size="sm"
+        className="h-6 px-2 text-xs"
+        disabled={disabled || blank}
+        onClick={add}
+      >
+        {submitLabel}
+      </Button>
+      {onCancel ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-6 px-2 text-xs"
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -100,6 +171,7 @@ export function KaraokeLineList({
   selected,
   onSelect,
   onEdit,
+  getPlayhead,
   disabled,
 }: {
   lines: KaraokeLines;
@@ -107,12 +179,24 @@ export function KaraokeLineList({
   onSelect: (l: number, w: number) => void;
   /**
    * Apply an edit. `coalesceKey` groups consecutive edits into one undo step
-   * (typing into the Word input passes `text:l:w`).
+   * (typing into the Word input passes `text:l:w`); `select` selects that slot
+   * afterwards (a new or moved word).
    */
-  onEdit: (next: KaraokeLines, coalesceKey?: string) => void;
+  onEdit: (next: KaraokeLines, coalesceKey?: string, select?: { l: number; w: number }) => void;
+  /** Current audio time, where a first word starts. */
+  getPlayhead: () => number;
   disabled?: boolean;
 }) {
   const sel = selected && lines[selected.l]?.[selected.w] ? selected : null;
+  /** Which side of the selected word the new-word form adds to; closes when the selection moves. */
+  const [adding, setAdding] = useState<"before" | "after" | null>(null);
+  const selKey = sel ? `${sel.l}:${sel.w}` : "";
+  const [addingFor, setAddingFor] = useState(selKey);
+  if (addingFor !== selKey) {
+    setAddingFor(selKey);
+    setAdding(null);
+  }
+  const hasWords = lines.some((line) => line.length > 0);
   // Roving tabindex: the word list is one tab stop (the selected chip, else the
   // song's first chip); arrow keys move within it (editor shortcuts).
   const firstLine = lines.findIndex((line) => line.length > 0);
@@ -180,14 +264,16 @@ export function KaraokeLineList({
           <IconButton
             label={`Add word before ${id}`}
             disabled={disabled}
-            onClick={() => onEdit(addWord(lines, l, w, "before"))}
+            aria-expanded={adding === "before"}
+            onClick={() => setAdding(adding === "before" ? null : "before")}
           >
             +←
           </IconButton>
           <IconButton
             label={`Add word after ${id}`}
             disabled={disabled}
-            onClick={() => onEdit(addWord(lines, l, w, "after"))}
+            aria-expanded={adding === "after"}
+            onClick={() => setAdding(adding === "after" ? null : "after")}
           >
             +→
           </IconButton>
@@ -206,7 +292,7 @@ export function KaraokeLineList({
             Del
           </IconButton>
           <IconButton
-            label={`Break line before ${id}`}
+            label={`Break line here ${id}`}
             disabled={disabled || w === 0}
             onClick={() => onEdit(splitLine(lines, l, w))}
           >
@@ -214,19 +300,40 @@ export function KaraokeLineList({
           </IconButton>
           <IconButton
             label={`Move to previous line ${id}`}
-            disabled={disabled || w !== 0 || l === 0}
-            onClick={() => onEdit(moveWordToLine(lines, l, w, "prev"))}
+            disabled={disabled || l === 0}
+            onClick={() => {
+              const r = moveWordToLine(lines, l, w, "prev");
+              onEdit(r.lines, undefined, r.at);
+            }}
           >
             ↑
           </IconButton>
           <IconButton
             label={`Move to next line ${id}`}
-            disabled={disabled || w !== line.length - 1 || l === lines.length - 1}
-            onClick={() => onEdit(moveWordToLine(lines, l, w, "next"))}
+            disabled={disabled || l === lines.length - 1}
+            onClick={() => {
+              const r = moveWordToLine(lines, l, w, "next");
+              onEdit(r.lines, undefined, r.at);
+            }}
           >
             ↓
           </IconButton>
         </div>
+        {adding ? (
+          <NewWordForm
+            key={adding}
+            label="New word text"
+            submitLabel="Add"
+            disabled={disabled}
+            autoFocus
+            onAdd={(text) => {
+              const r = addWordTimed(lines, l, w, adding, text);
+              setAdding(null);
+              onEdit(r.lines, undefined, r.at);
+            }}
+            onCancel={() => setAdding(null)}
+          />
+        ) : null}
       </div>
     );
   }
@@ -234,22 +341,32 @@ export function KaraokeLineList({
   return (
     <div className="space-y-1">
       {lines.length === 0 ? <p className="text-muted-foreground text-sm">No lines yet.</p> : null}
+      {!hasWords ? (
+        <NewWordForm
+          label="First word text"
+          submitLabel="Add first word"
+          disabled={disabled}
+          onAdd={(text) =>
+            onEdit(addFirstWord(lines, text, getPlayhead()), undefined, { l: 0, w: 0 })
+          }
+        />
+      ) : null}
       {lines.map((line, l) => {
         const n = l + 1;
         const lineSelected = sel?.l === l;
         return (
           <div key={l} className="rounded border px-2 py-1">
             <div className="flex items-start gap-2">
-              <div className="flex w-24 shrink-0 items-center gap-1 pt-0.5 text-xs">
+              <div className="flex w-28 shrink-0 items-center gap-1 pt-0.5 text-xs">
                 <span className="font-medium">Line {n}</span>
                 <IconButton
-                  label={`Add line after ${n}`}
-                  disabled={disabled}
-                  // Only the selected line's + is a tab stop, so tab order doesn't grow with the song.
+                  label={`Join line ${n} with next`}
+                  disabled={disabled || line.length === 0 || !lines[l + 1]?.length}
+                  // Only the selected line's Join is a tab stop, so tab order doesn't grow with the song.
                   tabIndex={lineSelected ? 0 : -1}
-                  onClick={() => onEdit(addLine(lines, l))}
+                  onClick={() => onEdit(joinWithNextLine(lines, l))}
                 >
-                  +
+                  Join
                 </IconButton>
                 {line.length === 0 ? (
                   <IconButton

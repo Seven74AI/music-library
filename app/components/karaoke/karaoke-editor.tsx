@@ -310,12 +310,14 @@ export function KaraokeEditor({
 
   /**
    * The single entry for Lines edits. Consecutive edits with the same
-   * `coalesceKey` (typing into one Word input) share one undo step.
+   * `coalesceKey` (typing into one Word input) share one undo step. `select`
+   * selects that slot afterwards (a new or moved word), without seeking.
    */
-  function commit(next: KaraokeLines, coalesceKey?: string) {
+  function commit(next: KaraokeLines, coalesceKey?: string, select?: Selection) {
     if (next === lines) return;
     if (!coalesceKey || coalesceKey !== lastEditKeyRef.current) record(coalesceKey ?? null);
     adopt(next);
+    if (select && next[select.l]?.[select.w]) setSelected(select);
   }
 
   function undo() {
@@ -805,6 +807,7 @@ export function KaraokeEditor({
             disabled={busy}
             onSelect={selectWord}
             onEdit={commit}
+            getPlayhead={audioTime}
           />
         </section>
       ) : null}

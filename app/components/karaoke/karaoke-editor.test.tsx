@@ -290,24 +290,108 @@ test("add, delete and merge words", async () => {
   await user.click(screen.getByRole("button", { name: "Merge with next 1.1" }));
   expect((screen.getByLabelText("Word 1.1") as HTMLInputElement).value).toBe("hellobig");
   await user.click(screen.getByRole("button", { name: "Add word after 1.1" }));
-  await selectWord(user, "1.2");
-  expect((screen.getByLabelText("Word 1.2") as HTMLInputElement).value).toBe("word");
+  await user.type(screen.getByLabelText("New word text"), "there{Enter}");
   await selectWord(user, "2.1");
   await user.click(screen.getByRole("button", { name: "Delete word 2.1" }));
   const lines = await savedLines(user);
-  expect(lines[0].map((w: { word: string }) => w.word)).toEqual(["hellobig", "word"]);
-  expect(lines[1]).toEqual([]);
+  // "hellobig" ends at 2; "there" fills up to 1 s after it. The emptied line is gone.
+  expect(lines).toEqual([
+    [
+      { word: "hellobig", start: 1, end: 2 },
+      { word: "there", start: 2, end: 3 },
+    ],
+  ]);
 });
 
-test("move word to next line and add a line", async () => {
+test("line journeys: join, break, add a timed word, move a mid-line word, delete a line's only word", async () => {
   const user = userEvent.setup();
-  renderEditor();
-  await selectWord(user, "1.2");
-  await user.click(screen.getByRole("button", { name: "Move to next line 1.2" }));
-  await user.click(screen.getByRole("button", { name: "Add line after 1" }));
+  renderEditor({
+    lines: [
+      [{ word: "a", start: 1, end: 1.5 }],
+      [
+        { word: "b", start: 2, end: 2.5 },
+        { word: "c", start: 3, end: 3.5 },
+        { word: "d", start: 4, end: 4.5 },
+      ],
+    ],
+  });
+  const lineWords = () =>
+    screen.getAllByText(/^Line \d+$/).map((label) =>
+      within(label.closest(".rounded.border") as HTMLElement)
+        .queryAllByTestId("word-chip")
+        .map((c) => c.textContent),
+    );
+  const undoBtn = screen.getByRole("button", { name: "Undo" });
+  expect(screen.queryAllByRole("button", { name: /^Add line/ })).toEqual([]);
+  expect(screen.getByRole("button", { name: "Join line 2 with next" })).toBeDisabled();
+
+  // Join, then one undo restores both lines.
+  await user.click(screen.getByRole("button", { name: "Join line 1 with next" }));
+  expect(lineWords()).toEqual([["a", "b", "c", "d"]]);
+  await user.click(undoBtn);
+  expect(lineWords()).toEqual([["a"], ["b", "c", "d"]]);
+
+  // Break line here splits before the selected word.
+  await selectWord(user, "2.2");
+  await user.click(screen.getByRole("button", { name: "Break line here 2.2" }));
+  expect(lineWords()).toEqual([["a"], ["b"], ["c", "d"]]);
+  await user.click(undoBtn);
+
+  // Add word after "a": typed text, timed into the gap, selected.
+  await selectWord(user, "1.1");
+  await user.click(screen.getByRole("button", { name: "Add word after 1.1" }));
+  const input = screen.getByLabelText("New word text");
+  expect(input).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+  await user.type(input, "x{Enter}");
+  expect(lineWords()).toEqual([
+    ["a", "x"],
+    ["b", "c", "d"],
+  ]);
+  expect(chip("1.2")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("Start 1.2")).toHaveValue(1.5);
+  expect(screen.getByLabelText("End 1.2")).toHaveValue(2);
+  expect(screen.queryByLabelText("New word text")).toBeNull();
+  // Escape cancels without adding.
+  await user.click(screen.getByRole("button", { name: "Add word before 1.2" }));
+  await user.type(screen.getByLabelText("New word text"), "nope{Escape}");
+  expect(screen.queryByLabelText("New word text")).toBeNull();
+  expect(lineWords()).toEqual([
+    ["a", "x"],
+    ["b", "c", "d"],
+  ]);
+  await user.click(undoBtn);
+
+  // Move a mid-line word up: it carries the words before it, stays selected; undo restores.
+  await selectWord(user, "2.2");
+  await user.click(screen.getByRole("button", { name: "Move to previous line 2.2" }));
+  expect(lineWords()).toEqual([["a", "b", "c"], ["d"]]);
+  expect(chip("1.3")).toHaveAttribute("aria-pressed", "true");
+  await user.click(undoBtn);
+  expect(lineWords()).toEqual([["a"], ["b", "c", "d"]]);
+
+  // Deleting a line's only word leaves no empty line.
+  await selectWord(user, "1.1");
+  await user.click(screen.getByRole("button", { name: "Delete word 1.1" }));
+  expect(lineWords()).toEqual([["b", "c", "d"]]);
+  expect(screen.queryAllByRole("button", { name: /^Remove line/ })).toEqual([]);
+});
+
+test("an empty version offers Add first word at the playhead; a pre-existing empty line can be removed", async () => {
+  const user = userEvent.setup();
+  const { container } = renderEditor({ lines: [[]] });
+  stubAudioTime(container.querySelector("audio")!, 12.3);
+  expect(screen.queryByRole("button", { name: "Join line 1 with next" })).toBeDisabled();
+  const add = screen.getByRole("button", { name: "Add first word" });
+  expect(add).toBeDisabled();
+  await user.type(screen.getByLabelText("First word text"), "hi");
+  await user.click(add);
+  expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("Start 1.1")).toHaveValue(12.3);
+  expect(screen.queryByLabelText("First word text")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Remove line 2" }));
   const lines = await savedLines(user);
-  expect(lines.map((l: unknown[]) => l.length)).toEqual([1, 0, 2]);
-  expect(lines[2][0].word).toBe("big");
+  expect(lines).toEqual([[{ word: "hi", start: 12.3, end: 13.3 }]]);
 });
 
 test("invalid timings block save client-side", async () => {
@@ -424,6 +508,8 @@ test("re-align, re-transcribe and restore are disabled while generating", async 
 test("mark ready is disabled when there are no lines", () => {
   renderEditor({ lines: [] });
   expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
+  expect(screen.getByText("No lines yet.")).toBeInTheDocument();
+  expect(screen.getByLabelText("First word text")).toBeInTheDocument();
 });
 
 test("time input commits on blur, not per keystroke, and reverts invalid text", async () => {
@@ -868,7 +954,7 @@ test("undo/redo: delete, merge, line break, typing and a timeline drag are one s
   const redoBtn = screen.getByRole("button", { name: "Redo" });
   const markReady = screen.getByRole("button", { name: "Mark ready" });
   const chips = () => screen.getAllByTestId("word-chip").map((c) => c.textContent);
-  const lineCount = () => screen.getAllByRole("button", { name: /^Add line after/ }).length;
+  const lineCount = () => screen.getAllByRole("button", { name: /^Join line/ }).length;
   expect(undoBtn).toBeDisabled();
   expect(redoBtn).toBeDisabled();
   press("z", { ctrlKey: true }); // nothing to undo: no-op
@@ -900,7 +986,7 @@ test("undo/redo: delete, merge, line break, typing and a timeline drag are one s
   expect(chips()).toEqual(["hello", "big", "bye"]);
 
   await selectWord(user, "1.2");
-  await user.click(screen.getByRole("button", { name: "Break line before 1.2" }));
+  await user.click(screen.getByRole("button", { name: "Break line here 1.2" }));
   expect(lineCount()).toBe(3);
   await user.click(undoBtn);
   expect(lineCount()).toBe(2);
@@ -982,7 +1068,7 @@ test("the word list is a single tab stop; arrows move focus within it", async ()
   expect(chip("2.1")).toHaveAttribute("aria-pressed", "true");
   const chipStops = tabStops().filter((b) => b.hasAttribute("data-word-chip"));
   expect(chipStops).toEqual([chip("2.1")]);
-  // Only the selected line's + is a tab stop.
-  expect(screen.getByRole("button", { name: "Add line after 1" }).tabIndex).toBe(-1);
-  expect(screen.getByRole("button", { name: "Add line after 2" }).tabIndex).toBe(0);
+  // Only the selected line's Join is a tab stop.
+  expect(screen.getByRole("button", { name: "Join line 1 with next" }).tabIndex).toBe(-1);
+  expect(screen.getByRole("button", { name: "Join line 2 with next" }).tabIndex).toBe(0);
 });

@@ -71,24 +71,29 @@ Top to bottom, in one column; the page scrolls on `window`:
   - **Word** text input (changes apply as you type; editing text never re-aligns). Typing into one word's input is a single undo step until another edit, undo or redo happens.
   - **Start** and **End** number inputs in raw seconds; they commit on blur or Enter and revert invalid text.
   - **◂ / ▸** nudge start or end by 50 ms, clamped like a timeline drag (start between the previous word's start and its own end / the next start; end between its start and the next word's start).
-  - **+← / +→** add a word before/after. A new word is a zero-length placeholder named "word" at the neighbour's time.
+  - **+← / +→** (Add word before / after) open a small **New word text** field (focused, up to 100 characters) with **Add** and **Cancel**; clicking the same button again closes it, and it closes when the selection moves. **Enter** or **Add** inserts the trimmed text (Add is disabled while it is blank); **Escape** or **Cancel** closes it without adding. The new word is timed into the gap next to the selected word:
+    - after: from the word's end, up to 1 s long, never past the next word's start;
+    - before: the last (up to) 1 s before the word's start, never before the previous word's end;
+    - no gap (the neighbour starts right at, or overlaps, the word's edge): the new word and the selected word split the selected word's span at its middle (clamped to the next word's start). A zero-length word gives two zero-length words. Either way the timings stay valid.
+  - The new word is then selected (no seek), so its block is revealed on the timeline and its Start/End show its gap time.
   - **Merge** joins the word with the next one in the line (disabled on the last word).
-  - **Del** deletes the word.
-  - **⏎** breaks the line before this word (disabled on the first word).
-  - **↑** moves the line's first word to the end of the previous line; **↓** moves the line's last word to the start of the next line. Only edge words can move.
+  - **Del** deletes the word. If it was the line's only word, the emptied line is removed too.
+  - **⏎** (Break line here) breaks the line before this word (disabled on the first word).
+  - **↑** (Move to previous line) moves the word, with every word before it in its line, to the end of the previous line; **↓** (Move to next line) moves the word, with every word after it, to the start of the next line (the next line may be an empty one). Any word can move; reading order never changes. A line the move empties is removed. The moved word stays selected. ↑ is disabled on the first line, ↓ on the last.
   - All controls are small outline buttons with their meaning in `aria-label`/`title` only.
-- After an edit that changes the shape of the lines, the selection is kept only if the same slot still holds a word with the same start; otherwise it clears.
+- After an edit that changes the shape of the lines, the selection is kept only if the same slot still holds a word with the same start; otherwise it clears. Adding and moving a word select that word instead.
 
 ## Editing lines
 
-- Each line box has **+** (add an empty line after it). Only the selected word's line has its **+** in the tab order; the others are click-only. An empty line shows **×** to remove it (always a tab stop).
-- Empty lines are valid data (instrumental breaks) and are saved as `[]`.
-- An empty line has no chips, so nothing can be selected in it; words only arrive via ↓ from the line above.
-- With zero lines the list says "No lines yet." and offers no way to add a first word; only Re-align creates lines.
+- Each line box has **Join** (join this line with the next one: the next line's words are appended and the next line disappears). It is disabled on the last line and when this line or the next has no words. Only the selected word's line has its **Join** in the tab order; the others are click-only. There is no control to add an empty line; new lines come from **⏎**.
+- No editor action creates a line without words: Del and ↑/↓ remove a line they empty.
+- Empty lines are still valid data (instrumental breaks, e.g. from generation or older versions) and are saved as `[]`. An empty line shows **×** to remove it (always a tab stop).
+- An empty line has no chips, so nothing can be selected in it; words only arrive via ↓ from the line above (which then fills it).
+- With zero lines the list says "No lines yet." Whenever the song has no words at all (zero lines, or only empty lines) it offers a **First word text** field and **Add first word** (disabled while the text is blank; Enter also adds). The word goes on a new first line, starting at the playhead and 1 s long, and is selected.
 
 ## Undo and redo
 
-- Every edit to Lines — chip editor buttons, Word text, Start/End inputs, line **+**/**×**, timeline drags and keyboard timing — is recorded as a whole-`lines` snapshot. **Undo** / **Redo** (toolbar, or `Ctrl/⌘+Z` and `Ctrl/⌘+Shift+Z` / `Ctrl+Y`) step back and forward one edit at a time. Any new edit clears the redo list.
+- Every edit to Lines — chip editor buttons (including adding a word with its text), Word text, Start/End inputs, line **Join**/**×**, **Add first word**, timeline drags and keyboard timing — is recorded as a whole-`lines` snapshot. **Undo** / **Redo** (toolbar, or `Ctrl/⌘+Z` and `Ctrl/⌘+Shift+Z` / `Ctrl+Y`) step back and forward one edit at a time. Any new edit clears the redo list.
 - One step per action: a drag is one step; consecutive typing in the same Word input is one step; each S/E/`[`/`]`/`{`/`}` key press that changes a timing is one step (a press clamped to no change records nothing).
 - Up to 200 steps are kept; older ones are dropped. Undo and Redo are disabled when there is nothing to undo/redo (and while an action is running).
 - Undo/redo keep the selection by the same rule as an edit (same slot, same start); otherwise it clears.
@@ -156,7 +161,7 @@ Editor shortcuts (also listed in the **Shortcuts** sheet):
 - Space always plays/pauses, even when a button or word chip has focus; use **Enter** to activate a focused button or chip. Holding Space, S, T or `?` acts once (no auto-repeat); arrows, nudges and undo/redo repeat while held.
 - Timing keys need a selected word; without one they do nothing. Every timing write keeps lines valid (starts non-decreasing, `end ≥ start`).
 - The timeline zoom buttons, Hide/Show video and the Editing toolbar are ordinary tab stops in the pinned player; the timeline canvas and its horizontal scroller are not focusable (the scroller has `tabIndex={-1}`, so it is not a tab stop and arrow keys never scroll it); there is no keyboard dragging on the timeline. The Re-align, Versions and Keyboard shortcuts sheets trap focus while open and close on Escape.
-- **Tab order**: the word list is a single tab stop (roving tabindex), and only the selected line's **+** is a tab stop, so tab order no longer grows with the song. Buttons and inputs in Lines have a top scroll margin about the pinned player's height (`scroll-mt-80`), so a control focused with Shift+Tab or an arrow key scrolls into view below the player rather than under it.
+- **Tab order**: the word list is a single tab stop (roving tabindex), and only the selected line's **Join** is a tab stop, so tab order no longer grows with the song. Buttons and inputs in Lines have a top scroll margin about the pinned player's height (`scroll-mt-80`), so a control focused with Shift+Tab or an arrow key scrolls into view below the player rather than under it.
 - Kept on purpose: visible focus rings, labelled icon buttons and inputs, `aria-pressed` chips, `role="alert"`/`role="status"` messages, usable native audio controls. Dialogs are Radix alert dialogs.
 - Scope agreed with the product owner: practical keyboard use and visible focus; formal WCAG compliance is out of scope. Desktop is the main editing device; phone editing is a nice-to-have.
 

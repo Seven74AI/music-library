@@ -1,9 +1,10 @@
 import { describe, expect, test } from "vitest";
 import {
-  addLine,
-  addWord,
+  addFirstWord,
+  addWordTimed,
   deleteWord,
   editWordText,
+  joinWithNextLine,
   linesToText,
   mergeWithNext,
   moveWordToLine,
@@ -35,22 +36,58 @@ describe("karaoke-edit", () => {
     expect(setWordTime(base(), 1, 0, "end", 4.25)[1]![0]!.end).toBe(4.25);
   });
 
-  test("addWord after inserts a zero-length word that keeps starts monotonic", () => {
-    const out = addWord(base(), 0, 0, "after");
-    expect(out[0]).toHaveLength(4);
-    expect(out[0]![1]).toEqual({ word: "word", start: 1.5, end: 1.5 });
-    expect(validateKaraokeLines(out).success).toBe(true);
+  test("addWordTimed fills the gap next to the word, or splits its span when there is none", () => {
+    const w = (word: string, start: number, end: number) => ({ word, start, end });
+    const valid = (lines: KaraokeLines) => expect(validateKaraokeLines(lines).success).toBe(true);
+    // After, gap of 0.5 s: the whole gap; text is trimmed; the new slot is returned.
+    let r = addWordTimed([[w("a", 1, 1.5), w("b", 2, 2.5)]], 0, 0, "after", "  x ");
+    expect(r.lines[0]).toEqual([w("a", 1, 1.5), w("x", 1.5, 2), w("b", 2, 2.5)]);
+    expect(r.at).toEqual({ l: 0, w: 1 });
+    valid(r.lines);
+    // After, long gap (across a line break) or no next word: 1 s from the end.
+    r = addWordTimed([[w("a", 1, 1.5)], [w("b", 9, 9.5)]], 0, 0, "after", "x");
+    expect(r.lines[0]![1]).toEqual(w("x", 1.5, 2.5));
+    expect(addWordTimed(base(), 1, 0, "after", "x").lines[1]![1]).toEqual(w("x", 3.5, 4.5));
+    // Before, gap: the last 1 s of it, never before the previous word's end.
+    r = addWordTimed([[w("p", 1, 1.5)], [w("r", 4, 4.5)]], 1, 0, "before", "x");
+    expect(r.lines[1]).toEqual([w("x", 3, 4), w("r", 4, 4.5)]);
+    expect(r.at).toEqual({ l: 1, w: 0 });
+    r = addWordTimed([[w("p", 1, 1.5), w("r", 2, 2.5)]], 0, 1, "before", "x");
+    expect(r.lines[0]![1]).toEqual(w("x", 1.5, 2));
+    valid(r.lines);
+    // No gap after: the selected word's span is split at its middle.
+    r = addWordTimed([[w("a", 1, 2), w("b", 2, 3)]], 0, 0, "after", "x");
+    expect(r.lines[0]).toEqual([w("a", 1, 1.5), w("x", 1.5, 2), w("b", 2, 3)]);
+    valid(r.lines);
+    // Overlapping next word: the middle is clamped to its start.
+    r = addWordTimed([[w("a", 1, 3), w("b", 1.2, 3)]], 0, 0, "after", "x");
+    expect(r.lines[0]!.slice(0, 2)).toEqual([w("a", 1, 1.2), w("x", 1.2, 3)]);
+    valid(r.lines);
+    // No gap before: the new word takes the first half.
+    r = addWordTimed([[w("a", 1, 2), w("b", 2, 3)]], 0, 1, "before", "x");
+    expect(r.lines[0]).toEqual([w("a", 1, 2), w("x", 2, 2.5), w("b", 2.5, 3)]);
+    valid(r.lines);
+    // Zero-length word: both zero-length, still valid.
+    r = addWordTimed([[w("a", 1, 1), w("b", 1, 2)]], 0, 0, "after", "x");
+    expect(r.lines[0]!.slice(0, 2)).toEqual([w("a", 1, 1), w("x", 1, 1)]);
+    valid(r.lines);
+    // Blank text is a no-op.
+    const input = base();
+    expect(addWordTimed(input, 0, 0, "after", "  ").lines).toBe(input);
   });
 
-  test("addWord before inserts at the word's start", () => {
-    const out = addWord(base(), 0, 0, "before");
-    expect(out[0]![0]).toEqual({ word: "word", start: 1, end: 1 });
-    expect(out[0]![1]!.word).toBe("hello");
+  test("addFirstWord starts a song with no words at the playhead", () => {
+    expect(addFirstWord([], " hi ", 12.3)).toEqual([[{ word: "hi", start: 12.3, end: 13.3 }]]);
+    expect(addFirstWord([[]], "hi", -2)).toEqual([[{ word: "hi", start: 0, end: 1 }], []]);
+    expect(addFirstWord([], " ", 1)).toEqual([]);
+    const input = base();
+    expect(addFirstWord(input, "hi", 0)).toBe(input);
   });
 
-  test("deleteWord removes the word", () => {
+  test("deleteWord removes the word and drops a line it empties", () => {
     const out = deleteWord(base(), 0, 1);
     expect(out[0]!.map((w) => w.word)).toEqual(["hello", "world"]);
+    expect(deleteWord(base(), 1, 0)).toEqual([base()[0]]);
   });
 
   test("mergeWithNext concatenates text, spans start..end", () => {
@@ -65,29 +102,41 @@ describe("karaoke-edit", () => {
     expect(mergeWithNext(base(), 0, 2)).toEqual(base());
   });
 
-  test("moveWordToLine: last word to next line goes to its start", () => {
-    const out = moveWordToLine(base(), 0, 2, "next");
-    expect(out[0]).toHaveLength(2);
-    expect(out[1]!.map((w) => w.word)).toEqual(["world", "bye"]);
+  test("moveWordToLine carries the words up to the line edge and drops an emptied line", () => {
+    const w = (word: string, start: number) => ({ word, start, end: start + 0.5 });
+    const words = (lines: KaraokeLines) => lines.map((line) => line.map((x) => x.word));
+    const four = [[w("a", 1)], [w("b", 2), w("c", 3), w("d", 4)]];
+    let r = moveWordToLine(four, 1, 1, "prev");
+    expect(words(r.lines)).toEqual([["a", "b", "c"], ["d"]]);
+    expect(r.at).toEqual({ l: 0, w: 2 });
+    expect(validateKaraokeLines(r.lines).success).toBe(true);
+    r = moveWordToLine([[w("a", 1), w("b", 2), w("c", 3)], [w("d", 4)]], 0, 1, "next");
+    expect(words(r.lines)).toEqual([["a"], ["b", "c", "d"]]);
+    expect(r.at).toEqual({ l: 1, w: 0 });
+    // The source line empties: it is dropped.
+    r = moveWordToLine([[w("a", 1)], [w("b", 2)]], 1, 0, "prev");
+    expect(words(r.lines)).toEqual([["a", "b"]]);
+    expect(r.at).toEqual({ l: 0, w: 1 });
+    // Into an adjacent empty line.
+    r = moveWordToLine([[w("a", 1)], [], [w("b", 2)]], 0, 0, "next");
+    expect(words(r.lines)).toEqual([["a"], ["b"]]);
+    expect(r.at).toEqual({ l: 0, w: 0 });
+    // No line in that direction: unchanged.
+    const input = base();
+    expect(moveWordToLine(input, 0, 1, "prev").lines).toBe(input);
+    expect(moveWordToLine(input, 1, 0, "next").lines).toBe(input);
   });
 
-  test("moveWordToLine: first word to previous line goes to its end", () => {
-    const out = moveWordToLine(base(), 1, 0, "prev");
-    expect(out[0]!.map((w) => w.word)).toEqual(["hello", "big", "world", "bye"]);
-    expect(out[1]).toEqual([]);
-  });
-
-  test("moveWordToLine refuses non-edge words and missing lines", () => {
-    expect(moveWordToLine(base(), 0, 1, "next")).toEqual(base());
-    expect(moveWordToLine(base(), 0, 0, "prev")).toEqual(base());
-    expect(moveWordToLine(base(), 1, 0, "next")).toEqual(base());
-  });
-
-  test("addLine inserts an empty line after; removeLine only removes empty ones", () => {
-    const added = addLine(base(), 0);
-    expect(added).toHaveLength(3);
-    expect(added[1]).toEqual([]);
-    expect(removeLine(added, 1)).toEqual(base());
+  test("joinWithNextLine needs words on both lines; removeLine only removes empty ones", () => {
+    const joined = joinWithNextLine(base(), 0);
+    expect(joined).toEqual([[...base()[0]!, ...base()[1]!]]);
+    expect(validateKaraokeLines(joined).success).toBe(true);
+    const input = base();
+    expect(joinWithNextLine(input, 1)).toBe(input); // last line
+    const gap: KaraokeLines = [base()[0]!, [], base()[1]!];
+    expect(joinWithNextLine(gap, 0)).toBe(gap);
+    expect(joinWithNextLine(gap, 1)).toBe(gap);
+    expect(removeLine(gap, 1)).toEqual(base());
     expect(removeLine(base(), 0)).toEqual(base());
   });
 
@@ -102,6 +151,12 @@ describe("karaoke-edit", () => {
     const input = base();
     nudgeWordClamped(input, 0, 0, "start", 0.2);
     deleteWord(input, 0, 0);
+    deleteWord(input, 1, 0);
+    addWordTimed(input, 0, 1, "before", "x");
+    addWordTimed(input, 0, 1, "after", "x");
+    moveWordToLine(input, 0, 1, "next");
+    moveWordToLine(input, 1, 0, "prev");
+    joinWithNextLine(input, 0);
     expect(input).toEqual(base());
   });
 

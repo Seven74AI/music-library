@@ -182,47 +182,78 @@ function flatSlotBefore(lines: KaraokeLines, l: number, w: number): WordSlot | n
   return null;
 }
 
-/** First word of the whole structure that comes after (l, w), if any. */
-function nextWordStart(lines: KaraokeLines, l: number, w: number): number | null {
-  for (let i = l; i < lines.length; i++) {
-    const from = i === l ? w + 1 : 0;
-    const next = lines[i]!.slice(from)[0];
-    if (next) return next.start;
-  }
-  return null;
+/** Longest span (seconds) a new word takes when it fills a gap. */
+const NEW_WORD_MAX = 1;
+
+/** Drop line l when an edit left it without words (an edit never creates empty lines). */
+function dropIfEmpty(out: KaraokeLines, l: number): boolean {
+  if (out[l]?.length !== 0) return false;
+  out.splice(l, 1);
+  return true;
 }
 
 /**
- * Insert a placeholder word before/after (l, w). It is zero-length and sits at
- * a boundary so global start-monotonicity is preserved; the user then sets times.
+ * Insert a word with `text` before/after (l, w), timed into the gap next to it:
+ * - after: from the word's end, up to 1 s, never past the next word's start;
+ * - before: the last (up to) 1 s before the word's start, never before the previous word;
+ * - no gap: the new word and (l, w) split (l, w)'s span at its middle.
+ * Returns the new lines and the new word's slot. Blank text or a missing word is a no-op.
  */
-export function addWord(
+export function addWordTimed(
   lines: KaraokeLines,
   l: number,
   w: number,
   where: "before" | "after",
-): KaraokeLines {
+  text: string,
+): { lines: KaraokeLines; at: WordSlot } {
+  const word = text.trim();
   const ref = wordAt(lines, l, w);
-  if (!ref) return lines;
+  if (!ref || !word) return { lines, at: { l, w } };
+  const { prev, next } = flatNeighbours(lines, l, w);
+  const nextStart = next?.start ?? Infinity;
   const out = cloneLines(lines);
-  if (where === "before") {
-    out[l]!.splice(w, 0, { word: "word", start: ref.start, end: ref.start });
-  } else {
-    const next = nextWordStart(lines, l, w);
-    const at = next === null ? ref.end : Math.min(ref.end, next);
-    out[l]!.splice(w + 1, 0, {
-      word: "word",
-      start: Math.max(at, ref.start),
-      end: Math.max(at, ref.start),
-    });
+  const self = out[l]![w]!;
+  if (where === "after") {
+    const lo = ref.end;
+    let added: KaraokeWord;
+    if (nextStart > lo) {
+      added = { word, start: round(lo), end: round(Math.min(nextStart, lo + NEW_WORD_MAX)) };
+    } else {
+      const mid = round(Math.min((ref.start + ref.end) / 2, nextStart));
+      added = { word, start: mid, end: ref.end };
+      self.end = mid;
+    }
+    out[l]!.splice(w + 1, 0, added);
+    return { lines: out, at: { l, w: w + 1 } };
   }
-  return out;
+  const lo = Math.max(prev?.end ?? 0, prev?.start ?? 0);
+  const hi = ref.start;
+  let added: KaraokeWord;
+  if (hi > lo) {
+    added = { word, start: round(Math.max(lo, hi - NEW_WORD_MAX)), end: hi };
+  } else {
+    const mid = round(Math.min((ref.start + ref.end) / 2, nextStart));
+    added = { word, start: ref.start, end: mid };
+    self.start = mid;
+  }
+  out[l]!.splice(w, 0, added);
+  return { lines: out, at: { l, w } };
 }
 
+/** Prepend a one-word line at `t` (the playhead) when the song has no words yet. */
+export function addFirstWord(lines: KaraokeLines, text: string, t: number): KaraokeLines {
+  const word = text.trim();
+  if (!word || lines.some((line) => line.length > 0)) return lines;
+  const start = round(Math.max(0, t));
+  return [[{ word, start, end: round(start + NEW_WORD_MAX) }], ...cloneLines(lines)];
+}
+
+/** Delete a word; a line it leaves empty is dropped. */
 export function deleteWord(lines: KaraokeLines, l: number, w: number): KaraokeLines {
   if (!wordAt(lines, l, w)) return lines;
   const out = cloneLines(lines);
   out[l]!.splice(w, 1);
+  dropIfEmpty(out, l);
   return out;
 }
 
@@ -237,30 +268,36 @@ export function mergeWithNext(lines: KaraokeLines, l: number, w: number): Karaok
 }
 
 /**
- * Move the first word of a line to the end of the previous line, or the last
- * word to the start of the next line (the only moves that keep global order).
+ * Move word w to the adjacent line, carrying the words between it and the line
+ * edge, so reading order never changes: to the previous line, words 0..w go to
+ * its end; to the next line, words w.. go to its start. A source line left
+ * empty is dropped. Returns the new lines and the moved word's slot.
  */
 export function moveWordToLine(
   lines: KaraokeLines,
   l: number,
   w: number,
   dir: "prev" | "next",
-): KaraokeLines {
-  const word = wordAt(lines, l, w);
+): { lines: KaraokeLines; at: WordSlot } {
   const target = dir === "prev" ? l - 1 : l + 1;
-  if (!word || !lines[target]) return lines;
-  const isEdge = dir === "prev" ? w === 0 : w === lines[l]!.length - 1;
-  if (!isEdge) return lines;
+  if (!wordAt(lines, l, w) || !lines[target]) return { lines, at: { l, w } };
   const out = cloneLines(lines);
-  out[l]!.splice(w, 1);
-  if (dir === "prev") out[target]!.push(word);
-  else out[target]!.unshift(word);
-  return out;
+  if (dir === "prev") {
+    const at = { l: target, w: out[target]!.length + w };
+    out[target]!.push(...out[l]!.splice(0, w + 1));
+    dropIfEmpty(out, l);
+    return { lines: out, at };
+  }
+  out[target]!.unshift(...out[l]!.splice(w));
+  return { lines: out, at: { l: dropIfEmpty(out, l) ? l : target, w: 0 } };
 }
 
-export function addLine(lines: KaraokeLines, afterLine: number): KaraokeLines {
+/** Append line l+1's words to line l (both must have words). */
+export function joinWithNextLine(lines: KaraokeLines, l: number): KaraokeLines {
+  if (!lines[l]?.length || !lines[l + 1]?.length) return lines;
   const out = cloneLines(lines);
-  out.splice(afterLine + 1, 0, []);
+  out[l]!.push(...out[l + 1]!);
+  out.splice(l + 1, 1);
   return out;
 }
 
