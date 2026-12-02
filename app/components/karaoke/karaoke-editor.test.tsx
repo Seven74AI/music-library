@@ -27,6 +27,17 @@ async function selectWord(user: ReturnType<typeof userEvent.setup>, id: string) 
   await user.click(screen.getByRole("button", { name: new RegExp(`^Select word ${id}:`) }));
 }
 
+/** Open a header sheet ("Re-align…" or "Versions") and return its region. */
+async function openSheet(
+  user: ReturnType<typeof userEvent.setup>,
+  which: "Re-align…" | "Versions",
+) {
+  await user.click(screen.getByRole("button", { name: which }));
+  return screen.findByRole("region", {
+    name: which === "Versions" ? "Version history" : "Re-align",
+  });
+}
+
 function json(body: unknown, status = 200) {
   return Promise.resolve(
     new Response(JSON.stringify(body), {
@@ -167,12 +178,58 @@ test("renders lines as compact word chips, with a single selected-word editor", 
   expect(screen.getAllByRole("button", { name: /^Add word after/ })).toHaveLength(1);
 });
 
-test("renders a video preview and hides it when it fails to load", () => {
+test("the video takes no space until it loads, can be hidden, and is removed on error", async () => {
+  const user = userEvent.setup();
   const { container } = renderEditor();
   const video = container.querySelector("video")!;
   expect(video.getAttribute("src")).toBe("/resources/video/t1");
+  expect(video).toHaveClass("hidden");
+  expect(screen.queryByRole("button", { name: /video/i })).toBeNull();
+
+  fireEvent.loadedMetadata(video);
+  expect(video).not.toHaveClass("hidden");
+  await user.click(screen.getByRole("button", { name: "Hide video" }));
+  expect(video).toHaveClass("hidden");
+  await user.click(screen.getByRole("button", { name: "Show video" }));
+  expect(video).not.toHaveClass("hidden");
+
   fireEvent.error(video);
   expect(container.querySelector("video")).toBeNull();
+  expect(screen.queryByRole("button", { name: /video/i })).toBeNull();
+});
+
+test("header opens Re-align and Version history sheets; the pinned player holds audio, preview and timeline", async () => {
+  const user = userEvent.setup();
+  const { container } = renderEditor();
+  // Neither is an inline section of the page.
+  expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Version history" })).toBeNull();
+
+  const player = screen.getByRole("region", { name: "Player" });
+  expect(player).toHaveClass("sticky");
+  expect(player.querySelector("audio")).toBe(container.querySelector("audio"));
+  expect(within(player).getByTestId("karaoke-waveform")).toBeInTheDocument();
+  expect(within(player).getByRole("button", { name: "10 s" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await user.click(within(player).getByRole("button", { name: "Song" }));
+  expect(within(player).getByRole("button", { name: "Song" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // Selecting a word fills the preview inside the player; the list stays outside it.
+  await selectWord(user, "2.1");
+  expect(within(player).getByTestId("preview-lines")).toHaveTextContent("bye");
+  expect(within(player).queryAllByTestId("word-chip")).toHaveLength(0);
+
+  const realign = await openSheet(user, "Re-align…");
+  expect(within(realign).getByLabelText("Lyrics text")).toHaveValue("hello big\nbye");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+
+  const history = await openSheet(user, "Versions");
+  expect(within(history).getAllByRole("listitem")).toHaveLength(2);
 });
 
 test("selecting a chip seeks the audio to the word start", async () => {
@@ -269,13 +326,16 @@ test("version history lists versions, marks current, restore posts", async () =>
   fetchMock.mockImplementation(() => json({ success: true, currentVersionId: "v1" }));
   const user = userEvent.setup();
   renderEditor();
-  const history = screen.getByRole("region", { name: "Version history" });
+  const history = await openSheet(user, "Versions");
   expect(within(history).getAllByRole("listitem")).toHaveLength(2);
   expect(within(history).getByText(/current/i)).toBeInTheDocument();
   expect(within(history).queryByRole("button", { name: "Restore v0" })).toBeNull();
   await user.click(within(history).getByRole("button", { name: "Restore v1" }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   expect(bodyOf("/resources/karaoke/restore").get("versionId")).toBe("v1");
+  // The sheet closes so the outcome shows on the page.
+  expect(await screen.findByText("Restored")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Version history" })).toBeNull();
 });
 
 test("mark ready posts and surfaces a 409", async () => {
@@ -309,6 +369,7 @@ test("re-align posts the text; re-transcribe posts an explicit empty text", asyn
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v3", jobId: "j1" }));
   const user = userEvent.setup();
   renderEditor();
+  await openSheet(user, "Re-align…");
   const text = screen.getByLabelText("Lyrics text");
   await user.clear(text);
   await user.type(text, "new words");
@@ -322,6 +383,7 @@ test("re-align posts the text; re-transcribe posts an explicit empty text", asyn
   expect(body.get("text")).toBe("new words");
 
   fetchMock.mockClear();
+  await openSheet(user, "Re-align…");
   await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -346,11 +408,17 @@ test("preview audio surfaces an error when the source cannot be resolved", async
   expect(await screen.findByRole("alert")).toHaveTextContent(/could not load audio/i);
 });
 
-test("re-align, re-transcribe and restore are disabled while generating", () => {
+test("re-align, re-transcribe and restore are disabled while generating", async () => {
+  const user = userEvent.setup();
   renderEditor({ jobStatus: "dispatched", lines: [] });
-  expect(screen.getByRole("button", { name: "Re-align" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Re-transcribe" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Restore v1" })).toBeDisabled();
+  expect(screen.queryByTestId("karaoke-waveform")).toBeNull();
+  const realign = await openSheet(user, "Re-align…");
+  expect(within(realign).getByRole("button", { name: "Re-align" })).toBeDisabled();
+  expect(within(realign).getByRole("button", { name: "Re-transcribe" })).toBeDisabled();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  const history = await openSheet(user, "Versions");
+  expect(within(history).getByRole("button", { name: "Restore v1" })).toBeDisabled();
 });
 
 test("mark ready is disabled when there are no lines", () => {
@@ -379,6 +447,59 @@ test("peaks failure leaves an empty (no-bar) waveform", async () => {
   renderEditor();
   const canvas = screen.getByRole("img", { name: "Waveform timeline" });
   await waitFor(() => expect(canvas.getAttribute("data-peaks")).toBe("1"));
+});
+
+test("zoomed timeline follows the playhead only while playing and reveals a selected word", async () => {
+  const user = userEvent.setup();
+  const long: KaraokeEditorVersion = {
+    ...version,
+    lines: [[{ word: "intro", start: 1, end: 1.5 }], [{ word: "late", start: 80, end: 80.4 }]],
+  };
+  // jsdom has no layout: give the timeline a 1000 px view and a real scroll position.
+  let left = 0;
+  const isTimeline = (el: HTMLElement) => el.dataset.testid === "karaoke-waveform";
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return isTimeline(this) ? 1000 : 0;
+  });
+  vi.spyOn(Element.prototype, "scrollLeft", "get").mockImplementation(function (this: Element) {
+    return isTimeline(this as HTMLElement) ? left : 0;
+  });
+  vi.spyOn(Element.prototype, "scrollLeft", "set").mockImplementation(function (
+    this: Element,
+    v: number,
+  ) {
+    if (isTimeline(this as HTMLElement)) left = v;
+  });
+  const { container } = renderEditor(long);
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  // 10 s zoom on 1000 px → 100 px/s; the 2nd-line word sits at x 8000..8040.
+
+  let now = 9.9; // x 990: inside the right-edge margin
+  Object.defineProperty(audio, "currentTime", {
+    configurable: true,
+    get: () => now,
+    set: (v: number) => {
+      now = v;
+    },
+  });
+  fireEvent.timeUpdate(audio);
+  expect(left).toBe(0); // paused: the view never moves on its own
+
+  fireEvent.play(audio);
+  fireEvent.timeUpdate(audio);
+  await waitFor(() => expect(left).toBe(890)); // playhead re-anchored ~10 % from the left
+
+  fireEvent.pause(audio);
+  now = 50;
+  fireEvent.timeUpdate(audio);
+  expect(left).toBe(890);
+
+  await selectWord(user, "2.1");
+  await waitFor(() => expect(left).toBe(8020 - 500)); // selected word centred
 });
 
 test("selection clears after deleting the selected word", async () => {
@@ -480,7 +601,7 @@ test("leaving with unsaved edits asks first; Stay keeps edits, Leave navigates",
   expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
 
   // A history link to another version is guarded too.
-  const history = screen.getByRole("region", { name: "Version history" });
+  const history = await openSheet(user, "Versions");
   await user.click(within(history).getAllByRole("link")[1]!);
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave" }),
@@ -516,7 +637,7 @@ test("same-path navigations (restore) are never blocked by unsaved edits", async
   const user = userEvent.setup();
   renderEditor();
   await deleteWord(user, "2.1");
-  const history = screen.getByRole("region", { name: "Version history" });
+  const history = await openSheet(user, "Versions");
   await user.click(within(history).getByRole("button", { name: "Restore v1" }));
   expect(await screen.findByText("Restored")).toBeInTheDocument();
   expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -529,6 +650,7 @@ test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps 
   renderEditor();
   await deleteWord(user, "2.1");
 
+  await openSheet(user, "Re-align…");
   await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
@@ -537,6 +659,7 @@ test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps 
   expect(fetchMock).not.toHaveBeenCalled();
   expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
 
+  await openSheet(user, "Re-align…");
   await user.click(screen.getByRole("button", { name: "Re-align" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
@@ -554,6 +677,7 @@ test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps 
   fetchMock.mockClear();
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v4", jobId: "j2" }));
   await deleteWord(user, "2.1");
+  await openSheet(user, "Re-align…");
   await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {

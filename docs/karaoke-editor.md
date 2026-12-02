@@ -23,7 +23,7 @@ A track's karaoke is a list of **immutable versions** (`TrackKaraokeVersion`: la
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | Route, loader, polling while generating                 | `app/routes/library.$trackId_.karaoke.$versionId.tsx`                                                                      |
 | Editor shell: preview, actions, unsaved-edit protection | `app/components/karaoke/karaoke-editor.tsx`                                                                                |
-| Waveform timeline (canvas, drag)                        | `app/components/karaoke/karaoke-waveform.tsx`                                                                              |
+| Waveform timeline (canvas, zoom, scroll, drag)          | `app/components/karaoke/karaoke-waveform.tsx`                                                                              |
 | Lines list and selected-word controls                   | `app/components/karaoke/karaoke-line-list.tsx`                                                                             |
 | Pure edit operations on `lines`                         | `app/features/track-video/karaoke-edit.ts`                                                                                 |
 | `lines` schema and limits                               | `app/features/track-video/karaoke-lines.ts`                                                                                |
@@ -36,28 +36,31 @@ The route renders the editor with `key={version.id + ":" + version.jobStatus}`, 
 
 ## Page layout
 
-Top to bottom, in one scrolling column:
+Top to bottom, in one column; the page scrolls on `window`:
 
-1. **Header row**: "Version `<id>` · `<status>` · `<language>` · `<source>`", then **Save** and **Mark ready**.
+1. **Header row**: "Version `<id>` · `<status>` · `<language>` · `<source>`", then **Save**, **Mark ready**, **Re-align…** and **Versions**.
 2. **Messages**: error (`role="alert"`), notice (`role="status"`), generating and generation-failed statuses.
-3. **Preview**: muted video of the track (hidden if it fails to load), then the current line plus the next two with the active word highlighted, then the native `<audio controls>` player.
-4. **Lines** (hidden while generating): the waveform timeline, then one box per line with word chips.
-5. **Re-align**: helper text, the "Lyrics text" textarea, **Re-align** and **Re-transcribe**.
-6. **Version history**: one row per version (UTC date link, status · language · source), "Current" on the pointed version, **Restore** on the others.
+3. **Player** (pinned): a compact panel that sticks to the top of the viewport (`sticky top-0`) while the lines scroll under it. It holds the small preview video (only once it has loaded), the current line plus the next two with the active word highlighted, the native `<audio controls>` player with a **Hide video / Show video** toggle, and (except while generating) the timeline with its zoom buttons.
+4. **Lines** (hidden while generating): one box per line with word chips, in normal page flow below the player.
+
+**Re-align** and **Version history** are not on the page itself: **Re-align…** and **Versions** each open a right-side sheet (Radix dialog) in one click. Both buttons stay enabled while generating; the actions inside follow the rules below.
 
 ## Audio and preview
 
 - The audio source comes from `resolveTrackPlaybackSource(trackId)` (offline copy or stream). If it can't be resolved, an alert says so and the timeline stays blank.
-- The video is muted and follows the audio clock (resynced when drift exceeds 0.3 s; holds its last frame if shorter than the audio).
+- The video (`/resources/video/:trackId`) is muted, small (at most 12 rem wide, 7 rem high) and takes **no space until it has loaded** (metadata or first frame). If it fails to load it is removed. Once loaded, **Hide video** hides it (it keeps following the audio) and **Show video** brings it back.
+- The video follows the audio clock (resynced when drift exceeds 0.3 s; holds its last frame if shorter than the audio).
 - The preview shows nothing until the playhead has a value (after the first play, seek or selection).
 
 ## Timeline
 
-- A canvas 120 px high showing waveform peaks (decoded client-side; a flat line on failure) and one block per word.
-- The **whole song is fitted to the canvas width**. There is no zoom or horizontal scroll.
-- Word blocks alternate blue/pink by line; the selected word is drawn solid. A word's label is drawn only when its block is wider than 24 px.
+- A canvas 120 px high showing waveform peaks (decoded client-side; a flat line on failure) and one block per word. The canvas is only as wide as the view; a spacer of the full song width makes the view **scroll horizontally**, and only the visible window is drawn.
+- **Zoom**: buttons **Song**, **30 s** and **10 s** (`aria-pressed` on the active one) above the canvas. The default is **10 s**: the view shows a 10 s window (about 99 px per second on a ~990 px track). **Song** fits the whole song in the width (no scroll). A song shorter than the window always fits; zoom never shrinks it below the width. Changing zoom centres the playhead in the new window. There is no pinch or wheel zoom.
+- **Follow**: while the audio is playing (and no drag is in progress), when the playhead leaves the view or comes within 24 px of its right edge, the view scrolls so the playhead sits about 10 % from the left. While paused the view never moves on its own, so you can scroll freely.
+- **Reveal**: when the selected word changes (chip, canvas click or post-Save restore), the view scrolls to centre it unless it is already fully visible.
+- Word blocks alternate blue/pink by line; the selected word is drawn solid. **Every word has a label**: inside its block in white, and running on into the gap up to the next word's start in the block's colour, so short words still read.
 - Click a word to select it and seek to its start; click empty space to seek.
-- Drag a word's **start edge**, **end edge** (8 px hit zone) or **middle** to change its timing. Drags are clamped so starts never decrease across words and `end ≥ start`. Dragging needs the audio duration, so it does nothing until metadata has loaded.
+- Drag a word's **start edge**, **end edge** (8 px hit zone) or **middle** to change its timing. Pointer positions are measured from the start of the song (pointer x plus the horizontal scroll), so drags work at any zoom and scroll position. Drags are clamped so starts never decrease across words and `end ≥ start`. Dragging needs the audio duration, so it does nothing until metadata has loaded.
 - The canvas is not focusable (`role="img"`, no keyboard).
 
 ## Selecting and editing words
@@ -92,7 +95,8 @@ Top to bottom, in one scrolling column:
 - **Save** posts `versionId`, `text` (derived from the lines) and `lines` to `/resources/karaoke/save-edit`, which creates a **new draft version** (copy-on-write) and returns its id. The editor then navigates to the new version.
 - **Keeping your place across Save**: just before that navigation the editor records the audio time, the selected word and the page scroll, and navigates with `preventScrollReset`. The new version's editor restores them once on mount: the audio seeks when its metadata loads, the selection returns only if that line/word slot exists, and the page scrolls back. The record is cleared on the next editor mount, so a later reload or visit starts fresh. Playback does not auto-resume.
 - **Mark ready** (disabled while generating, with unsaved edits, or with no lines) posts to `/resources/karaoke/mark-ready`, which marks the version ready and repoints the track to it.
-- **Restore** posts the chosen version to `/resources/karaoke/restore` (same publish semantics as Mark ready) and reloads the current page.
+- **Versions** opens the version history sheet: one row per version (UTC date link, status · language · source), "Current" on the pointed version, **Restore** on the others. Following a version link closes the sheet first.
+- **Restore** closes the sheet, posts the chosen version to `/resources/karaoke/restore` (same publish semantics as Mark ready) and reloads the current page; the "Restored" notice or the error shows on the page.
 
 ## Unsaved edits
 
@@ -105,6 +109,7 @@ Top to bottom, in one scrolling column:
 
 ## Re-align and Re-transcribe
 
+- Both live in the **Re-align** sheet, opened with **Re-align…** in the header: helper text, the "Lyrics text" textarea, **Re-align** and **Re-transcribe**. Either button closes the sheet before anything else, so the confirm dialog and any error appear on the page.
 - **Re-align** posts the "Lyrics text" textarea to `/resources/karaoke/re-align`; **Re-transcribe** posts an explicit empty text, forcing a fresh transcription. Both create a new draft version with a generation job and navigate to it.
 - The textarea starts with the version's `lyricsText` and is **not** kept in sync with edits in Lines.
 - With unsaved edits in Lines, either button first asks **"Discard unsaved edits?"**; **Cancel** sends nothing and keeps the edits, **Discard edits and re-align / re-transcribe** proceeds. With no unsaved edits they run immediately.
@@ -123,6 +128,7 @@ Top to bottom, in one scrolling column:
 ## Keyboard and accessibility
 
 - There are **no editor shortcuts** (Space does not play/pause; no keys for words or timing). The native audio controls and the time inputs (Enter commits) are the only keyboard handling.
+- The timeline zoom buttons and Hide/Show video are ordinary tab stops in the pinned player; the timeline canvas itself is still not focusable and has no keyboard control. The Re-align and Versions sheets trap focus while open and close on Escape.
 - Every chip and every line's **+** is a tab stop, so tab order grows with the song.
 - Kept on purpose: visible focus rings, labelled icon buttons and inputs, `aria-pressed` chips, `role="alert"`/`role="status"` messages. Dialogs are Radix alert dialogs.
 - Scope agreed with the product owner: practical keyboard use and visible focus; formal WCAG compliance is out of scope. Desktop is the main editing device; phone editing is a nice-to-have.

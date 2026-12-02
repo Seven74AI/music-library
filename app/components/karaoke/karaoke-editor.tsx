@@ -12,6 +12,13 @@ import {
 } from "#app/components/ui/alert-dialog.tsx";
 import { Button, buttonVariants } from "#app/components/ui/button.tsx";
 import { Label } from "#app/components/ui/label.tsx";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "#app/components/ui/sheet.tsx";
 import { Textarea } from "#app/components/ui/textarea.tsx";
 import { resolveTrackPlaybackSource } from "#app/features/offline-storage/resolve-playback-url.client.ts";
 import { computePeaks } from "#app/features/track-video/audio-peaks.client.ts";
@@ -123,7 +130,11 @@ export function KaraokeEditor({
   });
   const [peaks, setPeaks] = useState<number[]>([0.5]);
   const [duration, setDuration] = useState(0);
-  const [videoOk, setVideoOk] = useState(true);
+  /** The video takes no space until it loads, and is removed if it fails. */
+  const [video, setVideo] = useState<"loading" | "ready" | "error">("loading");
+  const [videoHidden, setVideoHidden] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [sheet, setSheet] = useState<"realign" | "versions" | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   /** Audio time to apply once metadata is available (post-Save resume). */
@@ -150,7 +161,9 @@ export function KaraokeEditor({
     let cancelled = false;
     setAudioSrc(null);
     setAudioError(null);
-    setVideoOk(true);
+    // The video may have loaded (or failed) before hydration attached its handlers.
+    const v = videoRef.current;
+    setVideo(v?.error ? "error" : v && v.readyState >= 1 ? "ready" : "loading");
     resolveTrackPlaybackSource(trackId)
       .then((url) => {
         if (cancelled) return;
@@ -320,6 +333,8 @@ export function KaraokeEditor({
   }
 
   function requestRegenerate(kind: "realign" | "retranscribe") {
+    // Close the sheet first so the confirm and the outcome show on the page.
+    setSheet(null);
     if (dirty) setConfirmRegen(kind);
     else regenerate(kind);
   }
@@ -354,6 +369,12 @@ export function KaraokeEditor({
         >
           Mark ready
         </Button>
+        <Button type="button" variant="outline" onClick={() => setSheet("realign")}>
+          Re-align…
+        </Button>
+        <Button type="button" variant="outline" onClick={() => setSheet("versions")}>
+          Versions
+        </Button>
       </div>
 
       {error ? (
@@ -377,75 +398,101 @@ export function KaraokeEditor({
         </p>
       ) : null}
 
-      <section aria-label="Preview" className="space-y-2">
-        <h2 className="text-lg font-medium">Preview</h2>
+      {/* Pinned workspace: stays at the top of the viewport while lines scroll under it. */}
+      <section
+        aria-label="Player"
+        className="bg-background sticky top-0 z-10 space-y-2 border-b py-2"
+      >
         {audioError ? (
           <p role="alert" className="text-destructive text-sm">
             {audioError}
           </p>
         ) : null}
-        {videoOk ? (
-          <video
-            ref={videoRef}
-            src={`/resources/video/${trackId}`}
-            muted
-            playsInline
-            preload="metadata"
-            className="max-h-80 w-full rounded bg-black"
-            onError={() => setVideoOk(false)}
-          />
-        ) : null}
-        {view && view.visible.length > 0 ? (
-          <div data-testid="preview-lines" className="space-y-1 text-lg">
-            {view.visible.map(({ index, state }) => (
-              <p key={index} className={state === "current" ? "font-semibold" : "opacity-60"}>
-                {lines[index]!.map((w, wi) => (
-                  <span
-                    key={wi}
-                    className={
-                      state === "current" && wi === view.activeWordIndex
-                        ? "bg-primary text-primary-foreground mr-1 rounded px-0.5"
-                        : "mr-1"
-                    }
-                  >
-                    {w.word}
-                  </span>
+        <div className="flex items-start gap-3">
+          {video !== "error" ? (
+            <video
+              ref={videoRef}
+              src={`/resources/video/${trackId}`}
+              muted
+              playsInline
+              preload="metadata"
+              className={
+                video === "ready" && !videoHidden
+                  ? "max-h-28 w-48 shrink-0 rounded bg-black"
+                  : "hidden"
+              }
+              onLoadedMetadata={() => setVideo("ready")}
+              onLoadedData={() => setVideo("ready")}
+              onError={() => setVideo("error")}
+            />
+          ) : null}
+          <div className="min-w-0 flex-1 space-y-2">
+            {view && view.visible.length > 0 ? (
+              <div data-testid="preview-lines" className="space-y-0.5">
+                {view.visible.map(({ index, state }) => (
+                  <p key={index} className={state === "current" ? "font-semibold" : "opacity-60"}>
+                    {lines[index]!.map((w, wi) => (
+                      <span
+                        key={wi}
+                        className={
+                          state === "current" && wi === view.activeWordIndex
+                            ? "bg-primary text-primary-foreground mr-1 rounded px-0.5"
+                            : "mr-1"
+                        }
+                      >
+                        {w.word}
+                      </span>
+                    ))}
+                  </p>
                 ))}
-              </p>
-            ))}
+              </div>
+            ) : null}
+            <div className="flex items-center gap-2">
+              <audio
+                ref={audioRef}
+                controls
+                src={audioSrc ?? undefined}
+                className="min-w-0 flex-1"
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
+                onEnded={() => setPlaying(false)}
+                onTimeUpdate={(e) => {
+                  const t = e.currentTarget.currentTime;
+                  setPlayhead(t);
+                  syncVideo(videoRef.current, e.currentTarget, t);
+                }}
+                onLoadedMetadata={(e) => {
+                  setDuration(e.currentTarget.duration || 0);
+                  applyPendingSeek(e.currentTarget);
+                }}
+                onDurationChange={(e) => {
+                  const d = e.currentTarget.duration;
+                  setDuration(Number.isFinite(d) ? d : 0);
+                }}
+                onError={() => {
+                  if (audioSrc)
+                    setAudioError("Audio failed to load. You may not have access to it.");
+                }}
+              />
+              {video === "ready" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setVideoHidden((h) => !h)}
+                >
+                  {videoHidden ? "Show video" : "Hide video"}
+                </Button>
+              ) : null}
+            </div>
           </div>
-        ) : null}
-        <audio
-          ref={audioRef}
-          controls
-          src={audioSrc ?? undefined}
-          className="w-full"
-          onTimeUpdate={(e) => {
-            const t = e.currentTarget.currentTime;
-            setPlayhead(t);
-            syncVideo(videoRef.current, e.currentTarget, t);
-          }}
-          onLoadedMetadata={(e) => {
-            setDuration(e.currentTarget.duration || 0);
-            applyPendingSeek(e.currentTarget);
-          }}
-          onDurationChange={(e) => {
-            const d = e.currentTarget.duration;
-            setDuration(Number.isFinite(d) ? d : 0);
-          }}
-          onError={() => {
-            if (audioSrc) setAudioError("Audio failed to load. You may not have access to it.");
-          }}
-        />
-      </section>
-
-      {!generating ? (
-        <section aria-label="Lines" className="space-y-3">
-          <h2 className="text-lg font-medium">Lines</h2>
+        </div>
+        {!generating ? (
           <KaraokeWaveform
             peaks={peaks}
             duration={duration}
             currentTime={playhead ?? 0}
+            playing={playing}
             words={flatWords}
             selected={selected}
             onSeek={seek}
@@ -456,6 +503,12 @@ export function KaraokeEditor({
               setNotice(null);
             }}
           />
+        ) : null}
+      </section>
+
+      {!generating ? (
+        <section aria-label="Lines" className="space-y-3">
+          <h2 className="text-lg font-medium">Lines</h2>
           <KaraokeLineList
             lines={lines}
             selected={selected}
@@ -466,78 +519,97 @@ export function KaraokeEditor({
         </section>
       ) : null}
 
-      <section aria-label="Re-align" className="space-y-2">
-        <h2 className="text-lg font-medium">Re-align</h2>
-        <p className="text-muted-foreground text-sm">
-          Regenerates all word timings from the text below as a new draft. Edits above are not
-          carried over.
-        </p>
-        <Label htmlFor="karaoke-realign-text">Lyrics text</Label>
-        <Textarea
-          id="karaoke-realign-text"
-          rows={8}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || generating || !text.trim()}
-            onClick={() => requestRegenerate("realign")}
-          >
-            Re-align
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || generating}
-            onClick={() => requestRegenerate("retranscribe")}
-          >
-            Re-transcribe
-          </Button>
-        </div>
-      </section>
+      <Sheet open={sheet === "realign"} onOpenChange={(open) => setSheet(open ? "realign" : null)}>
+        <SheetContent side="right" className="overflow-y-auto">
+          <section aria-label="Re-align" className="space-y-3">
+            <SheetHeader>
+              <SheetTitle>Re-align</SheetTitle>
+              <SheetDescription>
+                Regenerates all word timings from the text below as a new draft. Edits in Lines are
+                not carried over.
+              </SheetDescription>
+            </SheetHeader>
+            <Label htmlFor="karaoke-realign-text">Lyrics text</Label>
+            <Textarea
+              id="karaoke-realign-text"
+              rows={12}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || generating || !text.trim()}
+                onClick={() => requestRegenerate("realign")}
+              >
+                Re-align
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || generating}
+                onClick={() => requestRegenerate("retranscribe")}
+              >
+                Re-transcribe
+              </Button>
+            </div>
+          </section>
+        </SheetContent>
+      </Sheet>
 
-      <section aria-label="Version history" className="space-y-2">
-        <h2 className="text-lg font-medium">Version history</h2>
-        <ul className="space-y-1">
-          {versions.map((v) => (
-            <li key={v.id} className="flex flex-wrap items-center gap-2 text-sm">
-              <Link className="underline" to={versionPath(v.id)}>
-                {new Date(v.createdAt).toISOString().slice(0, 16).replace("T", " ")}
-              </Link>
-              <span>
-                {v.status} · {v.language} · {v.source}
-              </span>
-              {v.id === currentVersionId ? (
-                <span className="font-semibold">Current</span>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-label={`Restore ${v.id}`}
-                  disabled={busy || generating}
-                  onClick={() =>
-                    void run(
-                      "/resources/karaoke/restore",
-                      { versionId: v.id },
-                      "Could not restore",
-                      () => {
-                        setNotice("Restored");
-                        navigate(versionPath(version.id));
-                      },
-                    )
-                  }
-                >
-                  Restore
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
+      <Sheet
+        open={sheet === "versions"}
+        onOpenChange={(open) => setSheet(open ? "versions" : null)}
+      >
+        <SheetContent side="right" className="overflow-y-auto">
+          <section aria-label="Version history" className="space-y-3">
+            <SheetHeader>
+              <SheetTitle>Version history</SheetTitle>
+              <SheetDescription>
+                Open a version, or restore one to make it the version rooms play.
+              </SheetDescription>
+            </SheetHeader>
+            <ul className="space-y-1">
+              {versions.map((v) => (
+                <li key={v.id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <Link className="underline" to={versionPath(v.id)} onClick={() => setSheet(null)}>
+                    {new Date(v.createdAt).toISOString().slice(0, 16).replace("T", " ")}
+                  </Link>
+                  <span>
+                    {v.status} · {v.language} · {v.source}
+                  </span>
+                  {v.id === currentVersionId ? (
+                    <span className="font-semibold">Current</span>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-label={`Restore ${v.id}`}
+                      disabled={busy || generating}
+                      onClick={() => {
+                        setSheet(null);
+                        void run(
+                          "/resources/karaoke/restore",
+                          { versionId: v.id },
+                          "Could not restore",
+                          () => {
+                            setNotice("Restored");
+                            navigate(versionPath(version.id));
+                          },
+                        );
+                      }}
+                    >
+                      Restore
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </SheetContent>
+      </Sheet>
 
       <AlertDialog
         open={confirmRegen !== null}
