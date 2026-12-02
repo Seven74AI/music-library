@@ -215,7 +215,7 @@ function DuplicateGroupCard({
         <CardHeader>
           <div className="flex items-start justify-between">
             <div className="flex-1">
-              <CardTitle className="text-lg">{groupTitle}</CardTitle>
+              <CardTitle>{groupTitle}</CardTitle>
               <CardDescription className="mt-1">
                 {group.type === "exact" ? "Exact matches" : "Similar audio"}
                 {group.type === "similar" && group.confidence != null
@@ -331,7 +331,7 @@ export default function DuplicatesRoute({ loaderData }: Route.ComponentProps) {
     <div className="container py-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-h1">Duplicate Management</h1>
+          <h1 className="heading-page">Duplicate Management</h1>
           <p className="text-muted-foreground mt-1 text-sm">
             Manage duplicate audio files across the library
           </p>
@@ -446,7 +446,7 @@ function Duplicates403() {
   return (
     <div className="flex flex-col items-center gap-2 py-12">
       <Icon name="avatar" className="text-body-2xl" />
-      <h1 className="text-h1">403</h1>
+      <h1 className="heading-page">403</h1>
       <p>You must be an admin to view this page.</p>
     </div>
   );

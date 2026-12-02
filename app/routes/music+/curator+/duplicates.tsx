@@ -214,7 +214,7 @@ export default function DuplicatesPage() {
   return (
     <div className="container mx-auto max-w-5xl overflow-x-hidden px-4 py-8">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2">Duplicate Detection</h1>
+        <h1 className="heading-page mb-2">Duplicate Detection</h1>
         <p className="text-muted-foreground">
           Find and merge duplicate artists and albums to keep your library organized
         </p>
@@ -249,7 +249,7 @@ export default function DuplicatesPage() {
           <>
             {artistGroups.filter((g) => g.matchType === "exact").length > 0 && (
               <section>
-                <h2 className="text-xl font-semibold mb-2">Exact Duplicate Artists</h2>
+                <h2 className="heading-section mb-2">Exact Duplicate Artists</h2>
                 <p className="text-sm text-muted-foreground mb-4">
                   These artists have identical normalized names and are very likely duplicates
                 </p>
@@ -262,7 +262,7 @@ export default function DuplicatesPage() {
                           <div className="flex items-start justify-between">
                             <div>
                               <div className="flex items-center gap-2 mb-1">
-                                <CardTitle className="text-base">
+                                <CardTitle>
                                   {group.artists.map((a) => a.name).join(" / ")}
                                 </CardTitle>
                                 <span className="text-xs bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300 px-2 py-0.5 rounded">
@@ -289,7 +289,7 @@ export default function DuplicatesPage() {
                                 <div className="flex items-center gap-3">
                                   <div className="font-medium">{artist.name}</div>
                                   {index === 0 && (
-                                    <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded">
+                                    <span className="text-xs bg-foreground/10 text-foreground px-2 py-1 rounded">
                                       Most Tracks
                                     </span>
                                   )}
@@ -309,7 +309,7 @@ export default function DuplicatesPage() {
 
             {artistGroups.filter((g) => g.matchType === "fuzzy").length > 0 && (
               <section>
-                <h2 className="text-xl font-semibold mb-2">Similar Artist Names (Fuzzy)</h2>
+                <h2 className="heading-section mb-2">Similar Artist Names (Fuzzy)</h2>
                 <p className="text-sm text-muted-foreground mb-4">
                   These artists have similar names and may be duplicates. Review carefully before
                   merging.
@@ -323,7 +323,7 @@ export default function DuplicatesPage() {
                           <div className="flex items-start justify-between">
                             <div>
                               <div className="flex items-center gap-2 mb-1">
-                                <CardTitle className="text-base">
+                                <CardTitle>
                                   {group.artists.map((a) => a.name).join(" / ")}
                                 </CardTitle>
                                 <span className="text-xs bg-yellow-100 dark:bg-yellow-900 text-yellow-700 dark:text-yellow-300 px-2 py-0.5 rounded">
@@ -350,7 +350,7 @@ export default function DuplicatesPage() {
                                 <div className="flex items-center gap-3">
                                   <div className="font-medium">{artist.name}</div>
                                   {index === 0 && (
-                                    <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded">
+                                    <span className="text-xs bg-foreground/10 text-foreground px-2 py-1 rounded">
                                       Most Tracks
                                     </span>
                                   )}
@@ -374,7 +374,7 @@ export default function DuplicatesPage() {
           <>
             {albumGroups.filter((g) => g.matchType === "exact").length > 0 && (
               <section>
-                <h2 className="text-xl font-semibold mb-2">Exact Duplicate Albums</h2>
+                <h2 className="heading-section mb-2">Exact Duplicate Albums</h2>
                 <p className="text-sm text-muted-foreground mb-4">
                   These albums have identical normalized names and are very likely duplicates
                 </p>
@@ -387,7 +387,7 @@ export default function DuplicatesPage() {
                           <div className="flex items-start justify-between">
                             <div>
                               <div className="flex items-center gap-2 mb-1">
-                                <CardTitle className="text-base">
+                                <CardTitle>
                                   {group.albums[0]?.name} by {group.artistName}
                                 </CardTitle>
                                 <span className="text-xs bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300 px-2 py-0.5 rounded">
@@ -425,7 +425,7 @@ export default function DuplicatesPage() {
                                     {album.year && ` (${album.year})`}
                                   </div>
                                   {index === 0 && (
-                                    <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded">
+                                    <span className="text-xs bg-foreground/10 text-foreground px-2 py-1 rounded">
                                       Most Tracks
                                     </span>
                                   )}
@@ -445,7 +445,7 @@ export default function DuplicatesPage() {
 
             {albumGroups.filter((g) => g.matchType === "fuzzy").length > 0 && (
               <section>
-                <h2 className="text-xl font-semibold mb-2">Similar Album Names (Fuzzy)</h2>
+                <h2 className="heading-section mb-2">Similar Album Names (Fuzzy)</h2>
                 <p className="text-sm text-muted-foreground mb-4">
                   These albums have similar names and may be duplicates. Review carefully before
                   merging.
@@ -459,7 +459,7 @@ export default function DuplicatesPage() {
                           <div className="flex items-start justify-between">
                             <div>
                               <div className="flex items-center gap-2 mb-1">
-                                <CardTitle className="text-base">
+                                <CardTitle>
                                   {group.albums[0]?.name} by {albumArtistLabel(group)}
                                 </CardTitle>
                                 <span className="text-xs bg-yellow-100 dark:bg-yellow-900 text-yellow-700 dark:text-yellow-300 px-2 py-0.5 rounded">
@@ -506,7 +506,7 @@ export default function DuplicatesPage() {
                                     )}
                                   </div>
                                   {index === 0 && (
-                                    <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded">
+                                    <span className="text-xs bg-foreground/10 text-foreground px-2 py-1 rounded">
                                       Most Tracks
                                     </span>
                                   )}
@@ -562,7 +562,7 @@ export default function DuplicatesPage() {
 function CuratorDuplicatesForbidden() {
   return (
     <div className="container mx-auto max-w-lg px-4 py-16 text-center">
-      <h1 className="text-2xl font-semibold">Curators only</h1>
+      <h1 className="heading-page">Curators only</h1>
       <p className="mt-2 text-muted-foreground">
         You need the curator or admin role to view duplicate detection.
       </p>
@@ -573,7 +573,7 @@ function CuratorDuplicatesForbidden() {
 function DuplicatesLookupError() {
   return (
     <div className="container mx-auto max-w-lg px-4 py-16 text-center">
-      <h1 className="text-2xl font-semibold">Could not load duplicates</h1>
+      <h1 className="heading-page">Could not load duplicates</h1>
       <p className="mt-2 text-muted-foreground">
         Duplicate detection failed. Try again in a moment.
       </p>

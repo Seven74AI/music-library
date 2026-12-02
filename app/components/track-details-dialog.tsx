@@ -316,7 +316,7 @@ export function TrackDetailsDialog({
                         {track.artist.name}
                       </div>
                       {isCurator && (
-                        <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                        <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-foreground/10 px-2 py-0.5 text-xs text-foreground">
                           <Icon name="pencil-1" className="h-3 w-3" />
                           Curator
                         </div>
@@ -347,7 +347,7 @@ export function TrackDetailsDialog({
                     <TabsTrigger value="notes">
                       Notes
                       {detailsFetcher.data?.notesCount ? (
-                        <span className="ml-1 rounded-full bg-primary/20 px-1.5 py-0.5 text-xs">
+                        <span className="ml-1 rounded-full bg-foreground/15 px-1.5 py-0.5 text-xs">
                           {detailsFetcher.data.notesCount}
                         </span>
                       ) : null}

@@ -230,7 +230,7 @@ export default function PlaylistsIndexRoute({
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold">My Playlists</h1>
+          <h1 className="heading-page">My Playlists</h1>
           <p className="text-muted-foreground mt-2">
             Playlists with downloaded tracks, available offline.
           </p>
@@ -303,7 +303,7 @@ export default function PlaylistsIndexRoute({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">My Playlists</h1>
+          <h1 className="heading-page">My Playlists</h1>
           <p className="text-muted-foreground">
             {items.length} playlist{items.length !== 1 ? "s" : ""}
           </p>

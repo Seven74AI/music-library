@@ -18,7 +18,10 @@ function parseFilter<T extends string>(raw: string | null, allowed: readonly T[]
 export async function loader({ request }: Route.LoaderArgs) {
   await requireUserId(request);
   const url = new URL(request.url);
-  const language: KaraokeLanguage = parseFilter(url.searchParams.get("language"), KARAOKE_LANGUAGES);
+  const language: KaraokeLanguage = parseFilter(
+    url.searchParams.get("language"),
+    KARAOKE_LANGUAGES,
+  );
   const status: KaraokeStatus = parseFilter(url.searchParams.get("status"), KARAOKE_STATUSES);
 
   // Filters apply to the CURRENT version only; no current version never matches a filter.
@@ -78,12 +81,8 @@ export default function KaraokePage({ loaderData }: Route.ComponentProps) {
   const submit = useSubmit();
   return (
     <div className="mx-auto w-full max-w-3xl p-4">
-      <h1 className="mb-4 text-2xl font-semibold">Karaoke</h1>
-      <Form
-        method="GET"
-        className="mb-4 flex gap-4"
-        onChange={(e) => void submit(e.currentTarget)}
-      >
+      <h1 className="heading-page mb-4">Karaoke</h1>
+      <Form method="GET" className="mb-4 flex gap-4" onChange={(e) => void submit(e.currentTarget)}>
         <label className="flex items-center gap-2 text-sm">
           Language
           <select name="language" defaultValue={language} className="rounded border px-2 py-1">

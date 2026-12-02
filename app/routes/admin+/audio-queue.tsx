@@ -437,7 +437,7 @@ export default function AudioQueueRoute({ loaderData }: Route.ComponentProps) {
 
   return (
     <div className="container">
-      <h1 className="text-h1">Audio Archive Queue</h1>
+      <h1 className="heading-page">Audio Archive Queue</h1>
       <Spacer size="2xs" />
 
       {/* ===== WORKER CONTROL PANEL ===== */}

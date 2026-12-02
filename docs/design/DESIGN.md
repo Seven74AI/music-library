@@ -192,7 +192,7 @@ Don't use indigo for decoration, illustration, large background fills, chart ser
 
 ## Typography
 
-**Bricolage Grotesque** is used for headings only: page titles (`{typography.heading-page}`, `{typography.heading-page-desktop}` from `md`), section titles such as “Recently added” (`{typography.heading-section}`), card titles (`{typography.heading-card}`), the full-player track title (`{typography.player-title}`) and the word “Music” in the logo. Load it from Google Fonts with `display=swap`, weights 600–800 only.
+**Bricolage Grotesque** is used for headings only: page titles (`{typography.heading-page}`, `{typography.heading-page-desktop}` from `md`), section titles such as “Recently added” (`{typography.heading-section}`), card titles (`{typography.heading-card}`), the full-player track title (`{typography.player-title}`) and the word “Music” in the logo. Serve it from the app's own origin (self-hosted woff2, `font-display: swap`, weights 600–800 only) so the Content-Security-Policy stays at `font-src 'self'`.
 
 Everything else stays on the system UI stack: body, labels, buttons, inputs, track rows, durations and captions. Track and artist names in lists stay system font, because they are data, not headings. The existing `--text-*` scale in `tailwind.css` remains valid for body sizes.
 

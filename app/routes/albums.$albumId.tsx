@@ -196,7 +196,7 @@ export default function AlbumRoute({ loaderData }: Route.ComponentProps) {
 
         {album.tracks.length > 0 ? (
           <section>
-            <h2 className="mb-4 text-xl font-semibold">Tracks ({album.tracks.length})</h2>
+            <h2 className="heading-section mb-4">Tracks ({album.tracks.length})</h2>
             <div role="list" aria-label={`Tracks from ${album.name}`}>
               {album.tracks.map((track, index) => (
                 <TrackListItem
@@ -233,7 +233,7 @@ export default function AlbumRoute({ loaderData }: Route.ComponentProps) {
 
         {canFlagForReview && user ? (
           <section className="mt-10">
-            <h2 className="mb-4 text-xl font-semibold">Curator notes</h2>
+            <h2 className="heading-section mb-4">Curator notes</h2>
             <CuratorNotes entityType="album" entityId={album.id} currentUserId={user.id} />
           </section>
         ) : null}

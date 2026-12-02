@@ -61,7 +61,7 @@ export default function RoomArtistPage() {
           <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Artist
           </p>
-          <h1 className="truncate text-2xl font-semibold tracking-tight">{artist.name}</h1>
+          <h1 className="heading-page truncate">{artist.name}</h1>
           <p className="truncate text-sm text-muted-foreground">
             {artist.genre ? `${artist.genre} · ` : ""}
             {artist.albums.length} album{artist.albums.length === 1 ? "" : "s"}

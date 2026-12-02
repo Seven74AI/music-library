@@ -400,7 +400,7 @@ export default function SearchPage() {
             {/* Recent searches (only when no query is entered) */}
             {showRecentSearches && recentSearches.length > 0 && (
               <div>
-                <h2 className="mb-3 text-lg font-semibold">Recent</h2>
+                <h2 className="heading-section mb-3">Recent</h2>
                 <div className="space-y-1">
                   {recentSearches.map((q) => (
                     <div

@@ -19,11 +19,20 @@ const CardHeader = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
 );
 CardHeader.displayName = "CardHeader";
 
+// A CardTitle that sets its own text size is showing a figure or a label, not a
+// title, so it keeps the original system-font look. Titles get the card heading role.
+const SIZED_TITLE = /(?:^|\s)(?:[a-z-]+:)*text-(?:xs|sm|base|lg|\d?xl|\[[^\]]+\])(?:\s|$)/;
+
 const CardTitle = forwardRef<HTMLParagraphElement, HTMLAttributes<HTMLHeadingElement>>(
   ({ className, ...props }, ref) => (
     <h3
       ref={ref}
-      className={cn("text-2xl font-semibold leading-none tracking-tight", className)}
+      className={cn(
+        className && SIZED_TITLE.test(className)
+          ? "text-2xl font-semibold leading-none tracking-tight font-sans"
+          : "heading-card",
+        className,
+      )}
       {...props}
     />
   ),

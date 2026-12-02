@@ -197,10 +197,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
         }
 
         // Per-case status from the domain layer; always the friendly message.
-        return data(
-          { status: "error", message: result.message },
-          { status: result.status ?? 500 },
-        );
+        return data({ status: "error", message: result.message }, { status: result.status ?? 500 });
       }
 
       default:
@@ -485,7 +482,7 @@ export default function YouTubeSyncedPlaylistDetailPage() {
         <div className="flex items-center gap-4">
           <img src="/logos/youtube.svg" alt="YouTube logo" className="w-8 h-8" />
           <div>
-            <h1 className="text-3xl font-bold">{playlist.title}</h1>
+            <h1 className="heading-page">{playlist.title}</h1>
             <p className="text-muted-foreground mt-1">YouTube Playlist • {playlist.channelTitle}</p>
           </div>
         </div>
@@ -628,7 +625,7 @@ export default function YouTubeSyncedPlaylistDetailPage() {
                   </div>
                 )}
                 <div className="flex-1 min-w-0">
-                  <CardTitle className="text-xl line-clamp-2 mb-2">{playlist.title}</CardTitle>
+                  <CardTitle className="line-clamp-2 mb-2">{playlist.title}</CardTitle>
                   <CardDescription className="line-clamp-3">
                     {playlist.description || "No description"}
                   </CardDescription>

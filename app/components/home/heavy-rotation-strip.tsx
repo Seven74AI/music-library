@@ -25,7 +25,7 @@ export function HeavyRotationStrip({ title, tracks, librarySort }: HeavyRotation
   return (
     <section className="mb-10">
       <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-xl font-semibold">{title}</h2>
+        <h2 className="heading-section">{title}</h2>
         <Link
           to={`/library?sort=${librarySort}`}
           className="text-sm text-muted-foreground hover:underline"
@@ -36,11 +36,7 @@ export function HeavyRotationStrip({ title, tracks, librarySort }: HeavyRotation
       <div className="-mx-1 flex gap-4 overflow-x-auto px-1 pb-2 snap-x snap-mandatory">
         {tracks.map((item, index) => (
           <div key={item.track.id} className="snap-start">
-            <HomeRecentTrackCard
-              track={item.track}
-              index={index}
-              playableTracks={playableTracks}
-            />
+            <HomeRecentTrackCard track={item.track} index={index} playableTracks={playableTracks} />
           </div>
         ))}
       </div>

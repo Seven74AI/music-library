@@ -273,7 +273,7 @@ export function KaraokeEditor({
       ) : null}
 
       <section aria-label="Preview" className="space-y-2">
-        <h2 className="text-lg font-medium">Preview</h2>
+        <h2 className="heading-section">Preview</h2>
         {audioError ? (
           <p role="alert" className="text-destructive text-sm">
             {audioError}
@@ -333,7 +333,7 @@ export function KaraokeEditor({
 
       {!generating ? (
         <section aria-label="Lines" className="space-y-3">
-          <h2 className="text-lg font-medium">Lines</h2>
+          <h2 className="heading-section">Lines</h2>
           <KaraokeWaveform
             peaks={peaks}
             duration={duration}
@@ -359,7 +359,7 @@ export function KaraokeEditor({
       ) : null}
 
       <section aria-label="Re-align" className="space-y-2">
-        <h2 className="text-lg font-medium">Re-align</h2>
+        <h2 className="heading-section">Re-align</h2>
         <p className="text-muted-foreground text-sm">
           Regenerates all word timings from the text below as a new draft. Edits above are not
           carried over.
@@ -406,7 +406,7 @@ export function KaraokeEditor({
       </section>
 
       <section aria-label="Version history" className="space-y-2">
-        <h2 className="text-lg font-medium">Version history</h2>
+        <h2 className="heading-section">Version history</h2>
         <ul className="space-y-1">
           {versions.map((v) => (
             <li key={v.id} className="flex flex-wrap items-center gap-2 text-sm">

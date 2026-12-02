@@ -455,7 +455,7 @@ export default function LibraryIndexRoute({
     return (
       <div className="py-8">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold">Music Library</h1>
+          <h1 className="heading-page">Music Library</h1>
           <p className="text-muted-foreground mt-2">Showing downloaded tracks available offline.</p>
         </div>
         <OfflineLibraryView tracks={offlineTracks} />
@@ -488,7 +488,7 @@ export default function LibraryIndexRoute({
     <div className="py-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold">Music Library</h1>
+          <h1 className="heading-page">Music Library</h1>
           {genre && allItems.length > 0 ? (
             <p className="text-muted-foreground mt-1 text-sm">
               Showing tracks tagged with{" "}

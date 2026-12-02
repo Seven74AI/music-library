@@ -149,7 +149,7 @@ export default function GuestSearchTab() {
   return (
     <div className="space-y-4">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold tracking-tight">Search</h2>
+        <h2 className="heading-section">Search</h2>
         <p className="text-sm text-muted-foreground">
           Playable catalog. Open an album or artist, or audition a track on this device.
           {canAdd

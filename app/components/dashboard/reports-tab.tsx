@@ -13,7 +13,7 @@ export function ReportsTab() {
 
   return (
     <section>
-      <h2 className="mb-2 text-xl font-semibold">Reports</h2>
+      <h2 className="heading-section mb-2">Reports</h2>
       <p className="mb-4 text-sm text-muted-foreground">
         Completeness over the last 30 days, daily edits, and open issue types.
       </p>

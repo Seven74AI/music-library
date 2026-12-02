@@ -25,7 +25,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export default function NewKaraokeRoute({ loaderData }: Route.ComponentProps) {
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">Create karaoke version</h1>
+      <h1 className="heading-page">Create karaoke version</h1>
       <CreateKaraokeForm track={loaderData.track} />
     </div>
   );

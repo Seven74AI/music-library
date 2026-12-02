@@ -559,7 +559,7 @@ export const TrackListItem = memo(function TrackListItem({
                 ) : null}
                 {offlineStorageKind === "downloaded" ? (
                   <span
-                    className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                    className="shrink-0 rounded bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground"
                     title="Saved on this device until you remove it"
                     onClick={(event) => event.stopPropagation()}
                   >

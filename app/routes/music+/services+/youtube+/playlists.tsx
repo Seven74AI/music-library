@@ -292,7 +292,7 @@ export default function YouTubePlaylistsPage() {
         <div className="flex items-center gap-4">
           <img src="/logos/youtube.svg" alt="YouTube logo" className="w-8 h-8" />
           <div>
-            <h1 className="text-3xl font-bold">YouTube Playlists</h1>
+            <h1 className="heading-page">YouTube Playlists</h1>
             <p className="text-muted-foreground mt-1">Discover and sync your YouTube playlists</p>
           </div>
         </div>
@@ -453,7 +453,7 @@ export default function YouTubePlaylistsPage() {
                         </div>
                       )}
                       <div className="flex-1 min-w-0">
-                        <CardTitle className="text-lg line-clamp-2 mb-1">
+                        <CardTitle className="line-clamp-2 mb-1">
                           {playlist.snippet?.title || "Unknown Title"}
                         </CardTitle>
                         <CardDescription className="line-clamp-2">
