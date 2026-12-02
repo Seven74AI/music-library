@@ -369,6 +369,8 @@ export function KaraokeWaveform({
         ref={scrollRef}
         className="w-full overflow-x-auto rounded border"
         data-testid="karaoke-waveform"
+        // Not a tab stop: keyboard control of the timeline is out of scope.
+        tabIndex={-1}
         onScroll={() => drawRef.current()}
       >
         <div style={{ width: Math.max(viewWidth, contentWidth) || "100%", height: HEIGHT }}>

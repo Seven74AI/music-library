@@ -477,6 +477,8 @@ test("zoomed timeline follows the playhead only while playing and reveals a sele
   Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
   fireEvent.durationChange(audio);
   // 10 s zoom on 1000 px → 100 px/s; the 2nd-line word sits at x 8000..8040.
+  const spacer = screen.getByTestId("karaoke-waveform").firstElementChild as HTMLElement;
+  expect(spacer.style.width).toBe("10000px"); // scroll width = 100 s × 100 px/s
 
   let now = 9.9; // x 990: inside the right-edge margin
   Object.defineProperty(audio, "currentTime", {

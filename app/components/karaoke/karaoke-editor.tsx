@@ -377,32 +377,32 @@ export function KaraokeEditor({
         </Button>
       </div>
 
-      {error ? (
-        <p role="alert" className="text-destructive text-sm">
-          {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p role="status" className="text-sm">
-          {notice}
-        </p>
-      ) : null}
-      {generating ? (
-        <p role="status" className="text-sm font-medium">
-          Generating word timings… this page will update when it finishes.
-        </p>
-      ) : null}
-      {version.jobStatus === "failed" ? (
-        <p role="status" className="text-destructive text-sm">
-          Generation failed. Edit the text and re-align, or re-transcribe.
-        </p>
-      ) : null}
-
       {/* Pinned workspace: stays at the top of the viewport while lines scroll under it. */}
       <section
         aria-label="Player"
         className="bg-background sticky top-0 z-10 space-y-2 border-b py-2"
       >
+        {/* Messages live in the pinned panel so outcomes stay in view while scrolled. */}
+        {error ? (
+          <p role="alert" className="text-destructive text-sm">
+            {error}
+          </p>
+        ) : null}
+        {notice ? (
+          <p role="status" className="text-sm">
+            {notice}
+          </p>
+        ) : null}
+        {generating ? (
+          <p role="status" className="text-sm font-medium">
+            Generating word timings… this page will update when it finishes.
+          </p>
+        ) : null}
+        {version.jobStatus === "failed" ? (
+          <p role="status" className="text-destructive text-sm">
+            Generation failed. Edit the text and re-align, or re-transcribe.
+          </p>
+        ) : null}
         {audioError ? (
           <p role="alert" className="text-destructive text-sm">
             {audioError}
@@ -507,7 +507,11 @@ export function KaraokeEditor({
       </section>
 
       {!generating ? (
-        <section aria-label="Lines" className="space-y-3">
+        <section
+          aria-label="Lines"
+          // Keep focused controls clear of the pinned player when tabbing backwards.
+          className="space-y-3 [&_button]:scroll-mt-80 [&_input]:scroll-mt-80"
+        >
           <h2 className="text-lg font-medium">Lines</h2>
           <KaraokeLineList
             lines={lines}

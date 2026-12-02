@@ -39,9 +39,8 @@ The route renders the editor with `key={version.id + ":" + version.jobStatus}`, 
 Top to bottom, in one column; the page scrolls on `window`:
 
 1. **Header row**: "Version `<id>` · `<status>` · `<language>` · `<source>`", then **Save**, **Mark ready**, **Re-align…** and **Versions**.
-2. **Messages**: error (`role="alert"`), notice (`role="status"`), generating and generation-failed statuses.
-3. **Player** (pinned): a compact panel that sticks to the top of the viewport (`sticky top-0`) while the lines scroll under it. It holds the small preview video (only once it has loaded), the current line plus the next two with the active word highlighted, the native `<audio controls>` player with a **Hide video / Show video** toggle, and (except while generating) the timeline with its zoom buttons.
-4. **Lines** (hidden while generating): one box per line with word chips, in normal page flow below the player.
+2. **Player** (pinned): a compact panel that sticks to the top of the viewport (`sticky top-0`) while the lines scroll under it. At its top are the **messages** — error (`role="alert"`), notice (`role="status"`), generating and generation-failed statuses — so an outcome is always in view, however far down the page you are. Below them it holds the small preview video (only once it has loaded), the current line plus the next two with the active word highlighted, the native `<audio controls>` player with a **Hide video / Show video** toggle, and (except while generating) the timeline with its zoom buttons.
+3. **Lines** (hidden while generating): one box per line with word chips, in normal page flow below the player.
 
 **Re-align** and **Version history** are not on the page itself: **Re-align…** and **Versions** each open a right-side sheet (Radix dialog) in one click. Both buttons stay enabled while generating; the actions inside follow the rules below.
 
@@ -58,7 +57,7 @@ Top to bottom, in one column; the page scrolls on `window`:
 - **Zoom**: buttons **Song**, **30 s** and **10 s** (`aria-pressed` on the active one) above the canvas. The default is **10 s**: the view shows a 10 s window (about 99 px per second on a ~990 px track). **Song** fits the whole song in the width (no scroll). A song shorter than the window always fits; zoom never shrinks it below the width. Changing zoom centres the playhead in the new window. There is no pinch or wheel zoom.
 - **Follow**: while the audio is playing (and no drag is in progress), when the playhead leaves the view or comes within 24 px of its right edge, the view scrolls so the playhead sits about 10 % from the left. While paused the view never moves on its own, so you can scroll freely.
 - **Reveal**: when the selected word changes (chip, canvas click or post-Save restore), the view scrolls to centre it unless it is already fully visible.
-- Word blocks alternate blue/pink by line; the selected word is drawn solid. **Every word has a label**: inside its block in white, and running on into the gap up to the next word's start in the block's colour, so short words still read.
+- Word blocks alternate blue/pink by line; the selected word is drawn solid. Every word gets a label: inside its block in white, running on into any gap before the next word's start in the block's colour. When the next word starts right at this word's end there is no gap, and the label is clipped to the block, so a short word may show only its first letters.
 - Click a word to select it and seek to its start; click empty space to seek.
 - Drag a word's **start edge**, **end edge** (8 px hit zone) or **middle** to change its timing. Pointer positions are measured from the start of the song (pointer x plus the horizontal scroll), so drags work at any zoom and scroll position. Drags are clamped so starts never decrease across words and `end ≥ start`. Dragging needs the audio duration, so it does nothing until metadata has loaded.
 - The canvas is not focusable (`role="img"`, no keyboard).
@@ -88,7 +87,7 @@ Top to bottom, in one column; the page scrolls on `window`:
 ## Validation
 
 - Before Save, `lines` is validated client-side with the same zod schema the server uses (`karaoke-lines.ts`): non-empty words up to 100 characters, non-negative times, non-decreasing starts, `end ≥ start`, at most 500 lines and 200 words per line.
-- Only the **first** issue is shown, as an alert at the top of the page ("Line 2, word 1: …"). Nothing is selected or scrolled.
+- Only the **first** issue is shown, as an alert at the top of the pinned player ("Line 2, word 1: …"). Nothing is selected or scrolled.
 
 ## Save and versions
 
@@ -128,8 +127,8 @@ Top to bottom, in one column; the page scrolls on `window`:
 ## Keyboard and accessibility
 
 - There are **no editor shortcuts** (Space does not play/pause; no keys for words or timing). The native audio controls and the time inputs (Enter commits) are the only keyboard handling.
-- The timeline zoom buttons and Hide/Show video are ordinary tab stops in the pinned player; the timeline canvas itself is still not focusable and has no keyboard control. The Re-align and Versions sheets trap focus while open and close on Escape.
-- Every chip and every line's **+** is a tab stop, so tab order grows with the song.
+- The timeline zoom buttons and Hide/Show video are ordinary tab stops in the pinned player; the timeline canvas and its horizontal scroller are not focusable (the scroller has `tabIndex={-1}`, so it is not a tab stop and arrow keys never scroll it); there is no keyboard control of the timeline. The Re-align and Versions sheets trap focus while open and close on Escape.
+- Every chip and every line's **+** is a tab stop, so tab order grows with the song. Buttons and inputs in Lines have a top scroll margin about the pinned player's height (`scroll-mt-80`), so a control focused with Shift+Tab scrolls into view below the player rather than under it.
 - Kept on purpose: visible focus rings, labelled icon buttons and inputs, `aria-pressed` chips, `role="alert"`/`role="status"` messages. Dialogs are Radix alert dialogs.
 - Scope agreed with the product owner: practical keyboard use and visible focus; formal WCAG compliance is out of scope. Desktop is the main editing device; phone editing is a nice-to-have.
 
