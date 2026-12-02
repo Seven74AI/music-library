@@ -10,6 +10,7 @@ import {
   type KaraokeEditorVersion,
   type KaraokeVersionSummary,
 } from "./karaoke-editor.tsx";
+import { computePeaks } from "#app/features/track-video/audio-peaks.client.ts";
 import { formatVersionDate } from "./karaoke-format.ts";
 
 const resolveMock = vi.hoisted(() => vi.fn());
@@ -92,7 +93,13 @@ function Where() {
 }
 
 /** Mimics the editor route: loader picks the version per `:versionId`, keyed by id + job status. */
-function EditorRoute({ currentVersionId }: { currentVersionId: string | null }) {
+function EditorRoute({
+  currentVersionId,
+  editLocked,
+}: {
+  currentVersionId: string | null;
+  editLocked?: boolean;
+}) {
   const v = useLoaderData() as KaraokeEditorVersion;
   return (
     <>
@@ -103,6 +110,7 @@ function EditorRoute({ currentVersionId }: { currentVersionId: string | null }) 
         version={v}
         versions={versions}
         currentVersionId={currentVersionId}
+        editLocked={editLocked}
       />
       <Where />
     </>
@@ -118,6 +126,7 @@ function renderEditor(
   overrides: Partial<KaraokeEditorVersion> = {},
   currentVersionId: string | null = "v0",
   db: Record<string, KaraokeEditorVersion> = {},
+  { editLocked = false }: { editLocked?: boolean } = {},
 ) {
   const first = { ...version, ...overrides };
   db.v1 ??= first;
@@ -128,7 +137,7 @@ function renderEditor(
         id: "editor",
         path: "/library/:trackId/karaoke/:versionId",
         loader: ({ params }) => loadVersion(params.versionId!),
-        element: <EditorRoute currentVersionId={currentVersionId} />,
+        element: <EditorRoute currentVersionId={currentVersionId} editLocked={editLocked} />,
       },
       { path: "/library/:trackId", element: <Where /> },
     ],
@@ -441,16 +450,144 @@ test("an empty version offers Add first word at the playhead; a pre-existing emp
   expect(lines).toEqual([[{ word: "hi", start: 12.3, end: 13.3 }]]);
 });
 
-test("invalid timings block save client-side", async () => {
+test("invalid timings block save client-side, select and reveal the bad word, and clear on the next edit", async () => {
+  const scrollIntoView = vi.fn();
+  // jsdom has no scrollIntoView.
+  Object.defineProperty(Element.prototype, "scrollIntoView", {
+    configurable: true,
+    value: scrollIntoView,
+  });
+  try {
+    const user = userEvent.setup();
+    renderEditor();
+    await selectWord(user, "2.1");
+    const start = screen.getByLabelText("Start 2.1");
+    await user.clear(start);
+    await user.type(start, "0.5");
+    // Move the selection away so Save has to bring the bad word back.
+    await selectWord(user, "1.1");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/non-decreasing/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The message sits in line 2's box, next to the selected, revealed and focused word.
+    const line2 = screen.getAllByTestId("karaoke-line")[1]!;
+    expect(line2).toContainElement(alert);
+    expect(within(screen.getByRole("region", { name: "Player" })).queryByRole("alert")).toBeNull();
+    expect(chip("2.1")).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(scrollIntoView.mock.contexts).toContain(chip("2.1")));
+    expect(chip("2.1")).toHaveFocus();
+
+    // Any edit clears the message; Save shows (and reveals) it again.
+    await user.type(screen.getByLabelText("Word 2.1"), "!");
+    expect(screen.queryByRole("alert")).toBeNull();
+    scrollIntoView.mockClear();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/non-decreasing/i);
+    await waitFor(() => expect(scrollIntoView.mock.contexts).toContain(chip("2.1")));
+    // Undo also clears it.
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  } finally {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
+});
+
+test("a whole-song validation issue shows in the player and selects nothing", async () => {
   const user = userEvent.setup();
-  renderEditor();
-  await selectWord(user, "2.1");
-  const start = screen.getByLabelText("Start 2.1");
-  await user.clear(start);
-  await user.type(start, "0.5");
+  // More lines than the schema allows: the issue has no line to point at.
+  const many = Array.from({ length: 501 }, (_, i) => [{ word: "w", start: i, end: i + 0.5 }]);
+  renderEditor({ lines: many });
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(/non-decreasing/i);
+  const alert = await screen.findByRole("alert");
+  expect(within(screen.getByRole("region", { name: "Player" })).getByRole("alert")).toBe(alert);
+  expect(
+    screen.getAllByTestId("word-chip").filter((c) => c.getAttribute("aria-pressed") === "true"),
+  ).toEqual([]);
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test("a line-level validation issue shows in that line's box, posts nothing and selects nothing", async () => {
+  const user = userEvent.setup();
+  // More words in line 2 than the schema allows: the issue names the line, not a word.
+  const long = Array.from({ length: 201 }, (_, i) => ({ word: "w", start: 5 + i, end: 5.5 + i }));
+  renderEditor({ lines: [version.lines[0]!, long] });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  const alert = await screen.findByRole("alert");
+  expect(screen.getAllByTestId("karaoke-line")[1]).toContainElement(alert);
+  expect(within(screen.getByRole("region", { name: "Player" })).queryByRole("alert")).toBeNull();
+  expect(
+    screen.getAllByTestId("word-chip").filter((c) => c.getAttribute("aria-pressed") === "true"),
+  ).toEqual([]);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test("someone else's edit lock is shown on open; the actions still post and explain why they may be refused", async () => {
+  fetchMock.mockImplementation(() =>
+    json({ success: false, error: "Karaoke is being edited by someone else" }, 409),
+  );
+  const user = userEvent.setup();
+  const { unmount } = renderEditor({}, "v0", {}, { editLocked: true });
+  const player = screen.getByRole("region", { name: "Player" });
+  const lockStatus = within(player)
+    .getAllByRole("status")
+    .find((el) => /someone else/i.test(el.textContent ?? ""));
+  expect(lockStatus).toBeDefined();
+  // Never names the holder; lists every refused action.
+  for (const action of ["Save", "Mark ready", "Re-align", "Re-transcribe", "Restore"]) {
+    expect(lockStatus).toHaveTextContent(action);
+  }
+
+  const save = screen.getByRole("button", { name: "Save" });
+  const markReady = screen.getByRole("button", { name: "Mark ready" });
+  for (const button of [save, markReady]) {
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("title");
+    expect(button).toHaveAccessibleDescription(lockStatus!.textContent!);
+  }
+  const realign = await openSheet(user, "Re-align…");
+  for (const name of ["Re-align", "Re-transcribe"]) {
+    const button = within(realign).getByRole("button", { name });
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("title");
+    expect(button).toHaveAccessibleDescription(lockStatus!.textContent!);
+  }
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  const history = await openSheet(user, "Versions");
+  const restore = within(history).getByRole("button", { name: restoreName(versions[0]!) });
+  expect(restore).toBeEnabled();
+  expect(restore).toHaveAccessibleDescription(lockStatus!.textContent!);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Version history" })).toBeNull());
+
+  // The lock may have expired, so Save still posts; a 409 still shows as the alert.
+  await user.click(save);
+  expect(await within(player).findByRole("alert")).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  // Unsaved edits: Mark ready gives its own reason, not the lock's; clean again, the lock's is back.
+  await deleteWord(user, "2.1");
+  expect(screen.getByRole("button", { name: "Mark ready" })).not.toHaveAttribute(
+    "aria-describedby",
+  );
+  expect(screen.getByRole("button", { name: "Mark ready" }).title).not.toMatch(/someone else/i);
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole("button", { name: "Mark ready" })).toHaveAccessibleDescription(
+    lockStatus!.textContent!,
+  );
+  unmount();
+
+  // No lock (or the viewer's own): no lock text, no extra title or description.
+  renderEditor();
+  expect(screen.queryByText(/someone else/i)).toBeNull();
+  for (const name of ["Save", "Mark ready"]) {
+    const button = screen.getByRole("button", { name });
+    expect(button).not.toHaveAttribute("title");
+    expect(button).not.toHaveAttribute("aria-describedby");
+  }
 });
 
 test("version history lists versions, marks current, restore posts", async () => {
@@ -485,6 +622,7 @@ test("mark ready posts and surfaces a 409", async () => {
 test("mark ready is disabled while generating, and editing is replaced by a status", () => {
   renderEditor({ jobStatus: "processing", lines: [] });
   expect(screen.getByText(/generating/i)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Open Re-align…" })).toBeNull();
   expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
 });
 
@@ -537,6 +675,12 @@ test("preview audio surfaces an error when the source cannot be resolved", async
   resolveMock.mockResolvedValue(null);
   renderEditor();
   expect(await screen.findByRole("alert")).toHaveTextContent(/could not load audio/i);
+  // The timeline says it is unavailable instead of loading forever.
+  const status = screen.getByTestId("timeline-status");
+  expect(status).toHaveAttribute("role", "status");
+  expect(status).toHaveTextContent(/unavailable/i);
+  expect(status).not.toHaveTextContent(/loading/i);
+  expect(screen.getByTestId("karaoke-waveform")).not.toHaveAttribute("aria-busy");
 });
 
 test("re-align, re-transcribe and restore are disabled while generating", async () => {
@@ -558,12 +702,22 @@ test("with no lines, Mark ready is disabled and Add first word starts a line at 
   stubAudioTime(container.querySelector("audio")!, 7.5);
   expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
   expect(screen.getByText("No lines yet.")).toBeInTheDocument();
+  // The prompt explains how to get lines and opens the Re-align sheet.
+  const lines = screen.getByRole("region", { name: "Lines" });
+  expect(lines).toHaveTextContent(/Re-align/);
+  expect(lines).toHaveTextContent(/Re-transcribe/);
+  await user.click(within(lines).getByRole("button", { name: "Open Re-align…" }));
+  const realign = await screen.findByRole("region", { name: "Re-align" });
+  expect(within(realign).getByRole("button", { name: "Re-transcribe" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
   await user.type(screen.getByLabelText("First word text"), "hi");
   await user.click(screen.getByRole("button", { name: "Add first word" }));
   expect(screen.getAllByTestId("word-chip").map((c) => c.textContent)).toEqual(["hi"]);
   expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByLabelText("Start 1.1")).toHaveValue("00:07.50");
   expect(screen.queryByText("No lines yet.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open Re-align…" })).toBeNull();
 });
 
 test("time inputs show mm:ss.cc, commit typed times on blur or Enter, and revert invalid text", async () => {
@@ -617,6 +771,46 @@ test("time inputs show mm:ss.cc, commit typed times on blur or Enter, and revert
 
   const lines = await savedLines(user);
   expect(lines[0][0]).toEqual({ word: "hello", start: 1.25, end: 1.45 });
+});
+
+test("the timeline says it is loading until the audio and waveform are ready", async () => {
+  let resolvePeaks!: (p: number[]) => void;
+  vi.mocked(computePeaks).mockReturnValueOnce(
+    new Promise<number[]>((resolve) => {
+      resolvePeaks = resolve;
+    }),
+  );
+  const { container } = renderEditor();
+  const scroller = screen.getByTestId("karaoke-waveform");
+  const status = () => screen.queryByTestId("timeline-status");
+  // No duration yet: dragging cannot work, and the timeline says so.
+  expect(status()).toHaveAttribute("role", "status");
+  expect(status()).toHaveTextContent(/audio/i);
+  expect(status()).toHaveTextContent(/drag/i);
+  expect(scroller).toHaveAttribute("aria-busy", "true");
+
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 10 });
+  fireEvent.durationChange(audio);
+  // Duration known, waveform still decoding (dragging already works).
+  expect(status()).toHaveTextContent(/waveform/i);
+  expect(status()).not.toHaveTextContent(/drag/i);
+  expect(scroller).toHaveAttribute("aria-busy", "true");
+
+  resolvePeaks([0.2, 0.8]);
+  await waitFor(() => expect(status()).toBeNull());
+  expect(scroller).not.toHaveAttribute("aria-busy");
+  expect(screen.getByRole("img", { name: "Waveform timeline" })).toHaveAttribute("data-peaks", "2");
+});
+
+test("a waveform decoding failure ends the loading status once the duration is known", async () => {
+  // computePeaks rejects by default (see the module mock).
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 10 });
+  fireEvent.durationChange(audio);
+  await waitFor(() => expect(screen.queryByTestId("timeline-status")).toBeNull());
+  expect(screen.getByTestId("karaoke-waveform")).not.toHaveAttribute("aria-busy");
 });
 
 test("peaks failure leaves an empty (no-bar) waveform", async () => {
@@ -759,7 +953,9 @@ test("a failed save stays put with edits intact", async () => {
   renderEditor();
   await deleteWord(user, "2.1");
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  // The outcome shows in the pinned player, in view however far the page is scrolled.
+  const alert = await screen.findByRole("alert");
+  expect(screen.getByRole("region", { name: "Player" })).toContainElement(alert);
   expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v1");
   expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
   expect(window.scrollTo).not.toHaveBeenCalled();

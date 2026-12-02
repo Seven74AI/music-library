@@ -41,6 +41,13 @@ function readTimelineColors(el: Element): Record<keyof typeof TIMELINE_COLORS, s
   return out;
 }
 
+export type TimelineStatus = "loading-audio" | "loading-peaks" | "unavailable";
+const STATUS_TEXT: Record<TimelineStatus, string> = {
+  "loading-audio": "Loading audio… Dragging words on the timeline works once it has loaded.",
+  "loading-peaks": "Loading waveform…",
+  unavailable: "Timeline unavailable: the audio could not be loaded.",
+};
+
 /** Visible window: the whole song, or a fixed number of seconds. */
 export type TimelineZoom = "song" | 30 | 10;
 const ZOOMS: { zoom: TimelineZoom; label: string }[] = [
@@ -145,6 +152,7 @@ export function KaraokeWaveform({
   onSelect,
   onWordTimeChange,
   onDragStart,
+  status = null,
 }: {
   peaks: number[];
   duration: number;
@@ -157,6 +165,8 @@ export function KaraokeWaveform({
   onWordTimeChange: (l: number, w: number, field: "start" | "end", t: number) => void;
   /** Called once per drag, when it first moves (before the first time change). */
   onDragStart?: () => void;
+  /** Why the timeline is not fully usable yet (audio or waveform still loading, or audio failed). */
+  status?: TimelineStatus | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -365,65 +375,80 @@ export function KaraokeWaveform({
           </Button>
         ))}
       </div>
-      <div
-        ref={scrollRef}
-        className="w-full overflow-x-auto rounded border"
-        data-testid="karaoke-waveform"
-        // Not a tab stop: keyboard control of the timeline is out of scope.
-        tabIndex={-1}
-        onScroll={() => drawRef.current()}
-      >
-        <div style={{ width: Math.max(viewWidth, contentWidth) || "100%", height: HEIGHT }}>
-          <canvas
-            ref={canvasRef}
-            data-peaks={peaks.length}
-            aria-label="Waveform timeline"
-            role="img"
-            className="sticky left-0 block touch-none"
-            style={{ height: HEIGHT }}
-            onPointerDown={(e) => {
-              if (!(duration > 0) || !(contentWidth > 0)) return;
-              const x = pointerX(e);
-              const hit = hitTestWord(x, contentWidth, duration, words);
-              if (!hit.word) {
+      {/* The status overlays the timeline box so it never adds height to the pinned player. */}
+      <div className="relative">
+        {status ? (
+          <p
+            role="status"
+            data-testid="timeline-status"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-2"
+          >
+            <span className="bg-background/90 text-muted-foreground rounded px-2 py-1 text-center text-xs">
+              {STATUS_TEXT[status]}
+            </span>
+          </p>
+        ) : null}
+        <div
+          ref={scrollRef}
+          className="w-full overflow-x-auto rounded border"
+          data-testid="karaoke-waveform"
+          aria-busy={status === "loading-audio" || status === "loading-peaks" ? true : undefined}
+          // Not a tab stop: keyboard control of the timeline is out of scope.
+          tabIndex={-1}
+          onScroll={() => drawRef.current()}
+        >
+          <div style={{ width: Math.max(viewWidth, contentWidth) || "100%", height: HEIGHT }}>
+            <canvas
+              ref={canvasRef}
+              data-peaks={peaks.length}
+              aria-label="Waveform timeline"
+              role="img"
+              className="sticky left-0 block touch-none"
+              style={{ height: HEIGHT }}
+              onPointerDown={(e) => {
+                if (!(duration > 0) || !(contentWidth > 0)) return;
+                const x = pointerX(e);
+                const hit = hitTestWord(x, contentWidth, duration, words);
+                if (!hit.word) {
+                  dragRef.current = null;
+                  onSeek(round3(xToTime(x, contentWidth, duration)));
+                  return;
+                }
+                dragRef.current = {
+                  word: hit.word,
+                  edge: hit.edge,
+                  startX: x,
+                  origStart: hit.word.start,
+                  origEnd: hit.word.end,
+                  moved: false,
+                };
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                const d = dragRef.current;
+                if (!d) return;
+                const x = pointerX(e);
+                if (!d.moved) {
+                  if (Math.abs(x - d.startX) < 2) return;
+                  d.moved = true;
+                  onDragStart?.();
+                }
+                applyDrag(d, x);
+              }}
+              onPointerUp={(e) => {
+                const d = dragRef.current;
                 dragRef.current = null;
-                onSeek(round3(xToTime(x, contentWidth, duration)));
-                return;
-              }
-              dragRef.current = {
-                word: hit.word,
-                edge: hit.edge,
-                startX: x,
-                origStart: hit.word.start,
-                origEnd: hit.word.end,
-                moved: false,
-              };
-              e.currentTarget.setPointerCapture?.(e.pointerId);
-            }}
-            onPointerMove={(e) => {
-              const d = dragRef.current;
-              if (!d) return;
-              const x = pointerX(e);
-              if (!d.moved) {
-                if (Math.abs(x - d.startX) < 2) return;
-                d.moved = true;
-                onDragStart?.();
-              }
-              applyDrag(d, x);
-            }}
-            onPointerUp={(e) => {
-              const d = dragRef.current;
-              dragRef.current = null;
-              e.currentTarget.releasePointerCapture?.(e.pointerId);
-              if (d && !d.moved) {
-                onSelect(d.word.l, d.word.w);
-                onSeek(round3(xToTime(pointerX(e), contentWidth, duration)));
-              }
-            }}
-            onPointerCancel={() => {
-              dragRef.current = null;
-            }}
-          />
+                e.currentTarget.releasePointerCapture?.(e.pointerId);
+                if (d && !d.moved) {
+                  onSelect(d.word.l, d.word.w);
+                  onSeek(round3(xToTime(pointerX(e), contentWidth, duration)));
+                }
+              }}
+              onPointerCancel={() => {
+                dragRef.current = null;
+              }}
+            />
+          </div>
         </div>
       </div>
     </div>

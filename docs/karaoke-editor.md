@@ -21,7 +21,7 @@ A track's karaoke is a list of **immutable versions** (`TrackKaraokeVersion`: la
 
 | Concern                                                 | File                                                                                                                                                                                                         |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Route, loader, polling while generating                 | `app/routes/library.$trackId_.karaoke.$versionId.tsx`                                                                                                                                                        |
+| Route, loader (incl. lock check), polling               | `app/routes/library.$trackId_.karaoke.$versionId.tsx`                                                                                                                                                        |
 | Editor shell: preview, actions, unsaved-edit protection | `app/components/karaoke/karaoke-editor.tsx`                                                                                                                                                                  |
 | Waveform timeline (canvas, zoom, scroll, drag)          | `app/components/karaoke/karaoke-waveform.tsx`                                                                                                                                                                |
 | Lines list and selected-word controls                   | `app/components/karaoke/karaoke-line-list.tsx`                                                                                                                                                               |
@@ -41,14 +41,14 @@ The route renders the editor with `key={version.id + ":" + version.jobStatus}`, 
 Top to bottom, in one column; the page scrolls on `window`:
 
 1. **Header row**: a **Draft** or **Ready** badge, then the language and source in plain words (e.g. "English · Pasted lyrics"; no version id), then **Save**, **Mark ready**, **Re-align…** and **Versions**.
-2. **Player** (pinned): a compact panel that sticks to the top of the viewport (`sticky top-0`) while the lines scroll under it. At its top are the **messages** — error (`role="alert"`), notice (`role="status"`), generating and generation-failed statuses — so an outcome is always in view, however far down the page you are. Below them it holds the small preview video (only once it has loaded), the current line plus the next two with the active word highlighted, the native `<audio controls>` player with a **Hide video / Show video** toggle, and (except while generating) an **Editing** toolbar — **Undo**, **Redo**, **Tap mode** (`aria-pressed`) and **Shortcuts** — followed by the timeline with its zoom buttons.
+2. **Player** (pinned): a compact panel that sticks to the top of the viewport (`sticky top-0`) while the lines scroll under it. At its top are the **messages** — error (`role="alert"`), notice (`role="status"`), the edit-lock status (see [Edit lock](#edit-lock)), generating and generation-failed statuses — so the outcome of Save, Mark ready, Restore, Re-align or Re-transcribe (notice, alert, or the navigation's new state) is always in view, however far down the page you are. Validation problems tied to a word or line are the exception: they show beside it in Lines (see [Validation](#validation)). Below them it holds the small preview video (only once it has loaded), the current line plus the next two with the active word highlighted, the native `<audio controls>` player with a **Hide video / Show video** toggle, and (except while generating) an **Editing** toolbar — **Undo**, **Redo**, **Tap mode** (`aria-pressed`) and **Shortcuts** — followed by the timeline with its zoom buttons.
 3. **Lines** (hidden while generating): one box per line with word chips, in normal page flow below the player.
 
 **Re-align** and **Version history** are not on the page itself: **Re-align…** and **Versions** each open a right-side sheet (Radix dialog) in one click. Both buttons stay enabled while generating; the actions inside follow the rules below. **Shortcuts** (or `?`) opens a third right-side sheet, "Keyboard shortcuts", listing every binding in [Keyboard and accessibility](#keyboard-and-accessibility).
 
 ## Audio and preview
 
-- The audio source comes from `resolveTrackPlaybackSource(trackId)` (offline copy or stream). If it can't be resolved, an alert says so and the timeline stays blank.
+- The audio source comes from `resolveTrackPlaybackSource(trackId)` (offline copy or stream). If it can't be resolved (or the audio element fails to load it), an alert says so, the timeline stays blank and says "Timeline unavailable" (see [Timeline](#timeline)).
 - The video (`/resources/video/:trackId`) is muted, small (at most 12 rem wide, 7 rem high) and takes **no space until it has loaded** (metadata or first frame). If it fails to load it is removed. Once loaded, **Hide video** hides it (it keeps following the audio) and **Show video** brings it back.
 - The video follows the audio clock (resynced when drift exceeds 0.3 s; holds its last frame if shorter than the audio).
 - The preview shows nothing until the playhead has a value (after the first play, seek or selection).
@@ -61,7 +61,12 @@ Top to bottom, in one column; the page scrolls on `window`:
 - **Reveal**: when the selected word changes (chip, canvas click or post-Save restore), the view scrolls to centre it unless it is already fully visible.
 - Word blocks alternate between two word colours by line (blue/pink); unselected blocks are a translucent tint (35 %) of the colour and the selected word is drawn solid. Every word gets a label: inside its block (in the page text colour on a tint, in the label colour on the solid selected block), running on into any gap before the next word's start in the word colour. Colours come from theme tokens (see [Formats shown](#formats-shown)). When the next word starts right at this word's end there is no gap, and the label is clipped to the block, so a short word may show only its first letters.
 - Click a word to select it and seek to its start; click empty space to seek.
-- Drag a word's **start edge**, **end edge** (8 px hit zone) or **middle** to change its timing. Pointer positions are measured from the start of the song (pointer x plus the horizontal scroll), so drags work at any zoom and scroll position. Drags are clamped so starts never decrease across words and `end ≥ start`. Dragging needs the audio duration, so it does nothing until metadata has loaded.
+- Drag a word's **start edge**, **end edge** (8 px hit zone) or **middle** to change its timing. Pointer positions are measured from the start of the song (pointer x plus the horizontal scroll), so drags work at any zoom and scroll position. Drags are clamped so starts never decrease across words and `end ≥ start`. Dragging needs the audio duration, so it does nothing until metadata has loaded; the status line below says so.
+- **Status line** (`role="status"`, overlaid on the timeline box so it adds no height to the pinned player and does not block pointer input), shown only while the timeline is not fully ready:
+  - audio duration not known yet: "Loading audio… Dragging words on the timeline works once it has loaded.", and the scroller has `aria-busy="true"`;
+  - duration known but the waveform still decoding: "Loading waveform…" (dragging already works; still `aria-busy`); a decoding failure ends this (flat line);
+  - the audio failed to load: "Timeline unavailable: the audio could not be loaded." instead of any loading text (not busy);
+  - ready (duration known, waveform settled): no status line.
 - A whole drag is **one undo step**: the step is recorded when the pointer first moves, not per frame.
 - The canvas is not focusable (`role="img"`, no keyboard).
 
@@ -93,7 +98,7 @@ Top to bottom, in one column; the page scrolls on `window`:
 - No editor action creates a line without words: Delete and ↑/↓ remove a line they empty.
 - Empty lines are still valid data (instrumental breaks, e.g. from generation or older versions) and are saved as `[]`. An empty line shows **Remove** (accessible name `Remove line 2`) to remove it (always a tab stop).
 - An empty line has no chips, so nothing can be selected in it; words only arrive via ↓ from the line above or ↑ from the line below (which then fills it).
-- With zero lines the list says "No lines yet." Whenever the song has no words at all (zero lines, or only empty lines) it offers a **First word text** field and **Add first word** (disabled while the text is blank; Enter also adds). The word goes on a new first line, starting at the playhead and 1 s long, and is selected.
+- With zero lines (and not generating) the Lines section first explains how to get lines: "This version has no lines yet. Re-align times the lyrics text, Re-transcribe transcribes the audio; or add a first word below.", with an **Open Re-align…** button that opens the Re-align sheet. The list then says "No lines yet." Whenever the song has no words at all (zero lines, or only empty lines) it offers a **First word text** field and **Add first word** (disabled while the text is blank; Enter also adds). The word goes on a new first line, starting at the playhead and 1 s long, and is selected.
 
 ## Undo and redo
 
@@ -107,7 +112,11 @@ Top to bottom, in one column; the page scrolls on `window`:
 ## Validation
 
 - Before Save, `lines` is validated client-side with the same zod schema the server uses (`karaoke-lines.ts`): non-empty words up to 100 characters, non-negative times, non-decreasing starts, `end ≥ start`, at most 500 lines and 200 words per line.
-- Only the **first** issue is shown, as an alert at the top of the pinned player ("Line 2, word 1: …"). Nothing is selected or scrolled.
+- Only the **first** issue is shown, and nothing is posted.
+  - **Word-level issue** ("Line 2, word 1: …"): that word is selected (no seek), its chip gets focus and is scrolled to the centre of the view, and the message shows as an alert inside that line's box, under its chips. Every failed Save reveals it again.
+  - **Line-level issue** (e.g. more than 200 words in a line): the alert shows in that line's box, which is scrolled into view; nothing is selected.
+  - **Whole-song issue** (e.g. more than 500 lines): the alert shows at the top of the pinned player; nothing is selected.
+  - A word- or line-level message disappears as soon as Lines change (any edit, undo, redo or timeline drag); Save checks again.
 
 ## Save and versions
 
@@ -142,7 +151,10 @@ Top to bottom, in one column; the page scrolls on `window`:
 ## Edit lock
 
 - One karaoke edit lock per **track** (`EditLock` with `entityType = "karaoke_version"`, `entityId = trackId`). Save, Re-align and Re-transcribe take or extend it; publish re-checks it.
-- The lock is only discovered when an action runs: the action returns 409 "Karaoke is being edited by someone else", shown as an alert. Nothing is shown on page open.
+- Opening the page **never takes the lock**. The loader only checks it (`isKaraokeLockedByOther`, the same non-acquiring check publish uses; like every lock check it first prunes expired locks) and returns only a boolean `editLocked`; a lock held by the viewer themself counts as no lock. Revalidation (polling while generating, the same-URL navigation after Mark ready or Restore) refreshes it; there is no other polling.
+- When someone else holds it, the pinned player shows a status (`id="karaoke-lock-message"`): "Someone else is editing this karaoke. Save, Mark ready, Re-align, Re-transcribe and Restore will be refused until they finish (an idle edit lock expires after 30 minutes)." Save, Mark ready, Re-align, Re-transcribe and Restore **stay enabled** (the lock may expire) but carry the tooltip "Someone else is editing this karaoke" and `aria-describedby` pointing at that status (Mark ready keeps "Save your changes first" as its tooltip while there are unsaved edits). Otherwise there is no lock text and no extra tooltip or description.
+- An action that still runs into the lock gets 409 "Karaoke is being edited by someone else", shown as an alert in the pinned player.
+- **The holder is never named** here, unlike the curator `LockBanner` of [ADR-032](./decisions/032-concurrent-edit-locking.md): the editor is open to any signed-in user (`requireUserId`), while the name-showing banner is curator-only UI, and the 409 already says "someone else". The holder's id or name never reaches the client. There is no force-unlock or lock-release notification in this editor.
 
 ## Keyboard and accessibility
 
@@ -166,7 +178,7 @@ Editor shortcuts (also listed in the **Shortcuts** sheet):
 - Timing keys need a selected word; without one they do nothing. Every timing write keeps lines valid (starts non-decreasing, `end ≥ start`).
 - The timeline zoom buttons, Hide/Show video and the Editing toolbar are ordinary tab stops in the pinned player; the timeline canvas and its horizontal scroller are not focusable (the scroller has `tabIndex={-1}`, so it is not a tab stop and arrow keys never scroll it); there is no keyboard dragging on the timeline. The Re-align, Versions and Keyboard shortcuts sheets trap focus while open and close on Escape.
 - **Tab order**: the word list is a single tab stop (roving tabindex), and only the selected line's **Join** is a tab stop, so tab order no longer grows with the song. Buttons and inputs in Lines have a top scroll margin about the pinned player's height (`scroll-mt-80`), so a control focused with Shift+Tab or an arrow key scrolls into view below the player rather than under it.
-- Kept on purpose: visible focus rings, labelled buttons and inputs, `aria-pressed` chips, `role="alert"`/`role="status"` messages, usable native audio controls. Dialogs are Radix alert dialogs.
+- Kept on purpose: visible focus rings, labelled buttons and inputs, `aria-pressed` chips, `role="alert"`/`role="status"` messages (loading, lock and timeline texts are statuses, never alerts), usable native audio controls. Dialogs are Radix alert dialogs.
 - Scope agreed with the product owner: practical keyboard use and visible focus; formal WCAG compliance is out of scope. Desktop is the main editing device; phone editing is a nice-to-have.
 
 ## Formats shown

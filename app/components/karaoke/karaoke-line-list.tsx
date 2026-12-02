@@ -202,6 +202,7 @@ export function KaraokeLineList({
   onEdit,
   getPlayhead,
   disabled,
+  problem,
 }: {
   lines: KaraokeLines;
   selected: { l: number; w: number } | null;
@@ -215,6 +216,8 @@ export function KaraokeLineList({
   /** Current audio time, where a first word starts. */
   getPlayhead: () => number;
   disabled?: boolean;
+  /** A validation problem to show inside line `l`'s box (word `w` when word-level). */
+  problem?: { l: number; w?: number; message: string } | null;
 }) {
   const sel = selected && lines[selected.l]?.[selected.w] ? selected : null;
   /** Which side of the selected word the new-word form adds to; closes when the selection moves. */
@@ -471,6 +474,11 @@ export function KaraokeLineList({
                 })}
               </div>
             </div>
+            {problem?.l === l ? (
+              <p role="alert" className="text-destructive mt-1 text-sm">
+                {problem.message}
+              </p>
+            ) : null}
             {lineSelected ? renderEditor(sel!.l, sel!.w) : null}
           </div>
         );

@@ -39,7 +39,7 @@ import {
 import { errorMessage, postForm } from "./karaoke-api.ts";
 import { formatVersionDate, languageName, sourceName, statusLabel } from "./karaoke-format.ts";
 import { KaraokeLineList } from "./karaoke-line-list.tsx";
-import { KaraokeWaveform, type FlatWord } from "./karaoke-waveform.tsx";
+import { KaraokeWaveform, type FlatWord, type TimelineStatus } from "./karaoke-waveform.tsx";
 
 export type KaraokeEditorVersion = {
   id: string;
@@ -94,6 +94,10 @@ const NO_SHORTCUT_TARGETS =
 
 type Selection = { l: number; w: number };
 
+/** Id of the lock status; lock-affected buttons point at it with `aria-describedby`. */
+const LOCK_MESSAGE_ID = "karaoke-lock-message";
+const LOCK_TITLE = "Someone else is editing this karaoke";
+
 /**
  * Editor place carried across the remount that follows a successful Save (the
  * route keys the editor by version id + job status). Written only from client
@@ -129,14 +133,17 @@ function syncVideo(video: HTMLVideoElement | null, audio: HTMLAudioElement, t: n
   }
 }
 
-function validationMessage(lines: KaraokeLines): string | null {
+type ValidationIssue = { message: string; l?: number; w?: number };
+
+/** The first schema issue, with the line/word it points at (none for whole-song issues). */
+function validationIssue(lines: KaraokeLines): ValidationIssue | null {
   const result = validateKaraokeLines(lines);
   if (result.success) return null;
   const issue = result.error.issues[0]!;
   const [l, w] = issue.path;
-  const where =
-    typeof l === "number" ? `Line ${l + 1}${typeof w === "number" ? `, word ${w + 1}` : ""}: ` : "";
-  return where + issue.message;
+  if (typeof l !== "number") return { message: issue.message };
+  if (typeof w !== "number") return { message: `Line ${l + 1}: ${issue.message}`, l };
+  return { message: `Line ${l + 1}, word ${w + 1}: ${issue.message}`, l, w };
 }
 
 export function KaraokeEditor({
@@ -144,11 +151,14 @@ export function KaraokeEditor({
   version,
   versions,
   currentVersionId,
+  editLocked = false,
 }: {
   trackId: string;
   version: KaraokeEditorVersion;
   versions: KaraokeVersionSummary[];
   currentVersionId: string | null;
+  /** Someone else holds the track's karaoke edit lock (checked on load; never taken). */
+  editLocked?: boolean;
 }) {
   const navigate = useNavigate();
   // Read (not consumed) during render so StrictMode's double render sees the
@@ -167,6 +177,8 @@ export function KaraokeEditor({
     return s && version.lines[s.l]?.[s.w] ? s : null;
   });
   const [peaks, setPeaks] = useState<number[]>([0.5]);
+  /** True until waveform decoding settles (success or failure). */
+  const [peaksLoading, setPeaksLoading] = useState(true);
   const [duration, setDuration] = useState(0);
   /** The video takes no space until it loads, and is removed if it fails. */
   const [video, setVideo] = useState<"loading" | "ready" | "error">("loading");
@@ -192,6 +204,16 @@ export function KaraokeEditor({
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const [confirmRegen, setConfirmRegen] = useState<"realign" | "retranscribe" | null>(null);
+  /**
+   * The validation problem from the last Save, tied to the `lines` it was found
+   * in: it shows only while those lines are unchanged, so any edit clears it.
+   */
+  const [problem, setProblem] = useState<
+    (ValidationIssue & { l: number; lines: KaraokeLines }) | null
+  >(null);
+  /** Set (as a new object) by each failed Save validation, so every click reveals the problem again. */
+  const [reveal, setReveal] = useState<{ wordLevel: boolean } | null>(null);
+  const linesSectionRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
     // Any editor mount ends the post-Save handoff, so a place left behind by a
@@ -233,12 +255,16 @@ export function KaraokeEditor({
   useEffect(() => {
     let cancelled = false;
     setPeaks([0.5]);
+    setPeaksLoading(true);
     computePeaks(`/resources/audio/${trackId}?stream=1`)
       .then((p) => {
         if (!cancelled && p.length > 0) setPeaks(p);
       })
       .catch(() => {
         if (!cancelled) setPeaks([0.5]);
+      })
+      .finally(() => {
+        if (!cancelled) setPeaksLoading(false);
       });
     return () => {
       cancelled = true;
@@ -301,6 +327,7 @@ export function KaraokeEditor({
     }
     setLines(next);
     setNotice(null);
+    setProblem(null);
   };
 
   /** Push the current lines as one undo step; any new step clears redo. */
@@ -506,6 +533,23 @@ export function KaraokeEditor({
     document.querySelector<HTMLElement>('[data-word-chip][aria-pressed="true"]')?.focus();
   }, [selected]);
 
+  // After a failed Save validation, bring the offending word (or line) into view.
+  useEffect(() => {
+    if (!reveal) return;
+    const section = linesSectionRef.current;
+    // Word-level: the selected chip; line-level: the message in that line's box.
+    const { wordLevel } = reveal;
+    const target = section?.querySelector<HTMLElement>(
+      wordLevel
+        ? '[data-word-chip][aria-pressed="true"]'
+        : '[data-testid="karaoke-line"] [role="alert"]',
+    );
+    if (!target) return;
+    if (wordLevel) target.focus({ preventScroll: true });
+    // jsdom has no scrollIntoView.
+    if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "center" });
+  }, [reveal]);
+
   function seek(t: number) {
     // A seek before metadata loads replaces the pending resume position.
     if (pendingSeekRef.current !== null) pendingSeekRef.current = t;
@@ -531,9 +575,24 @@ export function KaraokeEditor({
   }
 
   function save() {
-    const problem = validationMessage(lines);
-    if (problem) {
-      setError(problem);
+    const issue = validationIssue(lines);
+    if (issue) {
+      if (issue.l === undefined) {
+        // Whole-song issue (e.g. too many lines): nothing to point at.
+        setProblem(null);
+        setError(issue.message);
+        return;
+      }
+      setError(null);
+      setNotice(null);
+      const wordLevel = issue.w !== undefined && lines[issue.l]?.[issue.w] !== undefined;
+      if (wordLevel) {
+        // Select without seeking; typing afterwards is a new undo step.
+        lastEditKeyRef.current = null;
+        setSelected({ l: issue.l, w: issue.w! });
+      }
+      setProblem({ ...issue, l: issue.l, lines });
+      setReveal({ wordLevel });
       return;
     }
     void run(
@@ -577,6 +636,17 @@ export function KaraokeEditor({
   }
 
   const view = playhead === null ? null : selectKaraokeView(lines, playhead);
+  // Drags replace `lines` directly, so binding to the reference clears it on any change.
+  const shownProblem = problem?.lines === lines ? problem : null;
+  /** Lock-affected buttons stay enabled (the lock may expire; a 409 is the fallback) but say why. */
+  const lockProps = editLocked ? { title: LOCK_TITLE, "aria-describedby": LOCK_MESSAGE_ID } : {};
+  const timelineStatus: TimelineStatus | null = audioError
+    ? "unavailable"
+    : !(duration > 0)
+      ? "loading-audio"
+      : peaksLoading
+        ? "loading-peaks"
+        : null;
 
   return (
     <div className="space-y-6">
@@ -587,14 +657,16 @@ export function KaraokeEditor({
         <span className="text-sm">
           {languageName(version.language)} · {sourceName(version.source)}
         </span>
-        <Button type="button" disabled={busy || generating} onClick={save}>
+        <Button type="button" disabled={busy || generating} onClick={save} {...lockProps}>
           Save
         </Button>
         <Button
           type="button"
           variant="secondary"
           disabled={busy || generating || dirty || lines.length === 0}
-          title={dirty ? "Save your changes first" : undefined}
+          // While dirty, the unsaved-edits reason replaces the lock reason.
+          {...(dirty ? {} : lockProps)}
+          title={dirty ? "Save your changes first" : lockProps.title}
           onClick={() =>
             void run(
               "/resources/karaoke/mark-ready",
@@ -631,6 +703,12 @@ export function KaraokeEditor({
         {notice ? (
           <p role="status" className="text-sm">
             {notice}
+          </p>
+        ) : null}
+        {editLocked ? (
+          <p id={LOCK_MESSAGE_ID} role="status" className="text-sm font-medium">
+            Someone else is editing this karaoke. Save, Mark ready, Re-align, Re-transcribe and
+            Restore will be refused until they finish (an idle edit lock expires after 30 minutes).
           </p>
         ) : null}
         {generating ? (
@@ -781,6 +859,7 @@ export function KaraokeEditor({
             selected={selected}
             onSeek={seek}
             onSelect={selectWord}
+            status={timelineStatus}
             onDragStart={() => {
               dragBaseRef.current = lines;
             }}
@@ -801,11 +880,23 @@ export function KaraokeEditor({
 
       {!generating ? (
         <section
+          ref={linesSectionRef}
           aria-label="Lines"
           // Keep focused controls clear of the pinned player when tabbing backwards.
           className="space-y-3 [&_button]:scroll-mt-80 [&_input]:scroll-mt-80"
         >
           <h2 className="text-lg font-medium">Lines</h2>
+          {lines.length === 0 ? (
+            <div className="space-y-2 text-sm">
+              <p>
+                This version has no lines yet. Re-align times the lyrics text, Re-transcribe
+                transcribes the audio; or add a first word below.
+              </p>
+              <Button type="button" size="sm" variant="outline" onClick={() => setSheet("realign")}>
+                Open Re-align…
+              </Button>
+            </div>
+          ) : null}
           <KaraokeLineList
             lines={lines}
             selected={selected}
@@ -813,6 +904,7 @@ export function KaraokeEditor({
             onSelect={selectWord}
             onEdit={commit}
             getPlayhead={audioTime}
+            problem={shownProblem}
           />
         </section>
       ) : null}
@@ -839,6 +931,7 @@ export function KaraokeEditor({
                 type="button"
                 variant="outline"
                 disabled={busy || generating || !text.trim()}
+                {...lockProps}
                 onClick={() => requestRegenerate("realign")}
               >
                 Re-align
@@ -847,6 +940,7 @@ export function KaraokeEditor({
                 type="button"
                 variant="outline"
                 disabled={busy || generating}
+                {...lockProps}
                 onClick={() => requestRegenerate("retranscribe")}
               >
                 Re-transcribe
@@ -893,6 +987,7 @@ export function KaraokeEditor({
                         variant="outline"
                         aria-label={`Restore version from ${date}`}
                         disabled={busy || generating}
+                        {...lockProps}
                         onClick={() => {
                           setSheet(null);
                           void run(
