@@ -1,7 +1,7 @@
 import { getFormProps, getInputProps, useForm } from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod/v4";
 import { invariantResponse } from "@epic-web/invariant";
-import { type SEOHandle } from "@nasa-gcn/remix-seo";
+import { type SEOHandle } from "#app/utils/seo.ts";
 import { Img } from "openimg/react";
 import { useState } from "react";
 import { data, Link, useFetcher } from "react-router";

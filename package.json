@@ -70,7 +70,6 @@
     "@faker-js/faker": "^10.6.0",
     "@mjackson/form-data-parser": "^0.9.1",
     "@mjackson/headers": "^0.11.1",
-    "@nasa-gcn/remix-seo": "^2.0.1",
     "@nichtsam/helmet": "^0.3.5",
     "@oslojs/crypto": "^1.0.1",
     "@oslojs/encoding": "^1.1.0",
@@ -210,7 +209,9 @@
   "overrides": {
     "@hono/node-server": ">=1.19.13",
     "cross-spawn": "^7.1.2",
+    "effect": "^3.22.1",
     "glob": "$glob",
+    "js-yaml": "^4.3.2",
     "minimatch": "^11.0.9",
     "npm-run-all": {
       "cross-spawn": "^6.0.10",
@@ -218,10 +219,7 @@
     },
     "shell-quote": ">=1.11.0",
     "turbo-stream": ">=3.0.0",
-    "uuid": ">=11.1.1",
-    "react-router-dom": "^6.30.6",
-    "js-yaml": "^4.3.2",
-    "effect": "^3.22.1"
+    "uuid": ">=11.1.1"
   },
   "engines": {
     "node": "24"
