@@ -1,0 +1,5 @@
+# Vendored BMAD skills (installed by `npx bmad-method install`, pinned in skills-lock.json).
+# Do not reformat: edits break the lockfile hashes and `npx skills update`.
+.claude/skills/
+.agents/skills/
+skills-lock.json
