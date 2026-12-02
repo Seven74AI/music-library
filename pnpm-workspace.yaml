@@ -1,9 +1,5 @@
 # Minutes. 10080 is 7 days. Applies to direct and transitive dependencies.
 minimumReleaseAge: 10080
-minimumReleaseAgeExclude:
-  - cross-spawn@6.0.10
-  - cross-spawn@7.1.2
-  - ws@8.23.1
 
 overrides:
   "@hono/node-server": ">=1.19.13"
