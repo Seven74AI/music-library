@@ -204,9 +204,7 @@ export function PlaylistHero({
               <div className="space-y-2">
                 {readOnly ? (
                   <>
-                    <h1 className="text-2xl md:text-3xl lg:text-4xl font-bold text-white">
-                      {title}
-                    </h1>
+                    <h1 className="heading-page text-white">{title}</h1>
                     {description ? (
                       <p className="text-white/80 text-base md:text-lg">{description}</p>
                     ) : null}

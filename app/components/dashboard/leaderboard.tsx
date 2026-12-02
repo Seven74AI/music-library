@@ -47,7 +47,7 @@ export function Leaderboard({ initial }: { initial: LeaderboardResult }) {
     <Card data-testid="leaderboard">
       <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <CardTitle className="text-lg">Leaderboard</CardTitle>
+          <CardTitle>Leaderboard</CardTitle>
           <CardDescription>Top curators by edit count</CardDescription>
         </div>
         <div className="w-full sm:w-40">

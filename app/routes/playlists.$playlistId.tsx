@@ -766,7 +766,7 @@ function ReadOnlyPlaylistRoute({ loaderData }: { loaderData: ReadOnlyPlaylistLoa
       />
       <div className="space-y-6">
         <div className="flex items-center justify-between">
-          <h2 className="text-2xl font-bold">Tracks</h2>
+          <h2 className="heading-section">Tracks</h2>
           <span className="text-sm text-muted-foreground">
             {playlist.tracks.length} track
             {playlist.tracks.length !== 1 ? "s" : ""}
@@ -1086,7 +1086,7 @@ function OnlinePlaylistRoute({ loaderData }: { loaderData: OnlinePlaylistLoaderD
       {/* Tracks Section */}
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-2xl font-bold">Tracks</h2>
+          <h2 className="heading-section">Tracks</h2>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Icon name="file-text" className="h-4 w-4" />

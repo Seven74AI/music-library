@@ -885,7 +885,7 @@ export function KaraokeEditor({
           // Keep focused controls clear of the pinned player when tabbing backwards.
           className="space-y-3 [&_button]:scroll-mt-80 [&_input]:scroll-mt-80"
         >
-          <h2 className="text-lg font-medium">Lines</h2>
+          <h2 className="heading-section">Lines</h2>
           {lines.length === 0 ? (
             <div className="space-y-2 text-sm">
               <p>

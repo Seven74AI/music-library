@@ -31,7 +31,7 @@ export function BottomNav({ signedIn }: { signedIn: boolean }) {
               className={({ isActive }) =>
                 cn(
                   "flex h-full w-full min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[11px] font-medium leading-none transition-colors",
-                  isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                  isActive ? "text-primary" : "text-muted-foreground hover:text-foreground",
                 )
               }
             >
@@ -40,7 +40,7 @@ export function BottomNav({ signedIn }: { signedIn: boolean }) {
                   <Icon
                     name={tab.icon}
                     size="lg"
-                    className={cn("shrink-0", isActive && "text-foreground")}
+                    className={cn("shrink-0", isActive && "text-primary")}
                   />
                   <span className="w-full truncate text-center">{tab.label}</span>
                 </>

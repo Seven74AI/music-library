@@ -95,7 +95,7 @@ export default function CacheAdminRoute({ loaderData }: Route.ComponentProps) {
 
   return (
     <div className="container">
-      <h1 className="text-h1">Cache Admin</h1>
+      <h1 className="heading-page">Cache Admin</h1>
       <Spacer size="2xs" />
       <Form
         method="get"

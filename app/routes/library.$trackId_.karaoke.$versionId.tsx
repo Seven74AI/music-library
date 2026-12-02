@@ -79,7 +79,7 @@ export default function KaraokeEditorRoute({ loaderData }: Route.ComponentProps)
         <Link className="text-sm underline" to={`/library/${track.id}`}>
           ← {track.title}
         </Link>
-        <h1 className="text-xl font-semibold">
+        <h1 className="heading-page">
           Karaoke editor — {track.title} · {track.artist}
         </h1>
       </div>

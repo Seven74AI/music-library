@@ -178,7 +178,7 @@ export default function HistoryPage({ loaderData }: Route.ComponentProps) {
     <div className="py-8">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Play History</h1>
+          <h1 className="heading-page">Play History</h1>
           <p className="text-muted-foreground mt-2">
             Tracks you've recently played, most recent first.
           </p>

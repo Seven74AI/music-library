@@ -21,7 +21,7 @@ export function OnboardingHome({ youtubeConnected, isAdmin }: OnboardingHomeProp
         <InstallAppHomePrompt />
         <GotACodeJoin className="mb-10" />
         <div className="text-center">
-          <h1 className="text-3xl font-bold">Welcome to your music library</h1>
+          <h1 className="heading-page">Welcome to your music library</h1>
           <p className="text-muted-foreground mt-3">
             {youtubeConnected
               ? "Choose a YouTube playlist to start building your library."

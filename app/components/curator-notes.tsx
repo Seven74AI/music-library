@@ -284,7 +284,7 @@ export function CuratorNotes({ entityType, entityId, currentUserId }: CuratorNot
               {/* Note Header */}
               <div className="mb-2 flex items-start justify-between">
                 <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-foreground/10 text-xs font-medium text-foreground">
                     {note.curator.displayName.charAt(0).toUpperCase()}
                   </div>
                   <div>
@@ -404,7 +404,7 @@ export function CuratorNotes({ entityType, entityId, currentUserId }: CuratorNot
                     <div key={reply.id} className="space-y-2">
                       <div className="flex items-start justify-between">
                         <div className="flex items-center gap-2">
-                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">
+                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground/10 text-xs font-medium text-foreground">
                             {reply.curator.displayName.charAt(0).toUpperCase()}
                           </div>
                           <div>

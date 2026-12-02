@@ -45,7 +45,7 @@ export function MusicEntityHeader({
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="text-sm font-medium text-muted-foreground">{label}</p>
-        <h1 className="text-4xl font-bold">{title}</h1>
+        <h1 className="heading-page">{title}</h1>
         {metadata}
         {description ? (
           <p className="mt-2 max-w-prose text-sm text-muted-foreground">{description}</p>

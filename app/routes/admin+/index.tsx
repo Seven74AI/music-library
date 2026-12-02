@@ -178,7 +178,7 @@ export default function AdminOverviewRoute({ loaderData }: Route.ComponentProps)
   return (
     <div className="container py-8">
       <div>
-        <h1 className="text-h1">Admin overview</h1>
+        <h1 className="heading-page">Admin overview</h1>
         <p className="text-muted-foreground mt-1 text-sm">
           Usage for the last 30 days (UTC).{" "}
           <Link to="/admin/users" className="underline">
@@ -259,7 +259,7 @@ export default function AdminOverviewRoute({ loaderData }: Route.ComponentProps)
         {adminNavSections.map((section) => (
           <Card key={section.title}>
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">{section.title}</CardTitle>
+              <CardTitle>{section.title}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-1">
               {section.links.map((link) => (
@@ -277,7 +277,7 @@ export default function AdminOverviewRoute({ loaderData }: Route.ComponentProps)
         ))}
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">Quick actions</CardTitle>
+            <CardTitle>Quick actions</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             {quickActions.map((action) => (
@@ -354,7 +354,7 @@ function Admin403() {
   return (
     <div className="flex flex-col items-center gap-2 py-12">
       <Icon name="avatar" className="text-body-2xl" />
-      <h1 className="text-h1">403</h1>
+      <h1 className="heading-page">403</h1>
       <p>You must be an admin to view this page.</p>
     </div>
   );
