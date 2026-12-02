@@ -1,0 +1,183 @@
+---
+name: 7D Music
+status: final
+updated: 2026-12-02
+sources:
+  - https://claude.ai/artifact/6yvdDjgeU11ThRM3xUTiAk
+  - ./DESIGN.md
+  - ../decisions/013-pwa.md
+---
+
+# 7D Music — Experience Spine
+
+## Foundation
+
+7D Music is a mobile-first PWA that also runs on desktop. The UI system is shadcn/ui, and the layout and navigation stay as they ship today. [`DESIGN.md`](DESIGN.md) is the visual reference; this file covers behaviour, motion and accessibility. Light and dark themes both exist; the user picks one with the theme switch. The target is **WCAG 2.2 AA**.
+
+This spine covers the identity refresh: theme, logo, covers and motion. Screen-level details for a given feature belong to that feature's ticket.
+
+## Information Architecture
+
+No new surfaces. The existing structure is inherited from `app/components/app-navigation.ts`:
+
+| Layer             | Mobile (< 768 px)                                                                             | Desktop (≥ 768 px)                                |
+| ----------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Main navigation   | Bottom nav (Home, Discover, Search, My Library, My Playlists, Karaoke, History as configured) | Top nav bar with the same items                   |
+| Player, collapsed | Floating mini player card above the bottom nav                                                | Full-width bottom bar                             |
+| Player, expanded  | Full player sheet covering the screen                                                         | Not applicable; the bottom bar holds all controls |
+| Track actions     | Bottom sheet                                                                                  | Dropdown menu or dialog, as today                 |
+| Toasts            | Above the mini player                                                                         | Bottom corner, as today                           |
+
+Stacking rule: at most one sheet at a time, and it sits above the full player. A dialog may open from a sheet only to confirm a destructive action.
+
+## Voice and Tone
+
+UI microcopy only. [ASSUMPTION: wording proposed by Sally, not yet confirmed]
+
+| Do                                                | Don't                                            |
+| ------------------------------------------------- | ------------------------------------------------ |
+| “Added to “{playlist}”.”                          | “Track successfully added to playlist!”          |
+| “Already in “{playlist}”.”                        | Failing silently                                 |
+| “Couldn't add it. Try again.” plus a Retry action | “Error 500”                                      |
+| “Tap play to start.” (autoplay blocked)           | “Autoplay was prevented by your browser.” in red |
+| “Nothing here yet.” plus one action               | Empty grey boxes                                 |
+| Short sentences, no exclamation marks             | Emoji in UI text                                 |
+
+## Component Patterns
+
+Behavioural rules. Visual specs are in [`DESIGN.md` › Components](DESIGN.md#components).
+
+| Component                | Behavioural rules                                                                                                                                                                                                                                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Logo**                 | Links to Home. It is static: it never animates. The lockup is decorative next to the link's accessible name “7D Music, home”.                                                                                                                                         |
+| **Generated cover**      | Deterministic from title, plus artist for tracks. It is swapped for real artwork the moment that artwork loads, with no flash: render the generated cover underneath and fade the image in (see the motion table). It has no interaction of its own.                  |
+| **Track row**            | Tapping the row plays the track. The ⋯ button opens track actions. The current track shows brand-ink title and now-playing bars; the bars freeze when paused.                                                                                                         |
+| **Mini player (mobile)** | Tapping it, except on the play button, opens the full player. A horizontal swipe skips (see Interaction Primitives). The play button toggles playback. It appears when a queue starts and is dismissed only from the full player or queue.                            |
+| **Full player sheet**    | Close it by swiping down on the handle or cover, tapping the handle, or using the system back gesture or button. It holds previous, play/pause and next, a seekable progress bar, and the record peek.                                                                |
+| **Progress bar**         | Seek by dragging the thumb, tapping a point on the track, or using arrow keys (±5 s; Page Up/Down ±30 s) [ASSUMPTION: step sizes]. Elapsed and total time are shown under it on mobile.                                                                               |
+| **Add to playlist**      | On mobile it opens a bottom sheet listing playlists by most recently changed. Tapping one adds the track, closes the sheet and shows the toast. The existing loading indicator rule ([ADR 019](../decisions/019-add-to-playlist-loading-indicator.md)) still applies. |
+| **Bottom sheet**         | Opens over a dimmed backdrop. It closes by tapping the backdrop, swiping down, Escape, or back. Focus moves into it and returns to the trigger on close.                                                                                                              |
+| **Toast**                | Uses the existing toaster. It stays at least 4 s and pauses while focused or hovered. Toasts with actions (Retry, Undo) stay until dismissed or for 8 s. [ASSUMPTION: timings]                                                                                        |
+
+## State Patterns
+
+| State                | Where                                   | Treatment                                                                                                                                 |
+| -------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading list or grid | Library, playlists, Discover, Home rows | Skeleton shimmer shaped like the covers and lines. No spinner unless loading takes over 10 s.                                             |
+| Loading artwork      | Any cover                               | Generated cover first, then real artwork fades in.                                                                                        |
+| Empty                | Library, playlists, history             | One line of microcopy plus one primary action. No illustration.                                                                           |
+| Playing              | Current row, mini player, full player   | Now-playing bars move; the record spins in the full player.                                                                               |
+| Paused               | Same                                    | Bars freeze in place; the record stops where it is and stays out.                                                                         |
+| Buffering            | Player                                  | The play button shows a small ring spinner. The bars freeze. [ASSUMPTION]                                                                 |
+| Autoplay blocked     | Player                                  | Neutral line “Tap play to start.” above the controls, and a 1-shot pulse on the play button. Not red.                                     |
+| Offline              | App-wide (PWA)                          | Cached and downloaded tracks play normally. Unavailable rows are dimmed to 50% and say “Not available offline.” when tapped. [ASSUMPTION] |
+| Error loading a page | Any surface                             | Inline message with Retry, keeping navigation and the player usable.                                                                      |
+| Focus                | Everywhere                              | 2 px indigo focus ring with a 2 px offset on keyboard focus (`:focus-visible`). Never removed.                                            |
+
+## Interaction Primitives
+
+- **Tap to act.** Nothing depends on hover. Hover may add a preview on desktop, but every action works by tap, click or keyboard.
+- **Press feedback.** Every tappable row, card and button scales to 0.97 within 100 ms of pointer-down and springs back on release or cancel.
+- **Swipe to skip** (mini player only).
+  - The card follows the finger horizontally.
+  - [ASSUMPTION: threshold] Releasing past 30% of the card width, or after a fast flick, skips to next (swipe left) or previous (swipe right). Otherwise the card snaps back.
+  - Next and previous buttons in the full player and on desktop are the always-available alternative.
+- **Swipe down to close** the full player and bottom sheets. The handle is also tappable.
+- **Long-press.** Reserved for system text selection. No hidden long-press actions.
+- **Banned.**
+  - Hover-only affordances, including the cover hover lift.
+  - Carousels that auto-advance.
+  - A logo that animates.
+  - Colour-flood page transitions, pull-to-refresh bars, and burst or confetti effects.
+  - Decorative loops that run when nothing is playing.
+
+## Motion
+
+Rules for every effect:
+
+- Animate `transform` and `opacity` only.
+- Durations are 150–350 ms with ease-out `cubic-bezier(.2,.8,.2,1)`, unless the table says otherwise.
+- Looping effects run only while audio plays, and pause when the page is hidden (`visibilitychange`).
+- Use `tw-animate-css` and CSS keyframes in `app/styles/tailwind.css`. No new animation library.
+
+| Effect                        | Trigger                                       | Spec                                                                                                                                                                                                                   | Reduce motion                                      |
+| ----------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| **Press feedback**            | Pointer down on anything tappable             | scale 1 → 0.97 in 100 ms; release returns in 150 ms                                                                                                                                                                    | Off: no scale, use the existing colour change only |
+| **Now-playing bars**          | Track is playing                              | 3 bars, `scaleY` 0.3 ↔ 1 from the bottom, 900 ms loop, offsets 0 / −300 / −600 ms                                                                                                                                      | Static bars at mixed heights                       |
+| **Staggered list reveal**     | First render of a list or grid page           | Each row fades in and rises 12 px over 400 ms with an 80 ms step. At most the first 12 rows are staggered [ASSUMPTION]; the rest appear with the last batch. Not replayed on back navigation or infinite-scroll pages. | Rows appear at once                                |
+| **Skeleton shimmer**          | Content loading                               | Highlight sweeps left to right, 1.3 s linear loop                                                                                                                                                                      | Static skeleton, no sweep                          |
+| **Artwork fade-in**           | Real artwork loaded over a generated cover    | opacity 0 → 1, 200 ms                                                                                                                                                                                                  | Instant swap                                       |
+| **Mini player rise**          | A queue starts and the mini player appears    | translateY(100%) → 0, 350 ms                                                                                                                                                                                           | Appears at once                                    |
+| **Mini player → full player** | Tap the mini player                           | The sheet slides up from the bottom, 380 ms; closing reverses it, or follows the finger when swiped                                                                                                                    | Cross-fade 150 ms                                  |
+| **Record peek**               | Playback starts in the full player            | The disc slides out from behind the cover by about 35% of the cover width over 450 ms, then spins (360° per 2.6 s, linear). Pause stops the spin and keeps the disc out. Closing the player resets it.                 | Disc is shown already out, no spin                 |
+| **Play/pause morph**          | Play or pause pressed                         | New icon scales 0.5 → 1 with a slight overshoot over 280 ms; one indigo ring pulses outward (scale 1 → 1.8, fading out over 600 ms)                                                                                    | Instant icon swap, no ring                         |
+| **Swipe skip**                | Mini player swipe released past the threshold | The card exits in the swipe direction while the next track enters from the opposite side, 320 ms                                                                                                                       | Instant content swap                               |
+| **Bottom sheet**              | Open or close                                 | Sheet translateY(105%) → 0 in 380 ms; backdrop fades 0 → 35% black in 300 ms                                                                                                                                           | Instant                                            |
+| **Add confirmation**          | Track added to a playlist                     | Check icon pops (scale 0.5 → 1, 280 ms) in the toast; toast rises 20 px and fades in, 250 ms                                                                                                                           | Toast appears at once, no pop                      |
+
+## Accessibility Floor
+
+Target: **WCAG 2.2 AA**. Visual contrast values are in [`DESIGN.md` › Colors](DESIGN.md#colors).
+
+- **Contrast (1.4.3, 1.4.11).** Text is at least 4.5:1, large text (24 px, or 19 px bold) at least 3:1. Focus rings, the progress fill and thumb, now-playing bars and control borders are at least 3:1 against their background. Check new colour pairs before merge.
+- **Focus (2.4.7, 2.4.11).** A visible 2 px indigo `:focus-visible` ring on every interactive element, never hidden by the mini player, bottom nav or sticky headers: add scroll padding equal to their height.
+- **Target size (2.5.8).** AA requires 24 px; we keep 44 px for touch targets. Dense desktop tables may drop to 32 px, never below 24 px. [ASSUMPTION]
+- **Pointer gestures and dragging (2.5.1, 2.5.7).** Swipe to skip has button alternatives (next and previous). Dragging the progress bar has tap-to-seek and keyboard alternatives. Swiping a sheet down has the handle tap, Escape and back.
+- **Motion (2.2.2, 2.3.3).** Moving content (bars, spin, shimmer) is tied to playback or loading: pausing playback stops it, and none runs over 5 s without a user-started reason. With `prefers-reduced-motion: reduce`, every effect falls back as listed in the Motion table.
+- **Screen readers (4.1.2, 4.1.3).**
+  - The play button is a real `<button>` with `aria-label` “Play {title}” or “Pause {title}”.
+  - The mini player is a labelled region, “Now playing”.
+  - Now-playing bars are `aria-hidden`; the row exposes “Now playing” in text for screen readers.
+  - Toasts announce through `role="status"`.
+  - Bottom sheets and the full player are modal dialogs with a focus trap, an accessible name, and focus returned on close.
+  - The progress bar is a `slider` with value text “1:04 of 2:48”.
+- **Generated covers** are decorative (`alt=""`), because the title is always shown beside them. Real artwork that adds no information is also `alt=""`.
+- **Reflow and zoom (1.4.10, 1.4.4).** It works at 320 px wide and at 200% text zoom, with no clipped controls in the mini player or sheets.
+
+## Inspiration & Anti-patterns
+
+- **Kept from today's app:** the calm shadcn layout, slate neutrals and system font. The refresh adds identity, not a new app.
+- **Chosen on the canvas:** the seven-bars logo (B), Evolved theme touches, the mobile-first motion set, and record peek driven by play, not hover.
+- **Rejected:**
+  - The cover hover lift: hover-only, and generic.
+  - The creative extras: living logo, pull-to-refresh bars, colour flood, bar burst, seven-day Weekly Wrap animation.
+  - All Round 1 and Round 2 directions: full re-skins that lose what works today.
+
+## Key Flows
+
+### Flow 1 — Play from the library (a listener on a phone, commuting)
+
+1. The listener opens My Library. A skeleton shimmer shows, then rows fade up in a short stagger, with generated covers where artwork is missing.
+2. They tap a track row. It presses in, the title turns brand-ink, and now-playing bars appear.
+3. The mini player rises above the bottom nav and playback starts.
+4. **Climax:** bars moving on the row and in the mini player confirm, at a glance, that their music is playing.
+
+Failure:
+
+- Autoplay is blocked: the player shows “Tap play to start.” and the play button pulses once. One tap starts playback.
+- The track is unavailable offline: the row is dimmed and says “Not available offline.” Nothing starts.
+
+### Flow 2 — Skip and open the full player (same listener, mid-queue)
+
+1. The listener swipes the mini player left. The card follows the finger, passes the threshold and the next track slides in.
+2. They tap the mini player. The full player sheet slides up.
+3. The record slides out from behind the cover and starts spinning.
+4. They pause. The spin stops and the play/pause icon morphs with a ring pulse.
+5. **Climax:** the full player feels like handling a record they own.
+6. They swipe down on the handle and the sheet returns to the mini player.
+
+Failure:
+
+- A swipe below the threshold snaps back with no skip.
+- The end of the queue: a swipe left snaps back and the next button is disabled.
+
+### Flow 3 — Add to a playlist (listener, after a good track)
+
+1. On the track row or in the full player, they tap ⋯ and then “Add to playlist”. A bottom sheet slides up over a dimmed backdrop.
+2. They tap a playlist. The sheet closes and the toast rises: check pop, then “Added to “{playlist}”.”
+3. **Climax:** instant, clear confirmation without leaving the music.
+
+Failure:
+
+- The track is already in the playlist: “Already in “{playlist}”.” with no duplicate.
+- A network error: “Couldn't add it. Try again.” with Retry; the sheet stays closed.
