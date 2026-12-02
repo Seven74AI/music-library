@@ -2,4 +2,5 @@
 # Do not reformat: edits break the lockfile hashes and `npx skills update`.
 .claude/skills/
 .agents/skills/
+.hermes/skills/
 skills-lock.json
