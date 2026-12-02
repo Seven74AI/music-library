@@ -11,12 +11,12 @@ export const meta: Route.MetaFunction = () => [
 export default function TermsOfServiceRoute() {
   return (
     <main className="mx-auto max-w-2xl px-6 py-12">
-      <h1 className="text-3xl font-bold">Terms of Service</h1>
+      <h1 className="heading-page">Terms of Service</h1>
       <p className="mt-2 text-sm text-muted-foreground">Last updated: October 2026</p>
 
       <div className="mt-8 space-y-6 text-sm leading-relaxed">
         <section>
-          <h2 className="text-lg font-semibold">Acceptance</h2>
+          <h2 className="heading-section">Acceptance</h2>
           <p className="mt-2">
             By creating an account you agree to these terms. If you do not agree, do not use the
             service.
@@ -24,7 +24,7 @@ export default function TermsOfServiceRoute() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold">Your content</h2>
+          <h2 className="heading-section">Your content</h2>
           <p className="mt-2">
             You retain rights to the music metadata and playlists you create. You are responsible
             for ensuring that any content you upload (including YouTube cookies and audio files) is
@@ -33,7 +33,7 @@ export default function TermsOfServiceRoute() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold">Acceptable use</h2>
+          <h2 className="heading-section">Acceptable use</h2>
           <p className="mt-2">
             Do not use the service to infringe copyright, circumvent access controls, or engage in
             unlawful activity. We may suspend accounts that violate these terms.
@@ -41,7 +41,7 @@ export default function TermsOfServiceRoute() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold">Availability</h2>
+          <h2 className="heading-section">Availability</h2>
           <p className="mt-2">
             The service is provided "as is" and may change or be discontinued. We are not liable for
             data loss beyond what is required by law.
@@ -49,7 +49,7 @@ export default function TermsOfServiceRoute() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold">Changes</h2>
+          <h2 className="heading-section">Changes</h2>
           <p className="mt-2">We may update these terms; material changes will be posted here.</p>
         </section>
       </div>

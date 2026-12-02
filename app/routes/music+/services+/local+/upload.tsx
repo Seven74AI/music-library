@@ -384,7 +384,7 @@ export default function LocalUploadPage() {
             </Link>
           </Button>
         </div>
-        <h1 className="text-3xl font-bold">Upload Audio Files</h1>
+        <h1 className="heading-page">Upload Audio Files</h1>
         <p className="text-muted-foreground mt-2">
           Upload audio files or ZIP archives from your computer to add them to your library
         </p>
@@ -569,7 +569,7 @@ function UploadAccessDenied403({
   return (
     <div className="flex flex-col items-center justify-center gap-4 p-8">
       <Icon name="lock-closed" className="h-12 w-12 text-destructive" />
-      <h1 className="text-2xl font-bold">Access Denied</h1>
+      <h1 className="heading-page">Access Denied</h1>
       <p className="text-muted-foreground">
         {isRouteErrorResponse(error) && error.data?.message
           ? error.data.message

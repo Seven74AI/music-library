@@ -19,7 +19,7 @@ export function DesktopNav({ signedIn }: { signedIn: boolean }) {
             cn(
               "rounded-md px-2.5 py-1.5 text-sm font-medium whitespace-nowrap transition-colors",
               isActive
-                ? "bg-accent text-foreground"
+                ? "bg-brand-tint text-brand-ink"
                 : "text-muted-foreground hover:bg-accent hover:text-foreground",
             )
           }

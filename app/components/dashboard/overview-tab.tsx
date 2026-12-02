@@ -87,7 +87,7 @@ export function OverviewTab({
       </div>
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Field completeness</CardTitle>
+          <CardTitle>Field completeness</CardTitle>
           <CardDescription>Share of tracks with each field filled in.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -98,7 +98,7 @@ export function OverviewTab({
                 <span>{field.percent}%</span>
               </div>
               <div className="h-2 rounded bg-muted">
-                <div className="h-2 rounded bg-primary" style={{ width: `${field.percent}%` }} />
+                <div className="h-2 rounded bg-foreground" style={{ width: `${field.percent}%` }} />
               </div>
             </div>
           ))}
@@ -107,7 +107,7 @@ export function OverviewTab({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card data-testid="problem-tracks">
           <CardHeader>
-            <CardTitle className="text-lg">Problem tracks</CardTitle>
+            <CardTitle>Problem tracks</CardTitle>
             <CardDescription>
               Ten tracks with the most missing fields and open queue items.
             </CardDescription>
@@ -134,7 +134,7 @@ export function OverviewTab({
       </div>
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Live feed</CardTitle>
+          <CardTitle>Live feed</CardTitle>
           <CardDescription>The latest curator actions. Refreshes every 30 seconds.</CardDescription>
         </CardHeader>
         <CardContent>

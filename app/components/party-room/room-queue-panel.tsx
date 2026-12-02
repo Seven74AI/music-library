@@ -214,7 +214,7 @@ function RoomQueuePanelBody({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Room queue</h2>
+        <h2 className="heading-section">Room queue</h2>
         <span className="text-xs text-muted-foreground">{trackCountLabel(room.queue.length)}</span>
       </div>
 

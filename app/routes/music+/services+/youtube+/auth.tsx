@@ -97,7 +97,7 @@ export default function YouTubeAuthPage() {
         <div className="flex items-center gap-4">
           <img src="/logos/youtube.svg" alt="YouTube logo" className="w-8 h-8" />
           <div>
-            <h1 className="text-3xl font-bold">Connect YouTube Account</h1>
+            <h1 className="heading-page">Connect YouTube Account</h1>
             <p className="text-muted-foreground mt-1">
               Connect your YouTube account to sync and manage your playlists
             </p>

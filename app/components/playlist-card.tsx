@@ -95,8 +95,7 @@ export function PlaylistCard({
     <div className={cn("min-w-0", variant === "list" ? "flex-1" : "space-y-0.5")}>
       <h3
         className={cn(
-          "truncate font-semibold text-foreground group-hover:text-primary transition-colors",
-          variant === "list" ? "text-sm sm:text-base" : "text-sm",
+          "heading-card truncate text-foreground group-hover:text-primary transition-colors",
         )}
       >
         {title}

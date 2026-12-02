@@ -33,7 +33,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export default function SqliteCacheValueRoute({ loaderData }: Route.ComponentProps) {
   return (
     <div className="container">
-      <h1 className="text-h1">SQLite cache value</h1>
+      <h1 className="heading-page">SQLite cache value</h1>
       <p className="text-muted-foreground font-mono text-body-sm">{loaderData.cacheKey}</p>
       <pre className="font-mono text-body-sm overflow-auto">
         {JSON.stringify(loaderData.value, null, 2)}

@@ -204,7 +204,7 @@ export default function YouTubeSyncedPlaylistsPage() {
         <div className="flex items-center gap-4">
           <img src="/logos/youtube.svg" alt="YouTube logo" className="w-8 h-8" />
           <div>
-            <h1 className="text-3xl font-bold">Synced YouTube Playlists</h1>
+            <h1 className="heading-page">Synced YouTube Playlists</h1>
             <p className="text-muted-foreground mt-1">Manage your synchronized YouTube playlists</p>
           </div>
         </div>
@@ -315,7 +315,7 @@ export default function YouTubeSyncedPlaylistsPage() {
                     </div>
                   )}
                   <div className="flex-1 min-w-0">
-                    <CardTitle className="text-lg line-clamp-2 mb-1">{playlist.title}</CardTitle>
+                    <CardTitle className="line-clamp-2 mb-1">{playlist.title}</CardTitle>
                     <CardDescription className="line-clamp-2">
                       {playlist.description || "No description"}
                     </CardDescription>

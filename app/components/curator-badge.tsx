@@ -8,7 +8,7 @@ export function CuratorBadges({ badges }: { badges?: CuratorBadgeSummary[] }) {
         <span
           key={badge.type}
           title={badge.label}
-          className="inline-flex min-h-6 items-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+          className="inline-flex min-h-6 items-center rounded-full bg-foreground/10 px-2 py-0.5 text-xs font-medium text-foreground"
         >
           {badge.label}
         </span>

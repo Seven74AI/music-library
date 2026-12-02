@@ -50,7 +50,7 @@ export function ActivityTab({ initial }: { initial: ActivityResult }) {
     <section>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-xl font-semibold">Activity</h2>
+          <h2 className="heading-section">Activity</h2>
           <p className="text-sm text-muted-foreground">
             Edits, merges, and splits across the library.
           </p>

@@ -37,7 +37,7 @@ export default function ReportsPage() {
   return (
     <div className="container mx-auto max-w-3xl px-4 py-8">
       <div className="mb-6">
-        <h1 className="text-3xl font-bold">My reports</h1>
+        <h1 className="heading-page">My reports</h1>
         <p className="text-muted-foreground">
           Reports and flags you filed. Each one names the track, artist, or album and states the
           matter. Curators work them from the review queue.

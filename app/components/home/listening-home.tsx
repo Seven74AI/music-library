@@ -55,10 +55,10 @@ export function ListeningHome({
       <GotACodeJoin className="mb-10" />
 
       <section className="mb-10">
-        <Card className="overflow-hidden border-2 border-primary/20 bg-gradient-to-br from-primary/5 to-primary/10">
+        <Card className="overflow-hidden border-2 border-brand-ink/20 bg-brand-tint">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-2xl">
-              <Icon name="globe" className="h-6 w-6 text-primary" />
+            <CardTitle className="flex items-center gap-2 text-brand-ink">
+              <Icon name="globe" className="h-6 w-6 text-brand-ink" />
               Explore Music
             </CardTitle>
             <CardDescription>Discover popular tracks from the global library</CardDescription>
@@ -80,7 +80,7 @@ export function ListeningHome({
 
       <section className="mb-10">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xl font-semibold">Recently added</h2>
+          <h2 className="heading-section">Recently added</h2>
           <Link to="/library" className="text-sm text-muted-foreground hover:underline">
             View all
           </Link>
@@ -107,7 +107,7 @@ export function ListeningHome({
 
       <section className="mb-10">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xl font-semibold">Recent playlists</h2>
+          <h2 className="heading-section">Recent playlists</h2>
           <Link to="/playlists" className="text-sm text-muted-foreground hover:underline">
             View all
           </Link>
@@ -116,7 +116,7 @@ export function ListeningHome({
       </section>
 
       <section>
-        <h2 className="mb-4 text-xl font-semibold">Overview</h2>
+        <h2 className="heading-section mb-4">Overview</h2>
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

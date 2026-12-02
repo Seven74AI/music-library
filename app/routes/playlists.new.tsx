@@ -77,7 +77,7 @@ export default function PlaylistsNewRoute({ loaderData: _loaderData }: Route.Com
   return (
     <div className="max-w-2xl mx-auto">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold">Create New Playlist</h1>
+        <h1 className="heading-page">Create New Playlist</h1>
         <p className="text-muted-foreground">Organize your music into custom playlists.</p>
       </div>
 

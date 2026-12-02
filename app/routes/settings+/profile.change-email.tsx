@@ -115,7 +115,7 @@ export default function ChangeEmailIndex({ loaderData, actionData }: Route.Compo
   const isPending = useIsPending();
   return (
     <div>
-      <h1 className="text-h1">Change Email</h1>
+      <h1 className="heading-page">Change Email</h1>
       <p>You will receive an email at the new email address to confirm.</p>
       <p>An email notice will also be sent to your old address {loaderData.user.email}.</p>
       <div className="mx-auto mt-5 max-w-sm">

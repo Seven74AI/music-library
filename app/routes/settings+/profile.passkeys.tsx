@@ -119,7 +119,7 @@ export default function Passkeys({ loaderData }: Route.ComponentProps) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex justify-between gap-4">
-        <h1 className="text-h1">Passkeys</h1>
+        <h1 className="heading-page">Passkeys</h1>
         <form action={handlePasskeyRegistration}>
           <Button type="submit" variant="secondary" className="flex items-center gap-2">
             <Icon name="plus">Register new passkey</Icon>

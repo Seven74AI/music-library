@@ -14,7 +14,7 @@ export function OfflineUnavailableView({
   return (
     <div className="mx-auto max-w-lg text-center">
       <Icon name="download" className="mx-auto mb-4 h-10 w-10 text-muted-foreground" />
-      <h1 className="text-2xl font-semibold">{title}</h1>
+      <h1 className="heading-page">{title}</h1>
       <p className="text-muted-foreground mt-3">{description}</p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <Button asChild>

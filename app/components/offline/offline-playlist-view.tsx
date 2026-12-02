@@ -45,7 +45,7 @@ export function OfflinePlaylistView({
     <div className="space-y-6">
       <div>
         <p className="text-muted-foreground mb-2 text-sm">Offline playlist</p>
-        <h1 className="text-3xl font-bold">{title}</h1>
+        <h1 className="heading-page">{title}</h1>
         {description ? <p className="text-muted-foreground mt-2">{description}</p> : null}
         <p className="text-muted-foreground mt-2 text-sm">
           {tracks.length} downloaded track{tracks.length === 1 ? "" : "s"}

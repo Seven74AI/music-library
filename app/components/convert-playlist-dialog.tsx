@@ -261,7 +261,7 @@ export function ConvertPlaylistDialog({ playlistId, playlistTitle }: ConvertPlay
                         type="button"
                         onClick={() => handleAdd(playlist.id)}
                         disabled={isBusy}
-                        className="w-full text-left px-3 py-2 rounded hover:bg-accent transition-colors disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                        className="w-full text-left px-3 py-2 rounded hover:bg-accent transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                       >
                         <div className="font-medium text-sm">{playlist.title}</div>
                         <div className="text-xs text-muted-foreground">

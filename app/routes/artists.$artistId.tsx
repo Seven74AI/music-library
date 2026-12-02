@@ -209,7 +209,7 @@ export default function ArtistRoute({ loaderData }: Route.ComponentProps) {
 
         {artist.albums.length > 0 ? (
           <section className="mb-8">
-            <h2 className="mb-4 text-xl font-semibold">Albums ({artist.albums.length})</h2>
+            <h2 className="heading-section mb-4">Albums ({artist.albums.length})</h2>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
               {artist.albums.map((album) => (
                 <AlbumCard
@@ -227,7 +227,7 @@ export default function ArtistRoute({ loaderData }: Route.ComponentProps) {
 
         {tracks.length > 0 ? (
           <section>
-            <h2 className="mb-4 text-xl font-semibold">Tracks ({artist.trackCount})</h2>
+            <h2 className="heading-section mb-4">Tracks ({artist.trackCount})</h2>
             <div role="list" aria-label={`Tracks by ${artist.name}`}>
               {tracks.map((track, index) => (
                 <TrackListItem
@@ -282,7 +282,7 @@ export default function ArtistRoute({ loaderData }: Route.ComponentProps) {
 
         {canFlagForReview && user ? (
           <section className="mt-10">
-            <h2 className="mb-4 text-xl font-semibold">Curator notes</h2>
+            <h2 className="heading-section mb-4">Curator notes</h2>
             <CuratorNotes entityType="artist" entityId={artist.id} currentUserId={user.id} />
           </section>
         ) : null}

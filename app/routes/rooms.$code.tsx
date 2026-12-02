@@ -357,7 +357,7 @@ function RoomStatusMessage({ ended }: { ended: boolean }) {
 function InvalidRoomCode() {
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-md flex-col items-center justify-center gap-4 px-4 text-center">
-      <h1 className="text-xl font-semibold">Invalid room code</h1>
+      <h1 className="heading-page">Invalid room code</h1>
       <p className="text-sm text-muted-foreground">{ROOM_CODE_ALPHABET_COPY}</p>
       <Link to="/" className="text-sm underline underline-offset-4">
         Back home

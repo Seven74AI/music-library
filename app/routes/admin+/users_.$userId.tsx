@@ -256,7 +256,7 @@ export default function AdminUserDetailRoute({ loaderData, actionData }: Route.C
       </p>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-h1">{user.username}</h1>
+          <h1 className="heading-page">{user.username}</h1>
           <p className="text-muted-foreground text-sm">
             {user.email}
             {user.name ? ` · ${user.name}` : ""}
@@ -465,7 +465,7 @@ function Admin403() {
   return (
     <div className="flex flex-col items-center gap-2 py-12">
       <Icon name="avatar" className="text-body-2xl" />
-      <h1 className="text-h1">403</h1>
+      <h1 className="heading-page">403</h1>
       <p>You must be an admin to view this page.</p>
     </div>
   );
@@ -480,7 +480,7 @@ function AdminUser404StatusHandler({
   const message = typeof error?.data === "string" ? error.data : "User not found";
   return (
     <div className="flex flex-col items-center gap-2 py-12">
-      <h1 className="text-h1">404</h1>
+      <h1 className="heading-page">404</h1>
       <p>{message}</p>
       <Link to="/admin/users" className="underline">
         Back to users

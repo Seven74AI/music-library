@@ -189,7 +189,7 @@ export default function MissingCoversRoute({ loaderData, actionData }: Route.Com
     <div className="container py-8">
       <div className="flex flex-wrap items-end justify-between gap-4 mb-4">
         <div>
-          <h1 className="text-h1">Admin Cover Management</h1>
+          <h1 className="heading-page">Admin Cover Management</h1>
           <p className="text-muted-foreground mt-1 text-sm">
             Monitor and improve cover image quality.{" "}
             <Link to="/admin" className="underline">
@@ -557,7 +557,7 @@ function Admin403() {
   return (
     <div className="flex flex-col items-center gap-2 py-12">
       <Icon name="avatar" className="text-body-2xl" />
-      <h1 className="text-h1">403</h1>
+      <h1 className="heading-page">403</h1>
       <p>You must be an admin to view this page.</p>
     </div>
   );

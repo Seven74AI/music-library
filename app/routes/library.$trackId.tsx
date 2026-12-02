@@ -228,32 +228,32 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const noRelatedTracks: RelatedTrackRow[] = [];
   const [playlists, containingPlaylists, albumTracks, artistTracks, karaokeVersionId] =
     await Promise.all([
-    loadUserPlaylists(userId),
-    prisma.userPlaylist.findMany({
-      where: {
-        ownerId: userId,
-        deletedAt: null,
-        tracks: { some: { trackId: trackRaw.id } },
-      },
-      select: { id: true, title: true },
-      orderBy: { title: "asc" },
-    }),
-    trackRaw.albumId
-      ? prisma.track.findMany({
-          where: { albumId: trackRaw.albumId, id: { not: trackRaw.id } },
-          orderBy: [{ trackNumber: "asc" }, { title: "asc" }],
-          take: RELATED_TRACK_LIMIT,
-          select: relatedSelect,
-        })
-      : noRelatedTracks,
-    prisma.track.findMany({
-      where: { artistId: trackRaw.artistId, id: { not: trackRaw.id } },
-      orderBy: { title: "asc" },
-      take: RELATED_TRACK_LIMIT,
-      select: relatedSelect,
-    }),
-    loadKaraokeEditorVersionId(trackRaw.id),
-  ]);
+      loadUserPlaylists(userId),
+      prisma.userPlaylist.findMany({
+        where: {
+          ownerId: userId,
+          deletedAt: null,
+          tracks: { some: { trackId: trackRaw.id } },
+        },
+        select: { id: true, title: true },
+        orderBy: { title: "asc" },
+      }),
+      trackRaw.albumId
+        ? prisma.track.findMany({
+            where: { albumId: trackRaw.albumId, id: { not: trackRaw.id } },
+            orderBy: [{ trackNumber: "asc" }, { title: "asc" }],
+            take: RELATED_TRACK_LIMIT,
+            select: relatedSelect,
+          })
+        : noRelatedTracks,
+      prisma.track.findMany({
+        where: { artistId: trackRaw.artistId, id: { not: trackRaw.id } },
+        orderBy: { title: "asc" },
+        take: RELATED_TRACK_LIMIT,
+        select: relatedSelect,
+      }),
+      loadKaraokeEditorVersionId(trackRaw.id),
+    ]);
 
   const { userTracks, servicePlaylistTracks, audioFiles, ...trackRest } = trackRaw;
   const isInUserLibrary = userTracks.length > 0;
@@ -598,7 +598,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
         <div className="flex flex-col gap-10">
           {hasAudio ? (
             <section>
-              <h2 className="mb-4 text-xl font-semibold">Audio</h2>
+              <h2 className="heading-section mb-4">Audio</h2>
               <ul className="divide-y rounded-lg border">
                 {audioFiles.map((file) => (
                   <li
@@ -621,7 +621,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
 
           {facts.length > 0 ? (
             <section>
-              <h2 className="mb-4 text-xl font-semibold">Details</h2>
+              <h2 className="heading-section mb-4">Details</h2>
               <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {facts.map((fact) => (
                   <div key={fact.label}>
@@ -635,7 +635,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
 
           {lyrics ? (
             <section>
-              <h2 className="mb-4 text-xl font-semibold">Lyrics</h2>
+              <h2 className="heading-section mb-4">Lyrics</h2>
               <p className="max-h-80 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed">
                 {lyrics}
               </p>
@@ -644,7 +644,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
 
           {containingPlaylists.length > 0 ? (
             <section>
-              <h2 className="mb-4 text-xl font-semibold">In your playlists</h2>
+              <h2 className="heading-section mb-4">In your playlists</h2>
               <ul className="flex flex-col gap-2">
                 {containingPlaylists.map((playlist) => (
                   <li key={playlist.id}>
@@ -660,7 +660,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
           {related && related.tracks.length > 0 && relatedHref && relatedContext ? (
             <section>
               <div className="mb-4 flex items-baseline justify-between gap-4">
-                <h2 className="text-xl font-semibold">More from {related.name || "this artist"}</h2>
+                <h2 className="heading-section">More from {related.name || "this artist"}</h2>
                 <Link to={relatedHref} className="shrink-0 text-sm font-medium hover:underline">
                   See all
                 </Link>
@@ -693,7 +693,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
 
           {canCurate && user ? (
             <section>
-              <h2 className="mb-4 text-xl font-semibold">Curator notes</h2>
+              <h2 className="heading-section mb-4">Curator notes</h2>
               <CuratorNotes entityType="track" entityId={track.id} currentUserId={user.id} />
             </section>
           ) : null}

@@ -117,7 +117,7 @@ export default function DownloadsRoute({
     <main className="py-8">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-3xl font-bold">Downloads</h1>
+          <h1 className="heading-page">Downloads</h1>
           <p className="text-muted-foreground mt-2">
             {downloadedCount} downloaded · {queueOnlyCount} auto-cached · {usedMb} MB
             {quotaMb ? ` of ~${quotaMb} MB` : ""} on this device.

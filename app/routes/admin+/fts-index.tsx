@@ -167,7 +167,7 @@ export default function FtsIndexPage({ loaderData }: Route.ComponentProps) {
 
   return (
     <div className="py-8">
-      <h1 className="mb-2 text-2xl font-bold">FTS5 Index Management</h1>
+      <h1 className="heading-page mb-2">FTS5 Index Management</h1>
       <p className="mb-8 text-sm text-muted-foreground">
         Rebuild FTS5 full-text search indexes when search results are stale or missing.
       </p>
@@ -255,7 +255,7 @@ export default function FtsIndexPage({ loaderData }: Route.ComponentProps) {
 
       {/* Rebuild All */}
       <div className="rounded-lg border p-6">
-        <h2 className="mb-2 text-lg font-semibold">Rebuild All Indexes</h2>
+        <h2 className="heading-section mb-2">Rebuild All Indexes</h2>
         <p className="mb-4 text-sm text-muted-foreground">
           Rebuilds tracks, albums, and artists FTS5 indexes in sequence.
         </p>
