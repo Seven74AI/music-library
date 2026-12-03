@@ -1,57 +1,65 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "#app/components/ui/button.tsx";
 import {
-  addLine,
-  addWord,
+  addFirstWord,
+  addWordTimed,
   deleteWord,
   editWordText,
+  joinWithNextLine,
   mergeWithNext,
   moveWordToLine,
-  nudgeWord,
+  nudgeWordClamped,
   removeLine,
   setWordTime,
   splitLine,
 } from "#app/features/track-video/karaoke-edit.ts";
 import { type KaraokeLines } from "#app/features/track-video/karaoke-lines.ts";
+import { formatTime, parseTime } from "./karaoke-format.ts";
 
 const NUDGE = 0.05;
 
-export function formatTime(t: number): string {
-  const total = Math.max(0, t);
-  const m = Math.floor(total / 60);
-  const s = total - m * 60;
-  return `${String(m).padStart(2, "0")}:${s.toFixed(2).padStart(5, "0")}`;
-}
+/** Height for every selected-word editor control: roomy on phones and touch, compact on desktop. */
+const CONTROL_H = "h-11 sm:h-8 pointer-coarse:h-11";
+const INPUT = `border-input bg-background rounded border px-2 text-sm ${CONTROL_H}`;
 
-/** Number input that commits on blur / Enter and re-syncs from props. */
+/** `mm:ss.cc` text input that commits on blur / Enter, reverts invalid text and re-syncs from props. */
 function TimeInput({
+  id,
   label,
+  title,
   value,
   onCommit,
 }: {
+  id: string;
   label: string;
+  title: string;
   value: number;
   onCommit: (n: number) => void;
 }) {
-  const [text, setText] = useState(String(value));
+  const [text, setText] = useState(formatTime(value));
   useEffect(() => {
-    setText(String(value));
+    setText(formatTime(value));
   }, [value]);
   const commit = () => {
-    const n = Number.parseFloat(text);
-    if (Number.isFinite(n)) {
+    // The displayed (rounded) text is not an edit: committing it would round the time.
+    if (text === formatTime(value)) return;
+    const n = parseTime(text);
+    if (n !== null && Number.isFinite(n)) {
       if (n !== value) onCommit(n);
+      else setText(formatTime(value));
     } else {
-      setText(String(value));
+      setText(formatTime(value));
     }
   };
   return (
     <input
+      id={id}
       aria-label={label}
-      type="number"
-      step="0.01"
-      min="0"
-      className="border-input bg-background w-20 rounded border px-1 py-0.5 text-sm"
+      title={title}
+      type="text"
+      spellCheck={false}
+      autoComplete="off"
+      className={`${INPUT} w-24 font-mono tabular-nums`}
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
@@ -65,15 +73,24 @@ function TimeInput({
   );
 }
 
-function IconButton({
+/** Outline button with visible text; `label` stays the accessible name, `title` explains it. */
+function EditorButton({
   label,
+  title,
   onClick,
   disabled,
+  tabIndex,
+  className = CONTROL_H,
   children,
+  "aria-expanded": expanded,
 }: {
   label: string;
+  title: string;
   onClick: () => void;
   disabled?: boolean;
+  tabIndex?: number;
+  className?: string;
+  "aria-expanded"?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -81,14 +98,100 @@ function IconButton({
       type="button"
       size="sm"
       variant="outline"
-      className="h-6 px-1.5 text-xs"
+      className={`gap-1 px-2 text-xs ${className}`}
       aria-label={label}
-      title={label}
+      title={title}
       disabled={disabled}
+      tabIndex={tabIndex}
+      aria-expanded={expanded}
       onClick={onClick}
     >
       {children}
     </Button>
+  );
+}
+
+/** A decorative symbol in front of a button's text. */
+function Icon({ children }: { children: string }) {
+  return <span aria-hidden="true">{children}</span>;
+}
+
+/** A labelled group of the selected-word editor, with a small visible heading. */
+function EditorGroup({ name, children }: { name: string; children: React.ReactNode }) {
+  return (
+    <div role="group" aria-label={name} className="flex flex-col gap-1">
+      <span className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        {name}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+/** Text field + Add/Cancel for a new word: Enter adds, Escape cancels; blank text can't be added. */
+function NewWordForm({
+  label,
+  submitLabel,
+  disabled,
+  autoFocus,
+  onAdd,
+  onCancel,
+}: {
+  label: string;
+  submitLabel: string;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  onAdd: (text: string) => void;
+  onCancel?: () => void;
+}) {
+  const [text, setText] = useState("");
+  const blank = text.trim() === "";
+  const add = () => {
+    if (blank || disabled) return;
+    onAdd(text);
+    setText("");
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <input
+        aria-label={label}
+        maxLength={100}
+        autoFocus={autoFocus}
+        className={`${INPUT} w-32`}
+        value={text}
+        disabled={disabled}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            add();
+          } else if (e.key === "Escape" && onCancel) {
+            e.preventDefault();
+            onCancel();
+          }
+        }}
+      />
+      <Button
+        type="button"
+        size="sm"
+        className={`px-3 text-xs ${CONTROL_H}`}
+        disabled={disabled || blank}
+        onClick={add}
+      >
+        {submitLabel}
+      </Button>
+      {onCancel ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className={`px-3 text-xs ${CONTROL_H}`}
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -97,15 +200,48 @@ export function KaraokeLineList({
   selected,
   onSelect,
   onEdit,
+  getPlayhead,
   disabled,
+  problem,
 }: {
   lines: KaraokeLines;
   selected: { l: number; w: number } | null;
   onSelect: (l: number, w: number) => void;
-  onEdit: (next: KaraokeLines) => void;
+  /**
+   * Apply an edit. `coalesceKey` groups consecutive edits into one undo step
+   * (typing into the Word input passes `text:l:w`); `select` selects that slot
+   * afterwards (a new or moved word).
+   */
+  onEdit: (next: KaraokeLines, coalesceKey?: string, select?: { l: number; w: number }) => void;
+  /** Current audio time, where a first word starts. */
+  getPlayhead: () => number;
   disabled?: boolean;
+  /** A validation problem to show inside line `l`'s box (word `w` when word-level). */
+  problem?: { l: number; w?: number; message: string } | null;
 }) {
   const sel = selected && lines[selected.l]?.[selected.w] ? selected : null;
+  /** Which side of the selected word the new-word form adds to; closes when the selection moves. */
+  const [adding, setAdding] = useState<"before" | "after" | null>(null);
+  const selKey = sel ? `${sel.l}:${sel.w}` : "";
+  const [addingFor, setAddingFor] = useState(selKey);
+  if (addingFor !== selKey) {
+    setAddingFor(selKey);
+    setAdding(null);
+  }
+  const hasWords = lines.some((line) => line.length > 0);
+  /** Where focus goes once the new-word form closes (it unmounts with the focused input). */
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusAfterRef = useRef<string | null>(null);
+  useEffect(() => {
+    const target = focusAfterRef.current;
+    if (!target) return;
+    focusAfterRef.current = null;
+    listRef.current?.querySelector<HTMLElement>(target)?.focus();
+  });
+  // Roving tabindex: the word list is one tab stop (the selected chip, else the
+  // song's first chip); arrow keys move within it (editor shortcuts).
+  const firstLine = lines.findIndex((line) => line.length > 0);
+  const tabStop = sel ?? (firstLine >= 0 ? { l: firstLine, w: 0 } : null);
 
   function renderEditor(l: number, w: number) {
     const line = lines[l]!;
@@ -114,138 +250,196 @@ export function KaraokeLineList({
     return (
       <div
         data-testid="selected-word-editor"
-        className="bg-muted/40 mt-2 flex flex-wrap items-center gap-2 rounded p-2"
+        className="bg-muted/40 mt-2 flex flex-wrap items-start gap-x-6 gap-y-3 rounded p-2"
       >
-        <input
-          aria-label={`Word ${id}`}
-          className="border-input bg-background w-32 rounded border px-1 py-0.5 text-sm font-medium"
-          value={word.word}
-          disabled={disabled}
-          onChange={(e) => onEdit(editWordText(lines, l, w, e.target.value))}
-        />
-        <div className="flex items-center gap-1">
-          <IconButton
-            label={`Start earlier ${id}`}
+        <EditorGroup name="Timing">
+          {(["start", "end"] as const).map((field) => {
+            const name = field === "start" ? "Start" : "End";
+            const key = field === "start" ? "" : "Shift+";
+            return (
+              <div key={field} className="flex items-center gap-1">
+                <label className="w-10 text-xs" htmlFor={`${field}-time-${id}`}>
+                  {name}
+                </label>
+                <EditorButton
+                  label={`${name} earlier ${id}`}
+                  title={`${name} 50 ms earlier (${key}[)`}
+                  disabled={disabled}
+                  onClick={() => onEdit(nudgeWordClamped(lines, l, w, field, -NUDGE))}
+                >
+                  − 50 ms
+                </EditorButton>
+                <TimeInput
+                  id={`${field}-time-${id}`}
+                  label={`${name} ${id}`}
+                  title={`${name} time, mm:ss.cc (${field === "start" ? "S" : "E"} sets it to the playhead)`}
+                  value={word[field]}
+                  onCommit={(v) => onEdit(setWordTime(lines, l, w, field, v))}
+                />
+                <EditorButton
+                  label={`${name} later ${id}`}
+                  title={`${name} 50 ms later (${key}])`}
+                  disabled={disabled}
+                  onClick={() => onEdit(nudgeWordClamped(lines, l, w, field, NUDGE))}
+                >
+                  + 50 ms
+                </EditorButton>
+              </div>
+            );
+          })}
+        </EditorGroup>
+        <EditorGroup name="Word">
+          <div className="flex items-center gap-1">
+            <label className="w-10 text-xs" htmlFor={`word-text-${id}`}>
+              Text
+            </label>
+            <input
+              id={`word-text-${id}`}
+              aria-label={`Word ${id}`}
+              title="Word text (changes apply as you type)"
+              className={`${INPUT} w-36 font-medium`}
+              value={word.word}
+              disabled={disabled}
+              onChange={(e) => onEdit(editWordText(lines, l, w, e.target.value), `text:${l}:${w}`)}
+            />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            <EditorButton
+              label={`Add word before ${id}`}
+              title="Add a word before this one"
+              disabled={disabled}
+              aria-expanded={adding === "before"}
+              onClick={() => setAdding(adding === "before" ? null : "before")}
+            >
+              + Before
+            </EditorButton>
+            <EditorButton
+              label={`Add word after ${id}`}
+              title="Add a word after this one"
+              disabled={disabled}
+              aria-expanded={adding === "after"}
+              onClick={() => setAdding(adding === "after" ? null : "after")}
+            >
+              + After
+            </EditorButton>
+            <EditorButton
+              label={`Merge with next ${id}`}
+              title="Join this word with the next word in the line"
+              disabled={disabled || w === line.length - 1}
+              onClick={() => onEdit(mergeWithNext(lines, l, w))}
+            >
+              Merge with next
+            </EditorButton>
+            <EditorButton
+              label={`Delete word ${id}`}
+              title="Delete this word (an emptied line is removed too)"
+              disabled={disabled}
+              onClick={() => onEdit(deleteWord(lines, l, w))}
+            >
+              Delete
+            </EditorButton>
+          </div>
+        </EditorGroup>
+        <EditorGroup name="Line">
+          <div className="flex flex-wrap gap-1">
+            <EditorButton
+              label={`Break line here ${id}`}
+              title="Start a new line at this word"
+              disabled={disabled || w === 0}
+              onClick={() => onEdit(splitLine(lines, l, w))}
+            >
+              <Icon>⏎</Icon> Break line
+            </EditorButton>
+            <EditorButton
+              label={`Move to previous line ${id}`}
+              title="Move this word, and the words before it, to the end of the previous line"
+              disabled={disabled || l === 0}
+              onClick={() => {
+                const r = moveWordToLine(lines, l, w, "prev");
+                onEdit(r.lines, undefined, r.at);
+              }}
+            >
+              <Icon>↑</Icon> To previous line
+            </EditorButton>
+            <EditorButton
+              label={`Move to next line ${id}`}
+              title="Move this word, and the words after it, to the start of the next line"
+              disabled={disabled || l === lines.length - 1}
+              onClick={() => {
+                const r = moveWordToLine(lines, l, w, "next");
+                onEdit(r.lines, undefined, r.at);
+              }}
+            >
+              <Icon>↓</Icon> To next line
+            </EditorButton>
+          </div>
+        </EditorGroup>
+        {adding ? (
+          <NewWordForm
+            key={adding}
+            label="New word text"
+            submitLabel="Add"
             disabled={disabled}
-            onClick={() => onEdit(nudgeWord(lines, l, w, "start", -NUDGE))}
-          >
-            ◂
-          </IconButton>
-          <TimeInput
-            label={`Start ${id}`}
-            value={word.start}
-            onCommit={(v) => onEdit(setWordTime(lines, l, w, "start", v))}
+            autoFocus
+            onAdd={(text) => {
+              const r = addWordTimed(lines, l, w, adding, text);
+              focusAfterRef.current = '[data-word-chip][aria-pressed="true"]';
+              setAdding(null);
+              onEdit(r.lines, undefined, r.at);
+            }}
+            onCancel={() => {
+              const label = adding === "before" ? `Add word before ${id}` : `Add word after ${id}`;
+              focusAfterRef.current = `button[aria-label="${label}"]`;
+              setAdding(null);
+            }}
           />
-          <IconButton
-            label={`Start later ${id}`}
-            disabled={disabled}
-            onClick={() => onEdit(nudgeWord(lines, l, w, "start", NUDGE))}
-          >
-            ▸
-          </IconButton>
-        </div>
-        <div className="flex items-center gap-1">
-          <IconButton
-            label={`End earlier ${id}`}
-            disabled={disabled}
-            onClick={() => onEdit(nudgeWord(lines, l, w, "end", -NUDGE))}
-          >
-            ◂
-          </IconButton>
-          <TimeInput
-            label={`End ${id}`}
-            value={word.end}
-            onCommit={(v) => onEdit(setWordTime(lines, l, w, "end", v))}
-          />
-          <IconButton
-            label={`End later ${id}`}
-            disabled={disabled}
-            onClick={() => onEdit(nudgeWord(lines, l, w, "end", NUDGE))}
-          >
-            ▸
-          </IconButton>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          <IconButton
-            label={`Add word before ${id}`}
-            disabled={disabled}
-            onClick={() => onEdit(addWord(lines, l, w, "before"))}
-          >
-            +←
-          </IconButton>
-          <IconButton
-            label={`Add word after ${id}`}
-            disabled={disabled}
-            onClick={() => onEdit(addWord(lines, l, w, "after"))}
-          >
-            +→
-          </IconButton>
-          <IconButton
-            label={`Merge with next ${id}`}
-            disabled={disabled || w === line.length - 1}
-            onClick={() => onEdit(mergeWithNext(lines, l, w))}
-          >
-            Merge
-          </IconButton>
-          <IconButton
-            label={`Delete word ${id}`}
-            disabled={disabled}
-            onClick={() => onEdit(deleteWord(lines, l, w))}
-          >
-            Del
-          </IconButton>
-          <IconButton
-            label={`Break line before ${id}`}
-            disabled={disabled || w === 0}
-            onClick={() => onEdit(splitLine(lines, l, w))}
-          >
-            ⏎
-          </IconButton>
-          <IconButton
-            label={`Move to previous line ${id}`}
-            disabled={disabled || w !== 0 || l === 0}
-            onClick={() => onEdit(moveWordToLine(lines, l, w, "prev"))}
-          >
-            ↑
-          </IconButton>
-          <IconButton
-            label={`Move to next line ${id}`}
-            disabled={disabled || w !== line.length - 1 || l === lines.length - 1}
-            onClick={() => onEdit(moveWordToLine(lines, l, w, "next"))}
-          >
-            ↓
-          </IconButton>
-        </div>
+        ) : null}
       </div>
     );
   }
 
   return (
-    <div className="space-y-1">
+    <div ref={listRef} className="space-y-1">
       {lines.length === 0 ? <p className="text-muted-foreground text-sm">No lines yet.</p> : null}
+      {!hasWords ? (
+        <NewWordForm
+          label="First word text"
+          submitLabel="Add first word"
+          disabled={disabled}
+          onAdd={(text) =>
+            onEdit(addFirstWord(lines, text, getPlayhead()), undefined, { l: 0, w: 0 })
+          }
+        />
+      ) : null}
       {lines.map((line, l) => {
         const n = l + 1;
         const lineSelected = sel?.l === l;
         return (
-          <div key={l} className="rounded border px-2 py-1">
+          <div key={l} data-testid="karaoke-line" className="rounded border px-2 py-1">
             <div className="flex items-start gap-2">
-              <div className="flex w-24 shrink-0 items-center gap-1 pt-0.5 text-xs">
+              <div className="flex w-28 shrink-0 flex-wrap items-center gap-1 pt-0.5 text-xs">
                 <span className="font-medium">Line {n}</span>
-                <IconButton
-                  label={`Add line after ${n}`}
-                  disabled={disabled}
-                  onClick={() => onEdit(addLine(lines, l))}
+                <EditorButton
+                  label={`Join line ${n} with next`}
+                  title="Join this line with the next one"
+                  className="h-7"
+                  disabled={disabled || line.length === 0 || !lines[l + 1]?.length}
+                  // Only the selected line's Join is a tab stop, so tab order doesn't grow with the song.
+                  tabIndex={lineSelected ? 0 : -1}
+                  onClick={() => onEdit(joinWithNextLine(lines, l))}
                 >
-                  +
-                </IconButton>
+                  Join
+                </EditorButton>
                 {line.length === 0 ? (
-                  <IconButton
+                  <EditorButton
                     label={`Remove line ${n}`}
+                    title="Remove this empty line"
+                    className="h-7"
                     disabled={disabled}
                     onClick={() => onEdit(removeLine(lines, l))}
                   >
-                    ×
-                  </IconButton>
+                    Remove
+                  </EditorButton>
                 ) : null}
               </div>
               <div className="flex flex-wrap gap-1">
@@ -256,6 +450,8 @@ export function KaraokeLineList({
                       <button
                         type="button"
                         data-testid="word-chip"
+                        data-word-chip=""
+                        tabIndex={tabStop?.l === l && tabStop.w === w ? 0 : -1}
                         aria-pressed={isSel}
                         aria-label={`Select word ${n}.${w + 1}: ${word.word}`}
                         disabled={disabled}
@@ -278,6 +474,11 @@ export function KaraokeLineList({
                 })}
               </div>
             </div>
+            {problem?.l === l ? (
+              <p role="alert" className="text-destructive mt-1 text-sm">
+                {problem.message}
+              </p>
+            ) : null}
             {lineSelected ? renderEditor(sel!.l, sel!.w) : null}
           </div>
         );

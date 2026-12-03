@@ -1,10 +1,10 @@
 import { parseString } from "set-cookie-parser";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { casRepointCurrentVersion } from "#app/features/karaoke-generation/versions.server.ts";
 import {
-  getSessionExpirationDate,
-  sessionKey,
-} from "#app/utils/auth.server.ts";
+  casRepointCurrentVersion,
+  isKaraokeLockedByOther,
+} from "#app/features/karaoke-generation/versions.server.ts";
+import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import { createTrack, createUser } from "#tests/db-utils.ts";
@@ -34,9 +34,7 @@ async function createCookie() {
   });
   const authSession = await authSessionStorage.getSession();
   authSession.set(sessionKey, session.id);
-  const parsed = parseString(
-    await authSessionStorage.commitSession(authSession),
-  )!;
+  const parsed = parseString(await authSessionStorage.commitSession(authSession))!;
   return {
     cookie: new URLSearchParams({ [parsed.name]: parsed.value }).toString(),
     user,
@@ -61,8 +59,7 @@ function post(
 
 async function unwrap(result: unknown) {
   const r = result as { data?: any; init?: { status?: number } } | Response;
-  if (r instanceof Response)
-    return { status: r.status, body: (await r.json()) as any };
+  if (r instanceof Response) return { status: r.status, body: (await r.json()) as any };
   return { status: r.init?.status ?? 200, body: r.data as any };
 }
 
@@ -74,10 +71,7 @@ const LINES = [
   [],
 ];
 
-async function seedVersion(
-  trackId: string,
-  overrides: Record<string, unknown> = {},
-) {
+async function seedVersion(trackId: string, overrides: Record<string, unknown> = {}) {
   return prisma.trackKaraokeVersion.create({
     data: {
       trackId,
@@ -148,9 +142,9 @@ describe("save-edit", () => {
       createdBy: user.id,
     });
     expect(JSON.parse(created!.lines)).toEqual(LINES);
-    expect(
-      await prisma.trackKaraokeVersion.findUnique({ where: { id: source.id } }),
-    ).toEqual(before);
+    expect(await prisma.trackKaraokeVersion.findUnique({ where: { id: source.id } })).toEqual(
+      before,
+    );
   });
 
   test("rejects malformed lines and creates nothing", async () => {
@@ -159,7 +153,12 @@ describe("save-edit", () => {
     const source = await seedVersion(track.id);
     for (const lines of [
       "not json",
-      JSON.stringify([[{ word: "a", start: 5, end: 6 }, { word: "b", start: 1, end: 2 }]]),
+      JSON.stringify([
+        [
+          { word: "a", start: 5, end: 6 },
+          { word: "b", start: 1, end: 2 },
+        ],
+      ]),
       JSON.stringify([[{ word: "a", start: 2, end: 1 }]]),
       JSON.stringify({ nope: true }),
     ]) {
@@ -168,9 +167,7 @@ describe("save-edit", () => {
       );
       expect(res.status).toBe(400);
     }
-    expect(
-      await prisma.trackKaraokeVersion.count({ where: { trackId: track.id } }),
-    ).toBe(1);
+    expect(await prisma.trackKaraokeVersion.count({ where: { trackId: track.id } })).toBe(1);
   });
 
   test("404 for unknown version", async () => {
@@ -192,13 +189,9 @@ describe("save-edit", () => {
     const source = await seedVersion(track.id);
     const fields = { versionId: source.id, text: "x", lines: "[]" };
 
-    expect((await unwrap(await post(saveEdit, a.cookie, fields))).status).toBe(
-      200,
-    );
+    expect((await unwrap(await post(saveEdit, a.cookie, fields))).status).toBe(200);
     // same user may keep saving (lock is extended)
-    expect((await unwrap(await post(saveEdit, a.cookie, fields))).status).toBe(
-      200,
-    );
+    expect((await unwrap(await post(saveEdit, a.cookie, fields))).status).toBe(200);
     const blocked = await unwrap(await post(saveEdit, b.cookie, fields));
     expect(blocked.status).toBe(409);
     expect(
@@ -206,9 +199,41 @@ describe("save-edit", () => {
         where: { entityType: "karaoke_version", entityId: track.id },
       }),
     ).toBe(1);
-    expect(
-      await prisma.trackKaraokeVersion.count({ where: { trackId: track.id } }),
-    ).toBe(3); // source + 2 saves by A only
+    expect(await prisma.trackKaraokeVersion.count({ where: { trackId: track.id } })).toBe(3); // source + 2 saves by A only
+  });
+
+  test("isKaraokeLockedByOther: read-only check, false for the holder, true for anyone else", async () => {
+    const a = await createCookie();
+    const b = await createCookie();
+    const track = await createTrack("T");
+    const source = await seedVersion(track.id);
+    const lockCount = () =>
+      prisma.editLock.count({
+        where: { entityType: "karaoke_version", entityId: track.id },
+      });
+
+    // No lock yet: nobody is blocked, and checking never creates one.
+    expect(await isKaraokeLockedByOther(track.id, a.user.id)).toBe(false);
+    expect(await isKaraokeLockedByOther(track.id, b.user.id)).toBe(false);
+    expect(await lockCount()).toBe(0);
+
+    // A takes the lock by saving.
+    await post(saveEdit, a.cookie, {
+      versionId: source.id,
+      text: "x",
+      lines: "[]",
+    });
+    const before = await prisma.editLock.findFirstOrThrow({
+      where: { entityType: "karaoke_version", entityId: track.id },
+    });
+    expect(await isKaraokeLockedByOther(track.id, a.user.id)).toBe(false);
+    expect(await isKaraokeLockedByOther(track.id, b.user.id)).toBe(true);
+    // Still A's single lock, not extended or taken over by the checks.
+    const after = await prisma.editLock.findFirstOrThrow({
+      where: { entityType: "karaoke_version", entityId: track.id },
+    });
+    expect(await lockCount()).toBe(1);
+    expect(after).toEqual(before);
   });
 });
 
@@ -217,21 +242,17 @@ describe("mark-ready", () => {
     const { cookie } = await createCookie();
     const track = await createTrack("T");
     const v = await seedVersion(track.id);
-    const res = await unwrap(
-      await post(markReady, cookie, { versionId: v.id }),
-    );
+    const res = await unwrap(await post(markReady, cookie, { versionId: v.id }));
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       currentVersionId: v.id,
       previousVersionId: null,
     });
+    expect((await prisma.trackKaraokeVersion.findUnique({ where: { id: v.id } }))!.status).toBe(
+      "ready",
+    );
     expect(
-      (await prisma.trackKaraokeVersion.findUnique({ where: { id: v.id } }))!
-        .status,
-    ).toBe("ready");
-    expect(
-      (await prisma.trackKaraoke.findUnique({ where: { trackId: track.id } }))!
-        .currentVersionId,
+      (await prisma.trackKaraoke.findUnique({ where: { trackId: track.id } }))!.currentVersionId,
     ).toBe(v.id);
   });
 
@@ -241,13 +262,10 @@ describe("mark-ready", () => {
     const v1 = await seedVersion(track.id);
     const v2 = await seedVersion(track.id);
     await post(markReady, cookie, { versionId: v1.id });
-    const res = await unwrap(
-      await post(markReady, cookie, { versionId: v2.id }),
-    );
+    const res = await unwrap(await post(markReady, cookie, { versionId: v2.id }));
     expect(res.body.previousVersionId).toBe(v1.id);
     expect(
-      (await prisma.trackKaraoke.findUnique({ where: { trackId: track.id } }))!
-        .currentVersionId,
+      (await prisma.trackKaraoke.findUnique({ where: { trackId: track.id } }))!.currentVersionId,
     ).toBe(v2.id);
   });
 
@@ -257,19 +275,14 @@ describe("mark-ready", () => {
     const track = await createTrack("T");
     const v = await seedVersion(track.id);
     await post(saveEdit, a.cookie, { versionId: v.id, text: "x", lines: "[]" });
-    const res = await unwrap(
-      await post(markReady, b.cookie, { versionId: v.id }),
-    );
+    const res = await unwrap(await post(markReady, b.cookie, { versionId: v.id }));
     expect(res.status).toBe(409);
   });
 
   test("400 on missing versionId, 404 on unknown", async () => {
     const { cookie } = await createCookie();
     expect((await unwrap(await post(markReady, cookie, {}))).status).toBe(400);
-    expect(
-      (await unwrap(await post(markReady, cookie, { versionId: "nope" })))
-        .status,
-    ).toBe(404);
+    expect((await unwrap(await post(markReady, cookie, { versionId: "nope" }))).status).toBe(404);
   });
 });
 
@@ -308,8 +321,7 @@ describe("CAS repoint", () => {
     });
     expect(stale.count).toBe(0);
     expect(
-      (await prisma.trackKaraoke.findUnique({ where: { trackId: track.id } }))!
-        .currentVersionId,
+      (await prisma.trackKaraoke.findUnique({ where: { trackId: track.id } }))!.currentVersionId,
     ).toBe(v1.id);
   });
 });
@@ -327,13 +339,11 @@ describe("restore", () => {
     expect(res.status).toBe(200);
     expect(res.body.previousVersionId).toBe(cur.id);
     expect(
-      (await prisma.trackKaraoke.findUnique({ where: { trackId: track.id } }))!
-        .currentVersionId,
+      (await prisma.trackKaraoke.findUnique({ where: { trackId: track.id } }))!.currentVersionId,
     ).toBe(old.id);
-    expect(
-      (await prisma.trackKaraokeVersion.findUnique({ where: { id: old.id } }))!
-        .status,
-    ).toBe("ready");
+    expect((await prisma.trackKaraokeVersion.findUnique({ where: { id: old.id } }))!.status).toBe(
+      "ready",
+    );
   });
 });
 
@@ -360,8 +370,7 @@ describe("re-align", () => {
     expect(v!.generationJob!.id).toBe(res.body.jobId);
     expect(v!.generationJob!.status).toBe("dispatched");
     expect(
-      (await prisma.trackKaraokeVersion.findUnique({ where: { id: source.id } }))!
-        .lyricsText,
+      (await prisma.trackKaraokeVersion.findUnique({ where: { id: source.id } }))!.lyricsText,
     ).toBe("salut");
   });
 
@@ -369,19 +378,14 @@ describe("re-align", () => {
     const { cookie } = await createCookie();
     const track = await createTrack("T");
     const source = await seedVersion(track.id);
-    const res = await unwrap(
-      await post(reAlign, cookie, { versionId: source.id }),
-    );
+    const res = await unwrap(await post(reAlign, cookie, { versionId: source.id }));
     expect(
       (await prisma.trackKaraokeVersion.findUnique({
         where: { id: res.body.versionId },
       }))!.lyricsText,
     ).toBe("salut");
     delete process.env.KARAOKE_GENERATION_ENABLED;
-    expect(
-      (await unwrap(await post(reAlign, cookie, { versionId: source.id })))
-        .status,
-    ).toBe(503);
+    expect((await unwrap(await post(reAlign, cookie, { versionId: source.id }))).status).toBe(503);
   });
 });
 
@@ -448,13 +452,10 @@ describe("publish with generation jobs", () => {
         expect(res.status).toBe(409);
         expect(res.body.success).toBe(false);
       }
-      expect(
-        (await prisma.trackKaraokeVersion.findUnique({ where: { id: v.id } }))!
-          .status,
-      ).toBe("draft");
-      expect(
-        await prisma.trackKaraoke.findUnique({ where: { trackId: track.id } }),
-      ).toBeNull();
+      expect((await prisma.trackKaraokeVersion.findUnique({ where: { id: v.id } }))!.status).toBe(
+        "draft",
+      );
+      expect(await prisma.trackKaraoke.findUnique({ where: { trackId: track.id } })).toBeNull();
     },
   );
 
@@ -465,9 +466,7 @@ describe("publish with generation jobs", () => {
     await prisma.karaokeGenerationJob.create({
       data: { versionId: v.id, status: "completed" },
     });
-    const res = await unwrap(
-      await post(markReady, cookie, { versionId: v.id }),
-    );
+    const res = await unwrap(await post(markReady, cookie, { versionId: v.id }));
     expect(res.status).toBe(200);
   });
 });
@@ -477,9 +476,7 @@ describe("re-align explicit empty text", () => {
     const { cookie } = await createCookie();
     const track = await createTrack("T");
     const source = await seedVersion(track.id);
-    const res = await unwrap(
-      await post(reAlign, cookie, { versionId: source.id, text: "" }),
-    );
+    const res = await unwrap(await post(reAlign, cookie, { versionId: source.id, text: "" }));
     expect(res.status).toBe(200);
     expect(
       (await prisma.trackKaraokeVersion.findUnique({
