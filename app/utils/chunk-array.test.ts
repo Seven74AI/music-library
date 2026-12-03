@@ -12,11 +12,8 @@ describe("chunkArray", () => {
     expect(chunks[2]).toHaveLength(200);
   });
 
-  test("returns empty array for empty input", () => {
+  test("returns empty array for empty input and a single chunk for small input", () => {
     expect(chunkArray([])).toEqual([]);
-  });
-
-  test("returns single chunk when input is smaller than chunk size", () => {
     expect(chunkArray(["a", "b", "c"])).toEqual([["a", "b", "c"]]);
   });
 });
