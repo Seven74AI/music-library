@@ -778,38 +778,46 @@ test("curator mobile row menu opens TrackDetailsDialog without playing", async (
   expect(mockPlayTrack).not.toHaveBeenCalled();
 });
 
-test("mobile actions sheet scrolls inside a bounded flex column", async () => {
+test("mobile actions sheet is one bottom sheet that swaps to the playlist list", async () => {
   mockIsMobile = true;
   const user = userEvent.setup();
 
   renderTrackListItem({
     track: playableTrack,
-    playlists: [],
+    playlists: [{ id: "pl-1", title: "My Playlist", description: null, _count: { tracks: 1 } }],
     showAudioFileDownload: true,
   });
 
-  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const opener = screen.getByRole("button", { name: "More actions" });
+  await user.click(opener);
 
   const sheet = screen.getByTestId("track-actions-sheet");
-  expect(sheet.className).toContain("flex");
   expect(sheet.className).toContain("flex-col");
   expect(sheet.className).toContain("h-[60vh]");
-  expect(sheet.className).toContain("overflow-hidden");
+  expect(sheet.className).toContain("rounded-t-[22px]");
+  expect(screen.getByRole("dialog", { name: /Track actions/ })).toBeInTheDocument();
 
   const scroller = screen.getByTestId("track-actions-scroll");
-  expect(scroller.className).toContain("min-h-0");
-  expect(scroller.className).toContain("overflow-y-auto");
   expect(sheet.contains(scroller)).toBe(true);
   for (const name of ["Add to up next", "Add to queue", "Download"]) {
-    expect(scroller.contains(screen.getByRole("button", { name }))).toBe(true);
+    const row = screen.getByRole("button", { name });
+    expect(scroller.contains(row)).toBe(true);
+    expect(row.className).toContain("h-[52px]");
   }
 
+  // Add to playlist swaps the view inside the same sheet: no second dialog opens.
   await user.click(screen.getByRole("button", { name: "Add to Playlist" }));
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.getByRole("dialog", { name: "Add to playlist" })).toBeInTheDocument();
+  expect(screen.getByTestId("add-to-playlist-menu")).toBeInTheDocument();
+  expect(screen.queryByTestId("track-actions-scroll")).toBeNull();
 
-  const playlistSheet = document.querySelector(".h-\\[80vh\\]");
-  expect(playlistSheet).not.toBeNull();
-  expect(playlistSheet!.className).not.toContain("overflow-y-auto");
-  expect(playlistSheet!.querySelector("[data-testid='track-actions-scroll']")).toBeNull();
+  // Back returns to the actions; Escape closes and returns focus to the ⋯ button.
+  await user.click(screen.getByRole("button", { name: "Back to track actions" }));
+  expect(screen.getByTestId("track-actions-scroll")).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(opener).toHaveFocus();
 });
 
 test("showQuickAddToPlaylist opens playlist sheet directly on mobile", async () => {
@@ -822,7 +830,7 @@ test("showQuickAddToPlaylist opens playlist sheet directly on mobile", async () 
   });
 
   await user.click(screen.getByRole("button", { name: "Add to playlist" }));
-  expect(screen.getByRole("heading", { name: "Add to Playlist" })).toBeDefined();
+  expect(screen.getByRole("dialog", { name: "Add to playlist" })).toBeInTheDocument();
   expect(screen.getByText("My Playlist")).toBeDefined();
 });
 

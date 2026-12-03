@@ -1466,7 +1466,6 @@ test("now playing add-to-playlist sheet constrains the menu so New playlist stay
   expect(sheet.className).toContain("flex");
   expect(sheet.className).toContain("flex-col");
   expect(sheet.className).toContain("max-h-[60vh]");
-  expect(sheet.className).toContain("overflow-y-auto");
   expect(within(sheet).getByTestId("add-to-playlist-menu")).toHaveAttribute(
     "data-constrain-height",
     "true",

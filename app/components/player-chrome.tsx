@@ -12,7 +12,6 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
-  SheetTrigger,
 } from "#app/components/ui/sheet";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { useSwipeGesture } from "#app/hooks/use-swipe-gesture";
@@ -24,13 +23,11 @@ import {
   PlayerSeekBar,
   PlayerTransportControls,
 } from "./player-controls";
+import { BottomSheet } from "./ui/bottom-sheet";
 import { QueueSheet } from "./player-queue-sheet";
 import { PlayerTrackIdentity } from "./player-track-identity";
 import { isSleepTimerMenuTarget, SleepTimerControl } from "./sleep-timer-control";
-import {
-  PlaybackSourceIndicator,
-  type PlaybackSourceInfo,
-} from "./player-playback-source";
+import { PlaybackSourceIndicator, type PlaybackSourceInfo } from "./player-playback-source";
 
 type Track = FullTrack;
 
@@ -200,6 +197,8 @@ function PlayerNowPlayingSheet({
   const [isOverflowOpen, setIsOverflowOpen] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [isPlaylistSheetOpen, setIsPlaylistSheetOpen] = useState(false);
+  // The ⋯ or + button that opened a sheet; focus returns to it when the sheet closes.
+  const sheetOpenerRef = useRef<HTMLElement | null>(null);
 
   const hasAudioFiles = track.audioFiles != null && track.audioFiles.length > 0;
 
@@ -303,33 +302,19 @@ function PlayerNowPlayingSheet({
               onToggleShuffle={onToggleShuffle}
               buttonClassName="h-11 w-11 p-0"
             />
-            <Sheet open={isPlaylistSheetOpen} onOpenChange={setIsPlaylistSheetOpen}>
-              <SheetTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-11 w-11 p-0 text-muted-foreground hover:text-foreground hover:bg-muted"
-                  aria-label="Add to playlist"
-                  title="Add to playlist"
-                >
-                  <Icon name="plus" className="h-4 w-4" />
-                </Button>
-              </SheetTrigger>
-              <SheetContent
-                side="bottom"
-                className="flex max-h-[60vh] flex-col overflow-y-auto"
-                data-testid="player-add-to-playlist-sheet"
-                onOpenAutoFocus={(e) => e.preventDefault()}
-              >
-                <SheetHeader className="text-left flex-shrink-0">
-                  <SheetTitle>Add to playlist</SheetTitle>
-                  <SheetDescription className="sr-only">
-                    Add this track to one of your playlists
-                  </SheetDescription>
-                </SheetHeader>
-                <AddToPlaylistMenu constrainHeight trackId={track.id} trackTitle={track.title} />
-              </SheetContent>
-            </Sheet>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-11 w-11 p-0 text-muted-foreground hover:text-foreground hover:bg-muted"
+              aria-label="Add to playlist"
+              title="Add to playlist"
+              onClick={(event) => {
+                sheetOpenerRef.current = event.currentTarget;
+                setIsPlaylistSheetOpen(true);
+              }}
+            >
+              <Icon name="plus" className="h-4 w-4" />
+            </Button>
             <SleepTimerControl
               sleepTimerLabel={sleepTimerLabel}
               onStart={onStartSleepTimer}
@@ -339,7 +324,10 @@ function PlayerNowPlayingSheet({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setIsOverflowOpen(true)}
+              onClick={(event) => {
+                sheetOpenerRef.current = event.currentTarget;
+                setIsOverflowOpen(true);
+              }}
               aria-label="More actions"
               className="h-11 w-11 p-0 text-muted-foreground hover:text-foreground hover:bg-muted"
               title="More actions"
@@ -350,68 +338,86 @@ function PlayerNowPlayingSheet({
         </SheetContent>
       </Sheet>
 
-      <Sheet open={isOverflowOpen} onOpenChange={setIsOverflowOpen}>
-        <SheetContent side="bottom" className="flex flex-col gap-2">
-          <SheetHeader className="text-left">
-            <SheetTitle>Track actions</SheetTitle>
-            <SheetDescription className="sr-only">
-              Additional actions for the current track
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex flex-col gap-1">
-            <button
-              type="button"
-              onClick={handlePlayNext}
-              className="flex items-center gap-3 rounded-md px-3 py-3 text-left hover:bg-accent transition-colors"
-            >
-              <Icon name="play" className="h-5 w-5" />
-              <span className="text-sm">Play Next</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleAddToUpNext}
-              className="flex items-center gap-3 rounded-md px-3 py-3 text-left hover:bg-accent transition-colors"
-            >
-              <Icon name="arrow-right" className="h-5 w-5" />
-              <span className="text-sm">Add to Up Next</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleAddToQueue}
-              className="flex items-center gap-3 rounded-md px-3 py-3 text-left hover:bg-accent transition-colors"
-            >
-              <Icon name="list-bullet" className="h-5 w-5" />
-              <span className="text-sm">Add to Queue</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsOverflowOpen(false);
-                setIsDetailsOpen(true);
-              }}
-              className="flex items-center gap-3 rounded-md px-3 py-3 text-left hover:bg-accent transition-colors"
-            >
-              <Icon name="eye-open" className="h-5 w-5" />
-              <span className="text-sm">Track Details</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onDownload();
-                setIsOverflowOpen(false);
-              }}
-              disabled={isDownloading}
-              className="flex items-center gap-3 rounded-md px-3 py-3 text-left hover:bg-accent transition-colors disabled:opacity-50"
-            >
-              <Icon
-                name={isDownloading ? "arrow-path" : "download"}
-                className={`h-5 w-5 ${isDownloading ? "animate-spin" : ""}`}
-              />
-              <span className="text-sm">Download</span>
-            </button>
-          </div>
-        </SheetContent>
-      </Sheet>
+      <BottomSheet
+        open={isOverflowOpen}
+        onOpenChange={setIsOverflowOpen}
+        title="Track actions"
+        header="Track actions"
+        description="Additional actions for the current track"
+        returnFocusRef={sheetOpenerRef}
+      >
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={handlePlayNext}
+            className="flex items-center gap-3 rounded-md min-h-[52px] px-3 py-3 text-left hover:bg-accent transition-colors"
+          >
+            <Icon name="play" className="h-5 w-5" />
+            <span className="text-sm">Play Next</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleAddToUpNext}
+            className="flex items-center gap-3 rounded-md min-h-[52px] px-3 py-3 text-left hover:bg-accent transition-colors"
+          >
+            <Icon name="arrow-right" className="h-5 w-5" />
+            <span className="text-sm">Add to Up Next</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleAddToQueue}
+            className="flex items-center gap-3 rounded-md min-h-[52px] px-3 py-3 text-left hover:bg-accent transition-colors"
+          >
+            <Icon name="list-bullet" className="h-5 w-5" />
+            <span className="text-sm">Add to Queue</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsOverflowOpen(false);
+              setIsDetailsOpen(true);
+            }}
+            className="flex items-center gap-3 rounded-md min-h-[52px] px-3 py-3 text-left hover:bg-accent transition-colors"
+          >
+            <Icon name="eye-open" className="h-5 w-5" />
+            <span className="text-sm">Track Details</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onDownload();
+              setIsOverflowOpen(false);
+            }}
+            disabled={isDownloading}
+            className="flex items-center gap-3 rounded-md min-h-[52px] px-3 py-3 text-left hover:bg-accent transition-colors disabled:opacity-50"
+          >
+            <Icon
+              name={isDownloading ? "arrow-path" : "download"}
+              className={`h-5 w-5 ${isDownloading ? "animate-spin" : ""}`}
+            />
+            <span className="text-sm">Download</span>
+          </button>
+        </div>
+      </BottomSheet>
+
+      <BottomSheet
+        open={isPlaylistSheetOpen}
+        onOpenChange={setIsPlaylistSheetOpen}
+        title="Add to playlist"
+        header="Add to playlist"
+        description="Add this track to one of your playlists"
+        returnFocusRef={sheetOpenerRef}
+        className="max-h-[60vh]"
+        data-testid="player-add-to-playlist-sheet"
+      >
+        <AddToPlaylistMenu
+          variant="sheet"
+          constrainHeight
+          trackId={track.id}
+          trackTitle={track.title}
+          onSuccess={() => setIsPlaylistSheetOpen(false)}
+        />
+      </BottomSheet>
 
       <TrackDetailsDialog trackId={track.id} open={isDetailsOpen} onOpenChange={setIsDetailsOpen} />
     </>

@@ -363,3 +363,95 @@
   display: block !important;
   min-width: 0 !important;
 }
+
+/* Bottom sheet (EXPERIENCE.md > Motion): transform and opacity only. */
+@keyframes bottom-sheet-in {
+  from {
+    transform: translateY(105%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes bottom-sheet-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(105%);
+  }
+}
+
+@keyframes bottom-sheet-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bottom-sheet-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.bottom-sheet-content[data-state="open"] {
+  /* No fill-mode: after the entry animation the inline swipe transform can take over. */
+  animation: bottom-sheet-in 380ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.bottom-sheet-content[data-state="closed"] {
+  animation: bottom-sheet-out 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.bottom-sheet-backdrop[data-state="open"] {
+  animation: bottom-sheet-backdrop-in 300ms ease-out both;
+}
+
+.bottom-sheet-backdrop[data-state="closed"] {
+  animation: bottom-sheet-backdrop-out 300ms ease-out both;
+}
+
+/* Add confirmation toast: rises 20px and fades in over 250ms; the check pops 0.5 -> 1 over 280ms. */
+@keyframes toast-confirm-rise {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes toast-confirm-pop {
+  from {
+    transform: scale(0.5);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.toast-confirm[data-state="open"] {
+  animation: toast-confirm-rise 250ms ease-out both;
+}
+
+.toast-confirm-check {
+  animation: toast-confirm-pop 280ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-sheet-content[data-state],
+  .bottom-sheet-backdrop[data-state],
+  .toast-confirm[data-state],
+  .toast-confirm-check {
+    animation: none;
+  }
+}
