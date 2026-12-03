@@ -1,13 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" fill="none" viewBox="0 0 65 65">
-  <style>
-    path {
-      fill: #000;
-    }
-    @media (prefers-color-scheme: dark) {
-      path {
-        fill: #FFF;
-      }
-    }
-  </style>
-  <path d="M39.445 25.555 37 17.163 65 0 47.821 28l-8.376-2.445Zm-13.89 0L28 17.163 0 0l17.179 28 8.376-2.445Zm13.89 13.89L37 47.837 65 65 47.821 37l-8.376 2.445Zm-13.89 0L28 47.837 0 65l17.179-28 8.376 2.445Z"></path>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#4F46E5"/><rect x="1" y="5" width="2" height="6" rx="1" fill="#FFFFFF"/><rect x="4" y="3" width="2" height="9" rx="1" fill="#FFFFFF"/><rect x="7" y="5" width="2" height="5" rx="1" fill="#FFFFFF"/><rect x="10" y="4" width="2" height="7" rx="1" fill="#FFFFFF"/><rect x="13" y="6" width="2" height="4" rx="1" fill="#FFFFFF"/></svg>

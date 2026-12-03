@@ -21,6 +21,7 @@
     "dev:no-youtube-mocks": "cross-env NODE_ENV=development MOCKS=true YOUTUBE_MOCKS=false node ./server/dev-server.js",
     "format": "oxfmt --write .",
     "lint": "oxlint",
+    "generate:logo-icons": "tsx scripts/generate-logo-icons.ts",
     "migrate:deploy": "tsx scripts/prisma-migrate-deploy.ts",
     "setup": "npm run build && npm run migrate:deploy && prisma generate --sql && playwright install",
     "db:reset": "prisma migrate reset --force && prisma generate",
