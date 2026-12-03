@@ -1,4 +1,8 @@
-import { type KaraokeLines, type KaraokeWord } from "./karaoke-lines.ts";
+import {
+  KARAOKE_MAX_WORDS_PER_LINE,
+  type KaraokeLines,
+  type KaraokeWord,
+} from "./karaoke-lines.ts";
 
 /** Pure, immutable edit operations over the karaoke `lines` structure. */
 
@@ -197,7 +201,7 @@ function dropIfEmpty(out: KaraokeLines, l: number): boolean {
  * - after: from the word's end, up to 1 s, never past the next word's start;
  * - before: the last (up to) 1 s before the word's start, never before the previous word;
  * - no gap: the new word and (l, w) split (l, w)'s span at its middle.
- * Returns the new lines and the new word's slot. Blank text or a missing word is a no-op.
+ * Returns the new lines and the new word's slot. Blank text, a missing word, or a full line (the per-line word cap) is a no-op.
  */
 export function addWordTimed(
   lines: KaraokeLines,
@@ -209,6 +213,7 @@ export function addWordTimed(
   const word = text.trim();
   const ref = wordAt(lines, l, w);
   if (!ref || !word) return { lines, at: { l, w } };
+  if (lines[l]!.length >= KARAOKE_MAX_WORDS_PER_LINE) return { lines, at: { l, w } };
   const { prev, next } = flatNeighbours(lines, l, w);
   const nextStart = next?.start ?? Infinity;
   const out = cloneLines(lines);
