@@ -144,16 +144,16 @@ export function PlaylistCard({
     >
       {variant === "list" ? (
         <>
-          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md sm:h-16 sm:w-16">
-            <PlaylistCover tracks={tracks} size="sm" className="h-full w-full rounded-md" />
+          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-[8px] sm:h-16 sm:w-16">
+            <PlaylistCover title={title} tracks={tracks} size="sm" className="h-full w-full" />
             {playButton}
           </div>
           {textBlock}
         </>
       ) : (
         <>
-          <div className="relative aspect-square w-full overflow-hidden rounded-md">
-            <PlaylistCover tracks={tracks} size="lg" className="h-full w-full rounded-md" />
+          <div className="relative aspect-square w-full overflow-hidden rounded-[10px]">
+            <PlaylistCover title={title} tracks={tracks} size="lg" className="h-full w-full" />
             {playButton}
           </div>
           {textBlock}

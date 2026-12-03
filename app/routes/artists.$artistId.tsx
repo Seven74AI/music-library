@@ -174,7 +174,6 @@ export default function ArtistRoute({ loaderData }: Route.ComponentProps) {
           title={artist.name}
           imageUrl={coverImageUrl(artist.imageUrl, entityHeaderCoverPixelSize) || null}
           imageShape="circle"
-          fallbackIcon="avatar"
           metadata={
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               {artist.genre ? <span>{artist.genre}</span> : null}

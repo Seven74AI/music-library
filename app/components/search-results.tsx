@@ -3,6 +3,7 @@
  */
 
 import { Link } from "react-router";
+import { CoverArt } from "#app/components/cover-art.tsx";
 import { InfiniteScrollSentinel } from "#app/components/infinite-scroll-sentinel.tsx";
 import { TrackListItem } from "#app/components/track-list-item.tsx";
 import { type SearchResult, type TrackSearchResult } from "#app/types/search.ts";
@@ -34,40 +35,29 @@ const ENTITY_CONFIG: Record<
   Exclude<SearchResult["type"], "track">,
   {
     link: (id: string) => string;
-    icon: Parameters<typeof Icon>[0]["name"];
     subtitle: (r: SearchResult) => string;
   }
 > = {
   album: {
     link: (id) => `/albums/${id}`,
-    icon: "camera",
     subtitle: (r) =>
       r.type === "album" ? `Album — ${r.artistName}${r.year ? ` · ${r.year}` : ""}` : "Album",
   },
   artist: {
     link: (id) => `/artists/${id}`,
-    icon: "avatar",
     subtitle: (r) => (r.type === "artist" && r.genre ? `Artist · ${r.genre}` : "Artist"),
   },
   playlist: {
     link: (id) => `/playlists/${id}`,
-    icon: "list-bullet",
     subtitle: (r) => (r.type === "playlist" ? `Playlist — ${r.trackCount} tracks` : "Playlist"),
   },
 };
 
 function ResultImage({ result }: { result: Exclude<SearchResult, TrackSearchResult> }) {
-  const config = ENTITY_CONFIG[result.type];
   const imageUrl = result.type === "playlist" ? result.thumbnailUrl : null;
 
-  if (imageUrl) {
-    return <img src={imageUrl} alt="" className="h-12 w-12 rounded object-cover" loading="lazy" />;
-  }
-
   return (
-    <div className="flex h-12 w-12 items-center justify-center rounded bg-muted">
-      <Icon name={config.icon} className="h-5 w-5 text-muted-foreground" />
-    </div>
+    <CoverArt seed={{ title: result.name }} src={imageUrl} radius="list" className="h-12 w-12" />
   );
 }
 

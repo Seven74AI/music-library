@@ -93,7 +93,13 @@ function HistoryRow({ item }: { item: HistoryItem }) {
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-3">
-          <TrackThumbnail coverImage={track.coverImage} alt={track.title} size="sm" />
+          <TrackThumbnail
+            title={track.title}
+            artist={track.artist.name}
+            coverImage={track.coverImage}
+            alt={track.title}
+            size="sm"
+          />
           <div className="min-w-0">
             <div className="truncate text-sm font-medium">{track.title}</div>
             <div className="truncate text-xs text-muted-foreground">{track.artist.name}</div>

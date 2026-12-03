@@ -49,13 +49,16 @@ export function HomeRecentTrackCard({
       disabled={!hasAudio}
       aria-label={`${track.title} by ${track.artist.name}${hasAudio ? "" : " (archiving)"}`}
     >
-      <div className="relative aspect-square overflow-hidden rounded-lg bg-muted">
+      <div className="relative aspect-square overflow-hidden rounded-[10px] bg-muted">
         <TrackThumbnail
+          title={track.title}
+          artist={track.artist.name}
           coverImage={track.coverImage}
           alt={track.title}
           size="lg"
+          radius="grid"
           pixelSize={nowPlayingCoverPixelSize}
-          className="h-full w-full rounded-lg"
+          className="h-full w-full"
         />
 
         {hasAudio ? (

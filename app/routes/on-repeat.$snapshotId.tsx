@@ -90,7 +90,6 @@ export default function OnRepeatSnapshotDetailPage({ loaderData }: Route.Compone
       <MusicEntityHeader
         label="On-Repeat Snapshot"
         title={snapshot.label}
-        fallbackIcon="calendar"
         metadata={
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>

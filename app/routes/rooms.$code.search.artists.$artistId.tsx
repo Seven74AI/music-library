@@ -6,7 +6,7 @@ import { Link, useLoaderData, useLocation } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
 import { RoomBrowseBackLink } from "#app/components/party-room/room-browse-back-link.tsx";
 import { RoomCatalogTrackRow } from "#app/components/party-room/room-catalog-track-row.tsx";
-import { Icon } from "#app/components/ui/icon.tsx";
+import { CoverArt } from "#app/components/cover-art.tsx";
 import {
   loadRoomArtist,
   requireRoomCatalogSeat,
@@ -46,17 +46,12 @@ export default function RoomArtistPage() {
     <div className="space-y-6">
       <RoomBrowseBackLink code={code} />
       <header className="flex items-end gap-4">
-        {image ? (
-          <img
-            src={image}
-            alt=""
-            className="h-28 w-28 shrink-0 rounded-full object-cover shadow-sm"
-          />
-        ) : (
-          <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-full bg-muted">
-            <Icon name="avatar" className="h-10 w-10 text-muted-foreground" />
-          </div>
-        )}
+        <CoverArt
+          seed={{ title: artist.name }}
+          src={image || null}
+          radius="grid"
+          className="h-28 w-28 rounded-full shadow-sm"
+        />
         <div className="min-w-0">
           <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Artist
@@ -83,17 +78,12 @@ export default function RoomArtistPage() {
                   state={returnState}
                   className="rounded-lg p-2 hover:bg-muted/50"
                 >
-                  {cover ? (
-                    <img
-                      src={cover}
-                      alt=""
-                      className="mb-2 aspect-square w-full rounded-md object-cover"
-                    />
-                  ) : (
-                    <div className="mb-2 flex aspect-square w-full items-center justify-center rounded-md bg-muted">
-                      <Icon name="camera" className="h-8 w-8 text-muted-foreground" />
-                    </div>
-                  )}
+                  <CoverArt
+                    seed={{ title: album.name }}
+                    src={cover || null}
+                    radius="grid"
+                    className="mb-2 w-full"
+                  />
                   <p className="truncate text-sm font-medium">{album.name}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {album.year ? `${album.year} · ` : ""}

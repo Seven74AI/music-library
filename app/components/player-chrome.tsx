@@ -119,6 +119,8 @@ function PlayerMiniBar({
           aria-label="Open now playing"
         >
           <TrackThumbnail
+            title={track.title}
+            artist={track.artist.name}
             coverImage={track.coverImage}
             alt={track.title}
             size="md"
@@ -251,9 +253,12 @@ function PlayerNowPlayingSheet({
           </SheetHeader>
           <div className="flex flex-col items-center gap-4">
             <TrackThumbnail
+              title={track.title}
+              artist={track.artist.name}
               coverImage={track.coverImage}
               alt={track.title}
               size="lg"
+              radius="player"
               pixelSize={nowPlayingCoverPixelSize}
               loading="eager"
               className="shadow-lg h-40 w-40"
@@ -457,6 +462,8 @@ function PlayerDesktopBar({
     <div className="hidden min-w-0 items-center gap-4 md:flex" data-testid="player-desktop-bar">
       <div className="flex min-w-0 flex-1 max-w-xs items-center gap-3 lg:max-w-sm">
         <TrackThumbnail
+          title={track.title}
+          artist={track.artist.name}
           coverImage={track.coverImage}
           alt={track.title}
           size="lg"

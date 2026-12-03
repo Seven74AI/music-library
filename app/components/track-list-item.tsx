@@ -551,6 +551,8 @@ export const TrackListItem = memo(function TrackListItem({
             {/* Thumbnail */}
             <div className="flex-shrink-0">
               <TrackThumbnail
+                title={track.title}
+                artist={track.artist.name}
                 coverImage={track.coverImage}
                 thumbnailUrl={track.thumbnailUrl}
                 alt={track.title}
@@ -755,6 +757,8 @@ export const TrackListItem = memo(function TrackListItem({
                         <DialogTitle className="text-left">
                           <div className="flex items-center gap-3">
                             <TrackThumbnail
+                              title={track.title}
+                              artist={track.artist.name}
                               coverImage={track.coverImage}
                               thumbnailUrl={track.thumbnailUrl}
                               alt={track.title}
@@ -965,6 +969,8 @@ export const TrackListItem = memo(function TrackListItem({
               ) : (
                 <div className="flex items-center gap-3">
                   <TrackThumbnail
+                    title={track.title}
+                    artist={track.artist.name}
                     coverImage={track.coverImage}
                     thumbnailUrl={track.thumbnailUrl}
                     alt={track.title}
@@ -1157,6 +1163,8 @@ export const TrackListItem = memo(function TrackListItem({
                 <SheetTitle className="text-left">
                   <div className="flex items-center gap-3">
                     <TrackThumbnail
+                      title={track.title}
+                      artist={track.artist.name}
                       coverImage={track.coverImage}
                       thumbnailUrl={track.thumbnailUrl}
                       alt={track.title}

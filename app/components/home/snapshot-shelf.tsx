@@ -54,7 +54,12 @@ export function SnapshotShelf({ snapshots, hideWhenEmpty = false }: SnapshotShel
             to={`/on-repeat/${snapshot.id}`}
             className="w-56 shrink-0 snap-start rounded-lg border bg-card p-3 transition-colors hover:bg-muted/40 sm:w-64"
           >
-            <PlaylistCover tracks={snapshot.previewTracks} size="lg" className="mb-3" />
+            <PlaylistCover
+              title={formatYearMonthLabel(snapshot.yearMonth)}
+              tracks={snapshot.previewTracks}
+              size="lg"
+              className="mb-3"
+            />
             <div className="min-w-0">
               <p className="truncate font-medium">{formatYearMonthLabel(snapshot.yearMonth)}</p>
               <p className="text-sm text-muted-foreground">

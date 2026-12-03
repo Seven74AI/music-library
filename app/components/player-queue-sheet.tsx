@@ -461,7 +461,13 @@ function QueueTrackItem({
 
   const thumbnail = (
     <div className="flex-shrink-0 relative">
-      <TrackThumbnail coverImage={coverImage} alt={track.title} size="md" />
+      <TrackThumbnail
+        title={track.title}
+        artist={track.artist.name}
+        coverImage={coverImage}
+        alt={track.title}
+        size="md"
+      />
       {isCurrentlyPlaying && (
         <div className="absolute -top-1 -right-1 w-4 h-4 bg-primary rounded-full flex items-center justify-center">
           <Icon name="play" className="h-2 w-2 text-primary-foreground" />
