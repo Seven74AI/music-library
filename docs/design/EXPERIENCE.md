@@ -12,7 +12,7 @@ sources:
 
 ## Foundation
 
-7D Music is a mobile-first PWA that also runs on desktop. The UI system is shadcn/ui, and the layout and navigation stay as they ship today. [`DESIGN.md`](DESIGN.md) is the visual reference; this file covers behaviour, motion and accessibility. Light and dark themes both exist; the user picks one with the theme switch. The target is **WCAG 2.2 AA**.
+7D Music is a mobile-first PWA that also runs on desktop. The UI system is shadcn/ui, and the layout and navigation stay as shipped. [`DESIGN.md`](DESIGN.md) is the visual reference; this file covers behaviour, motion and accessibility. Light and dark themes both exist; the user picks one with the theme switch. The target is **WCAG 2.2 AA**.
 
 This spine covers the identity refresh: theme, logo, covers and motion. Screen-level details for a given feature belong to that feature's ticket.
 
@@ -25,8 +25,8 @@ No new surfaces. The existing structure is inherited from `app/components/app-na
 | Main navigation   | Bottom nav (Home, Discover, Search, My Library, My Playlists, Karaoke, History as configured) | Top nav bar with the same items                   |
 | Player, collapsed | Floating mini player card above the bottom nav                                                | Full-width bottom bar                             |
 | Player, expanded  | Full player sheet covering the screen                                                         | Not applicable; the bottom bar holds all controls |
-| Track actions     | Bottom sheet                                                                                  | Dropdown menu or dialog, as today                 |
-| Toasts            | Above the mini player                                                                         | Bottom corner, as today                           |
+| Track actions     | Bottom sheet                                                                                  | Dropdown menu or dialog                 |
+| Toasts            | Above the mini player                                                                         | Bottom corner                           |
 
 Stacking rule: at most one sheet at a time, and it sits above the full player. A dialog may open from a sheet only to confirm a destructive action.
 
@@ -136,12 +136,12 @@ Target: **WCAG 2.2 AA**. Visual contrast values are in [`DESIGN.md` › Colors](
 
 ## Inspiration & Anti-patterns
 
-- **Kept from today's app:** the calm shadcn layout, slate neutrals and system font. The refresh adds identity, not a new app.
+- **Kept from the existing app:** the calm shadcn layout, slate neutrals and system font. The refresh adds identity, not a new app.
 - **Chosen on the canvas:** the seven-bars logo (B), Evolved theme touches, the mobile-first motion set, and record peek driven by play, not hover.
 - **Rejected:**
   - The cover hover lift: hover-only, and generic.
   - The creative extras: living logo, pull-to-refresh bars, colour flood, bar burst, seven-day Weekly Wrap animation.
-  - All Round 1 and Round 2 directions: full re-skins that lose what works today.
+  - All Round 1 and Round 2 directions: full re-skins that lose what works.
 
 ## Key Flows
 
