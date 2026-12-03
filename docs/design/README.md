@@ -28,12 +28,12 @@ sources:
 
 ## Design brief and foundation
 
-An identity refresh of the existing 7D Music app: a mobile-first PWA built with React Router, Tailwind v4 and shadcn/ui. It is not a redesign. The current layout, navigation, slate neutrals and system UI font are kept. Design-system posture: **component-library delta over shadcn**. Only brand-layer overrides are specified.
+An identity refresh of the existing 7D Music app: a mobile-first PWA built with React Router, Tailwind v4 and shadcn/ui. It is not a redesign. The layout, navigation, slate neutrals and system UI font are kept. Design-system posture: **component-library delta over shadcn**. Only brand-layer overrides are specified.
 
 - Visual contract: [DESIGN.md](DESIGN.md)
 - Experience contract: [EXPERIENCE.md](EXPERIENCE.md)
 - Decisions came from the [visual identity canvas](https://claude.ai/artifact/6yvdDjgeU11ThRM3xUTiAk), page “Round 3 · Evolve today's design”.
-- Current tokens: [app/styles/tailwind.css](../../app/styles/tailwind.css). App icons: [ADR 013 — PWA](../decisions/013-pwa.md).
+- Tokens: [app/styles/tailwind.css](../../app/styles/tailwind.css). App icons: [ADR 013 — PWA](../decisions/013-pwa.md).
 - Accessibility target: WCAG 2.2 AA.
 
 ## Visual identity and tokens
