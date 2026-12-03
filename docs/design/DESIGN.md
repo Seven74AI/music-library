@@ -174,17 +174,17 @@ components:
 
 ## Brand & Style
 
-7D Music is a personal music library you own: calm, roomy, and out of the way until music is playing. The brand layer is deliberately thin. Today's shadcn layout, slate neutrals and system UI font stay as they are. On top of them sit four additions: one indigo accent, a heading font, the seven-bars logo, and covers that are never blank. The one place the app gets lively is **what's playing now**. Indigo bars move, the record spins, and that's the brand moving.
+7D Music is a personal music library you own: calm, roomy, and out of the way until music is playing. The brand layer is deliberately thin. The shadcn layout, slate neutrals and system UI font stay as they are. On top of them sit four additions: one indigo accent, a heading font, the seven-bars logo, and covers that are never blank. The one place the app gets lively is **what's playing now**. Indigo bars move, the record spins, and that's the brand moving.
 
 Source of the decisions: [visual identity canvas, “Round 3 · Evolve today's design”](https://claude.ai/artifact/6yvdDjgeU11ThRM3xUTiAk). This file wins on any conflict with the canvas.
 
 ## Colors
 
-- **Indigo (`{colors.primary}` / `{colors.primary-dark}`)** is the only brand colour. It is used for primary buttons, the play button, the active navigation item, now-playing bars, progress fill, focus rings and the logo tile. It replaces shadcn's current near-black `primary`, so every default `Button` becomes indigo.
+- **Indigo (`{colors.primary}` / `{colors.primary-dark}`)** is the only brand colour. It is used for primary buttons, the play button, the active navigation item, now-playing bars, progress fill, focus rings and the logo tile. It replaces shadcn's near-black `primary`, so every default `Button` becomes indigo.
 - **Indigo tint and ink (`{colors.brand-tint}` + `{colors.brand-ink}`)** mark selected-but-not-pressed things: the active desktop nav pill, the current track's title, and the explore panel on Home. In dark mode they become `{colors.brand-tint-dark}` and `{colors.brand-ink-dark}`.
 - **Player surface (`{colors.player-surface}`)**: the floating mobile mini player is a dark card in both themes [ASSUMPTION: dark in light theme too, as on the canvas], so it reads as one object above the content.
 - **Cover palette (`cover-1` to `cover-8`)** exists only for generated covers. It never includes indigo, so the brand colour keeps its meaning.
-- **Everything else** inherits from the current theme. Destructive red stays shadcn's.
+- **Everything else** inherits from the existing theme. Destructive red stays shadcn's.
 
 Contrast (WCAG AA, computed): white on indigo 6.3:1. Brand ink on tint 8.8:1. Brand ink on white 9.9:1. Light indigo on the dark background 6.7:1. Dark text on light indigo 6.0:1. Ink-dark on tint-dark 10.7:1. Player muted text on the player surface 7.0:1 (light) and 5.7:1 (dark). Indigo as a non-text indicator on white is 6.3:1.
 
@@ -198,7 +198,7 @@ Everything else stays on the system UI stack: body, labels, buttons, inputs, tra
 
 ## Layout & Spacing
 
-The current layout, `container` utility and Tailwind spacing scale are inherited unchanged. On mobile, the bottom nav is `{spacing.bottom-nav-height}` tall. The floating mini player sits above it, inset `{spacing.player-inset}` from the screen edges. Content needs bottom padding equal to nav plus player height, so the last row is never hidden. Every tappable element has a hit area of at least `{spacing.touch-target}`.
+The layout, `container` utility and Tailwind spacing scale are inherited unchanged. On mobile, the bottom nav is `{spacing.bottom-nav-height}` tall. The floating mini player sits above it, inset `{spacing.player-inset}` from the screen edges. Content needs bottom padding equal to nav plus player height, so the last row is never hidden. Every tappable element has a hit area of at least `{spacing.touch-target}`.
 
 ## Elevation & Depth
 
@@ -206,7 +206,7 @@ shadcn shadows are inherited. Three additions: the mobile mini player, the full-
 
 ## Shapes
 
-The shadcn radius (0.5rem) is inherited for controls and cards. Covers scale their radius with their size: `{rounded.cover-sm}` in lists, `{rounded.cover-md}` in grids, `{rounded.cover-lg}` in the full player. The mobile mini player uses `{rounded.card-player}`, bottom sheets `{rounded.sheet}` on their top corners. Pills (`{rounded.full}`) are kept for search and toggle chips, as today.
+The shadcn radius (0.5rem) is inherited for controls and cards. Covers scale their radius with their size: `{rounded.cover-sm}` in lists, `{rounded.cover-md}` in grids, `{rounded.cover-lg}` in the full player. The mobile mini player uses `{rounded.card-player}`, bottom sheets `{rounded.sheet}` on their top corners. Pills (`{rounded.full}`) are kept for search and toggle chips.
 
 ## Components
 
@@ -230,7 +230,7 @@ shadcn components (`Button`, `Card`, `Dialog`, `Sheet`, `DropdownMenu`, `Toast`,
 - **Mobile mini player.**
   - A `{components.mini-player-mobile.background}` card floating above the bottom nav.
   - It holds a cover (40 px), the title, now-playing bars and a 44 px play/pause button.
-  - On desktop (`md` and up), it stays today's full-width bottom bar with an indigo play button and progress bar.
+  - On desktop (`md` and up), it stays the full-width bottom bar with an indigo play button and progress bar.
 - **Full player sheet.** Opens from the mini player.
   - Contents: a grab handle, the cover at `{rounded.cover-lg}` with the record disc behind it, the title in `{typography.player-title}`, the artist, the progress bar, and a 64 px play button with previous and next on either side.
 - **Record disc.** A vinyl disc in `{colors.vinyl}` with grooves in `{colors.vinyl-groove}` and an indigo centre label. It sits behind the full-player cover and slides out to the right by about 35% of the cover width while playing.
@@ -239,7 +239,7 @@ shadcn components (`Button`, `Card`, `Dialog`, `Sheet`, `DropdownMenu`, `Toast`,
   - On mobile the 18 px thumb is always visible.
   - On desktop the thumb appears on hover or focus and while dragging.
   - The hit area is at least 44 px tall.
-- **Bottom sheet.** Used for add to playlist and track actions on mobile: `{colors.background}` with a `{rounded.sheet}` top radius, a grab handle, and rows at least 52 px tall over a dimmed backdrop. On desktop, the same actions use today's dropdown menus and dialogs.
+- **Bottom sheet.** Used for add to playlist and track actions on mobile: `{colors.background}` with a `{rounded.sheet}` top radius, a grab handle, and rows at least 52 px tall over a dimmed backdrop. On desktop, the same actions use dropdown menus and dialogs.
 - **Skeleton shimmer.** Replaces the blank document-icon boxes while content loads: `{colors.progress-track}` with a lighter moving highlight, shaped like the covers and text lines it stands in for.
 
 ## Do's and Don'ts
