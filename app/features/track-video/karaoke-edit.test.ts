@@ -15,7 +15,11 @@ import {
   setWordTime,
   splitLine,
 } from "./karaoke-edit.ts";
-import { validateKaraokeLines, type KaraokeLines } from "./karaoke-lines.ts";
+import {
+  KARAOKE_MAX_WORDS_PER_LINE,
+  validateKaraokeLines,
+  type KaraokeLines,
+} from "./karaoke-lines.ts";
 
 const base = (): KaraokeLines => [
   [
@@ -74,6 +78,21 @@ describe("karaoke-edit", () => {
     // Blank text is a no-op.
     const input = base();
     expect(addWordTimed(input, 0, 0, "after", "  ").lines).toBe(input);
+  });
+
+  test("addWordTimed is a no-op on a line at the word cap", () => {
+    const full: KaraokeLines = [
+      Array.from({ length: KARAOKE_MAX_WORDS_PER_LINE }, (_, i) => ({
+        word: `w${i}`,
+        start: i,
+        end: i + 1,
+      })),
+    ];
+    for (const where of ["before", "after"] as const) {
+      const r = addWordTimed(full, 0, 5, where, "x");
+      expect(r.lines).toBe(full);
+      expect(r.at).toEqual({ l: 0, w: 5 });
+    }
   });
 
   test("addFirstWord starts a song with no words at the playhead", () => {
