@@ -1,5 +1,9 @@
 # Minutes. 10080 is 7 days. Applies to direct and transitive dependencies.
 minimumReleaseAge: 10080
+# ws is security-pinned to >=8.23.0; exempt it so a newly published patched
+# release is not blocked by the 7-day maturity window (ERR_PNPM_NO_MATURE_MATCHING_VERSION).
+minimumReleaseAgeExclude:
+  - ws
 
 overrides:
   "@hono/node-server": ">=1.19.13"
