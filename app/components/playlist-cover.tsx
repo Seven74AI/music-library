@@ -1,5 +1,6 @@
-import { Icon } from "#app/components/ui/icon.tsx";
+import { FadeInImage, GeneratedCoverImage } from "#app/components/cover-art.tsx";
 import { coverImageUrl, playlistCoverPixelSizes } from "#app/utils/cover-image-url.ts";
+import { type CoverRadius } from "#app/utils/generated-cover.ts";
 import { cn } from "#app/utils/misc.tsx";
 
 interface PlaylistCoverTrack {
@@ -8,8 +9,12 @@ interface PlaylistCoverTrack {
 }
 
 interface PlaylistCoverProps {
+  /** Playlist title: seeds the generated cover (playlists are keyed on title only). */
+  title: string;
   tracks: PlaylistCoverTrack[];
   size?: "sm" | "md" | "lg";
+  /** Radius by size: list 8px, grid 10px, player 16px. Defaults to list for `sm`, grid otherwise. */
+  radius?: CoverRadius;
   className?: string;
 }
 
@@ -19,7 +24,25 @@ const sizeClasses = {
   lg: "h-32 w-32",
 };
 
-export function PlaylistCover({ tracks, size = "md", className }: PlaylistCoverProps) {
+const defaultRadius = { sm: "list", md: "grid", lg: "grid" } as const;
+
+const radiusClasses: Record<CoverRadius, string> = {
+  list: "rounded-[8px]",
+  grid: "rounded-[10px]",
+  player: "rounded-[16px]",
+};
+
+/**
+ * Playlist cover: the generated cover (keyed on title) always sits underneath, and the
+ * track artwork mosaic fades in over it.
+ */
+export function PlaylistCover({
+  title,
+  tracks,
+  size = "md",
+  radius,
+  className,
+}: PlaylistCoverProps) {
   const requestedPixels = playlistCoverPixelSizes[size];
   const thumbnails = tracks
     .filter((track) => track.coverImage?.objectKey)
@@ -29,69 +52,33 @@ export function PlaylistCover({ tracks, size = "md", className }: PlaylistCoverP
       url: coverImageUrl(track.coverImage!.objectKey, requestedPixels),
     }));
 
-  if (thumbnails.length === 0) {
-    return (
-      <div
-        className={cn(
-          "rounded-lg bg-gradient-to-br from-muted to-muted/60 flex items-center justify-center",
-          sizeClasses[size],
-          className,
-        )}
-      >
-        <Icon name="file-text" className="h-6 w-6 text-muted-foreground" />
-      </div>
-    );
-  }
-
-  if (thumbnails.length === 1) {
-    return (
-      <div className={cn("rounded-lg overflow-hidden", sizeClasses[size], className)}>
-        <img
-          src={thumbnails[0]?.url || ""}
-          alt="Playlist cover"
-          className="w-full h-full object-cover"
-          loading="lazy"
-        />
-      </div>
-    );
-  }
-
-  // Create a mosaic layout for multiple thumbnails (2/3/4 all use a 2-col grid;
-  // for 3 thumbnails the first cell spans 2 rows).
   return (
     <div
       className={cn(
-        "rounded-lg overflow-hidden grid grid-cols-2 gap-0.5",
+        "relative shrink-0 overflow-hidden",
+        radiusClasses[radius ?? defaultRadius[size]],
         sizeClasses[size],
         className,
       )}
     >
-      {thumbnails.map((thumbnail, index) => {
-        // For 3 thumbnails, make the first one span 2 rows
-        if (thumbnails.length === 3 && index === 0) {
-          return (
-            <div key={thumbnail.id} className="row-span-2">
-              <img
-                src={thumbnail.url}
-                alt="Playlist cover"
-                className="w-full h-full object-cover"
-                loading="lazy"
-              />
+      <GeneratedCoverImage seed={{ title }} />
+      {thumbnails.length > 0 ? (
+        <div className="absolute inset-0 grid grid-cols-2 gap-0.5">
+          {thumbnails.map((thumbnail, index) => (
+            <div
+              key={thumbnail.id}
+              className={cn(
+                "relative",
+                thumbnails.length === 1 && "col-span-2 row-span-2",
+                // For 3 thumbnails, make the first one span 2 rows
+                thumbnails.length === 3 && index === 0 && "row-span-2",
+              )}
+            >
+              <FadeInImage src={thumbnail.url} alt="Playlist cover" />
             </div>
-          );
-        }
-
-        return (
-          <div key={thumbnail.id}>
-            <img
-              src={thumbnail.url}
-              alt="Playlist cover"
-              className="w-full h-full object-cover"
-              loading="lazy"
-            />
-          </div>
-        );
-      })}
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

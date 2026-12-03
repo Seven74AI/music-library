@@ -1,14 +1,18 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { TrackThumbnail } from "./track-thumbnail.tsx";
+
+const base = { title: "Midnight City", artist: "M83" };
+const objectKey = "images/tracks/track-1/cover.jpg";
 
 test("requests larger proxy dimensions when pixelSize is provided", () => {
   render(
     <TrackThumbnail
-      coverImage={{ objectKey: "images/tracks/track-1/cover.jpg" }}
+      {...base}
+      coverImage={{ objectKey }}
       alt="Midnight City"
       size="lg"
       pixelSize={320}
@@ -16,152 +20,129 @@ test("requests larger proxy dimensions when pixelSize is provided", () => {
     />,
   );
 
-  const image = screen.getByRole("img", { name: "Midnight City" });
-  expect(image).toHaveAttribute(
+  expect(screen.getByRole("img", { name: "Midnight City" })).toHaveAttribute(
     "src",
     "/resources/images?src=images%2Ftracks%2Ftrack-1%2Fcover.jpg&w=320&h=320&fit=cover&format=webp",
   );
 });
 
 test("defaults to 2x size-based proxy dimensions", () => {
-  render(
-    <TrackThumbnail
-      coverImage={{ objectKey: "images/tracks/track-1/cover.jpg" }}
-      alt="Midnight City"
-      size="sm"
-    />,
-  );
+  render(<TrackThumbnail {...base} coverImage={{ objectKey }} alt="Midnight City" size="sm" />);
 
-  const image = screen.getByRole("img", { name: "Midnight City" });
-  expect(image.getAttribute("src")).toContain("w=80");
-  expect(image.getAttribute("src")).toContain("h=80");
+  const src = screen.getByRole("img", { name: "Midnight City" }).getAttribute("src");
+  expect(src).toContain("w=80");
+  expect(src).toContain("h=80");
 });
 
-test("defaults to lazy loading for list thumbnails", () => {
-  render(
-    <TrackThumbnail
-      coverImage={{ objectKey: "images/tracks/track-1/cover.jpg" }}
-      alt="Midnight City"
-      size="sm"
-    />,
+test("defaults to lazy loading and supports eager loading", () => {
+  const { rerender } = render(
+    <TrackThumbnail {...base} coverImage={{ objectKey }} alt="Midnight City" size="sm" />,
   );
-
   expect(screen.getByRole("img", { name: "Midnight City" })).toHaveAttribute("loading", "lazy");
-});
 
-test("supports eager loading for player-critical covers", () => {
-  render(
+  rerender(
     <TrackThumbnail
-      coverImage={{ objectKey: "images/tracks/track-1/cover.jpg" }}
+      {...base}
+      coverImage={{ objectKey }}
       alt="Midnight City"
       size="lg"
       pixelSize={320}
       loading="eager"
     />,
   );
-
   expect(screen.getByRole("img", { name: "Midnight City" })).toHaveAttribute("loading", "eager");
 });
 
-// ── Fallback chain scenarios ──
+// ── Generated cover scenarios ──
 
-test("renders placeholder when coverImage is null and no thumbnailUrl", () => {
-  const { container } = render(<TrackThumbnail coverImage={null} alt="No Cover" size="md" />);
-
-  // Should NOT render an <img>
-  expect(screen.queryByRole("img")).toBeNull();
-
-  // Should render the placeholder div with bg-muted and an SVG icon
-  const placeholder = container.querySelector(".bg-muted");
-  expect(placeholder).toBeTruthy();
-
-  const svg = placeholder?.querySelector("svg");
-  expect(svg).toBeTruthy();
-});
-
-test("uses thumbnailUrl as fallback when coverImage is missing", () => {
-  const thumbnailUrl = "https://img.youtube.com/vi/dQw4w9WgXcQ/default.jpg";
-
-  render(
-    <TrackThumbnail
-      coverImage={undefined}
-      thumbnailUrl={thumbnailUrl}
-      alt="YouTube Thumbnail"
-      size="md"
-    />,
+test("renders a generated cover with alt='' when there is no artwork", () => {
+  const { container } = render(
+    <TrackThumbnail {...base} coverImage={null} alt="No Cover" size="md" />,
   );
 
-  const image = screen.getByRole("img", { name: "YouTube Thumbnail" });
-  expect(image).toHaveAttribute("src", thumbnailUrl);
+  const images = container.querySelectorAll("img");
+  expect(images).toHaveLength(1);
+  expect(images[0]).toHaveAttribute("alt", "");
+  expect(images[0]!.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+  expect(container.querySelector("svg")).toBeNull();
+  expect(screen.queryByRole("img", { name: "No Cover" })).toBeNull();
 });
 
-test("uses thumbnailUrl as fallback when coverImage is null", () => {
+test("generated cover is the same on every render of the same track", () => {
+  const first = render(<TrackThumbnail {...base} coverImage={null} />);
+  const firstSrc = first.container.querySelector("img")!.getAttribute("src");
+  first.unmount();
+  const second = render(<TrackThumbnail {...base} coverImage={null} />);
+  expect(second.container.querySelector("img")!.getAttribute("src")).toBe(firstSrc);
+});
+
+test("uses thumbnailUrl as fallback when coverImage is missing or null", () => {
   const thumbnailUrl = "https://img.youtube.com/vi/dQw4w9WgXcQ/default.jpg";
 
-  render(
-    <TrackThumbnail
-      coverImage={null}
-      thumbnailUrl={thumbnailUrl}
-      alt="Null Cover + Thumb"
-      size="sm"
-    />,
+  const { rerender } = render(
+    <TrackThumbnail {...base} coverImage={undefined} thumbnailUrl={thumbnailUrl} alt="Thumb" />,
   );
+  expect(screen.getByRole("img", { name: "Thumb" })).toHaveAttribute("src", thumbnailUrl);
 
-  const image = screen.getByRole("img", { name: "Null Cover + Thumb" });
-  expect(image).toHaveAttribute("src", thumbnailUrl);
+  rerender(<TrackThumbnail {...base} coverImage={null} thumbnailUrl={thumbnailUrl} alt="Thumb" />);
+  expect(screen.getByRole("img", { name: "Thumb" })).toHaveAttribute("src", thumbnailUrl);
 });
 
-// ── Size classes ──
+// ── Real artwork fades in over the generated cover ──
+
+test("keeps the generated cover underneath and fades real artwork in on load", () => {
+  const { container } = render(
+    <TrackThumbnail {...base} coverImage={{ objectKey }} alt="Midnight City" />,
+  );
+
+  const generated = container.querySelector('img[alt=""]');
+  const real = screen.getByRole("img", { name: "Midnight City" });
+  expect(generated).toBeTruthy();
+  expect(real.className).toContain("opacity-0");
+  expect(real.className).toContain("duration-200");
+  expect(real.className).toContain("motion-reduce:transition-none");
+
+  fireEvent.load(real);
+  expect(real.className).toContain("opacity-100");
+});
+
+test("keeps the generated cover when the real artwork fails to load", () => {
+  render(<TrackThumbnail {...base} coverImage={{ objectKey }} alt="Midnight City" />);
+
+  const real = screen.getByRole("img", { name: "Midnight City" });
+  fireEvent.error(real);
+  expect(real.className).toContain("opacity-0");
+});
+
+// ── Size and radius ──
 
 test.each([
-  { size: "xs", expectedClass: "h-8 w-8", description: "xs → h-8 w-8" },
-  { size: "sm", expectedClass: "h-10 w-10", description: "sm → h-10 w-10" },
-  { size: "md", expectedClass: "h-12 w-12", description: "md → h-12 w-12" },
-  { size: "lg", expectedClass: "h-14 w-14", description: "lg → h-14 w-14" },
-] as const)("applies correct size class: $description", ({ size, expectedClass }) => {
-  render(
-    <TrackThumbnail coverImage={{ objectKey: "covers/test.jpg" }} alt="Size Test" size={size} />,
-  );
-
-  const image = screen.getByRole("img", { name: "Size Test" });
-  expect(image.className).toContain(expectedClass);
+  { size: "xs", expectedClass: "h-8 w-8" },
+  { size: "sm", expectedClass: "h-10 w-10" },
+  { size: "md", expectedClass: "h-12 w-12" },
+  { size: "lg", expectedClass: "h-14 w-14" },
+] as const)("applies size class $expectedClass for size $size", ({ size, expectedClass }) => {
+  const { container } = render(<TrackThumbnail {...base} coverImage={null} size={size} />);
+  expect((container.firstChild as HTMLElement).className).toContain(expectedClass);
 });
 
-// ── className merge ──
-
-test("merges custom className with base classes on image", () => {
-  render(
-    <TrackThumbnail
-      coverImage={{ objectKey: "covers/test.jpg" }}
-      alt="Custom Class"
-      size="md"
-      className="my-custom-class ring-2"
-    />,
-  );
-
-  const image = screen.getByRole("img", { name: "Custom Class" });
-  expect(image.className).toContain("my-custom-class");
-  expect(image.className).toContain("ring-2");
-  // Base classes should still be present
-  expect(image.className).toContain("rounded");
-  expect(image.className).toContain("object-cover");
+test.each([
+  { radius: undefined, expected: "rounded-[8px]" },
+  { radius: "list", expected: "rounded-[8px]" },
+  { radius: "grid", expected: "rounded-[10px]" },
+  { radius: "player", expected: "rounded-[16px]" },
+] as const)("radius $radius renders $expected", ({ radius, expected }) => {
+  const { container } = render(<TrackThumbnail {...base} coverImage={null} radius={radius} />);
+  expect((container.firstChild as HTMLElement).className).toContain(expected);
 });
 
-test("merges custom className with base classes on placeholder", () => {
+test("merges custom className with base classes", () => {
   const { container } = render(
-    <TrackThumbnail
-      coverImage={null}
-      alt="Placeholder + Class"
-      size="md"
-      className="placeholder-custom border"
-    />,
+    <TrackThumbnail {...base} coverImage={null} className="my-custom-class ring-2" />,
   );
 
-  const placeholder = container.querySelector(".bg-muted");
-  expect(placeholder).toBeTruthy();
-  expect(placeholder!.className).toContain("placeholder-custom");
-  expect(placeholder!.className).toContain("border");
-  // Base classes should still be present
-  expect(placeholder!.className).toContain("rounded");
-  expect(placeholder!.className).toContain("flex");
+  const tile = container.firstChild as HTMLElement;
+  expect(tile.className).toContain("my-custom-class");
+  expect(tile.className).toContain("ring-2");
+  expect(tile.className).toContain("overflow-hidden");
 });

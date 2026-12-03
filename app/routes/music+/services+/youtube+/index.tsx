@@ -1,3 +1,4 @@
+import { CoverArt } from "#app/components/cover-art.tsx";
 import { formatDistanceToNow } from "date-fns";
 import {
   data,
@@ -249,17 +250,13 @@ export default function YouTubeServicePage() {
                   className="flex items-center justify-between p-4 border rounded-lg"
                 >
                   <div className="flex items-center gap-4">
-                    {playlist.thumbnailUrl ? (
-                      <img
-                        src={playlist.thumbnailUrl}
-                        alt={playlist.title}
-                        className="w-12 h-12 rounded object-cover"
-                      />
-                    ) : (
-                      <div className="w-12 h-12 bg-muted rounded flex items-center justify-center">
-                        <Icon name="file-text" className="h-6 w-6 text-muted-foreground" />
-                      </div>
-                    )}
+                    <CoverArt
+                      seed={{ title: playlist.title }}
+                      src={playlist.thumbnailUrl || null}
+                      alt={playlist.title}
+                      radius="list"
+                      className="h-12 w-12"
+                    />
                     <div>
                       <h3 className="font-sans font-medium">{playlist.title}</h3>
                       <p className="text-sm text-muted-foreground">

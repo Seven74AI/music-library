@@ -938,8 +938,10 @@ test("keeps Play on a hovered row while a different track is playing", async () 
 
 test("listRole presentation omits row aria-label (outer listitem owns the name)", () => {
   renderTrackListItem({ listRole: "presentation" });
-  const row = screen.getByRole("presentation");
-  expect(row.getAttribute("aria-label")).toBeNull();
+  // Generated covers are `<img alt="">`, which also have the presentation role.
+  const rows = screen.getAllByRole("presentation").filter((el) => el.tagName !== "IMG");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]!.getAttribute("aria-label")).toBeNull();
 });
 
 test("listRole listitem exposes contextual row aria-label", () => {

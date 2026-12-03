@@ -195,7 +195,7 @@ export function PlaylistHero({
           <div className="flex flex-col md:flex-row gap-4 md:gap-6">
             {/* Cover */}
             <div className="flex-shrink-0 mx-auto md:mx-0">
-              <PlaylistCover tracks={tracks} size={isMobile ? "md" : "lg"} />
+              <PlaylistCover title={title} tracks={tracks} size={isMobile ? "md" : "lg"} />
             </div>
 
             {/* Info */}

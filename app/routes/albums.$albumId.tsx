@@ -159,7 +159,6 @@ export default function AlbumRoute({ loaderData }: Route.ComponentProps) {
           label="Album"
           title={album.name}
           imageUrl={headerCoverUrl}
-          fallbackIcon="camera"
           metadata={
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <Link

@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { CoverArt } from "#app/components/cover-art.tsx";
 import { RoomCatalogTrackRow } from "#app/components/party-room/room-catalog-track-row.tsx";
 import { useRoomCatalogActions } from "#app/components/party-room/room-catalog-actions.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
@@ -241,9 +242,7 @@ export default function GuestSearchTab() {
                     state={returnState}
                     className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-muted/50"
                   >
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-muted">
-                      <Icon name="camera" className="h-5 w-5 text-muted-foreground" />
-                    </span>
+                    <CoverArt seed={{ title: result.name }} radius="list" className="h-12 w-12" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{result.name}</span>
                       <span className="block truncate text-sm text-muted-foreground">
@@ -264,9 +263,11 @@ export default function GuestSearchTab() {
                     state={returnState}
                     className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-muted/50"
                   >
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-muted">
-                      <Icon name="avatar" className="h-5 w-5 text-muted-foreground" />
-                    </span>
+                    <CoverArt
+                      seed={{ title: result.name }}
+                      radius="list"
+                      className="h-12 w-12 rounded-full"
+                    />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{result.name}</span>
                       <span className="block truncate text-sm text-muted-foreground">
