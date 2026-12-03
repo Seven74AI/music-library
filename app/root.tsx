@@ -41,6 +41,7 @@ import { maybeRedirectLoggedOutGuestToOpenRoom } from "./features/party-room/gue
 import { PartyRoomProvider } from "./features/party-room/party-room-provider.tsx";
 import { RoomSpeakerBridge } from "./components/party-room/room-speaker-bridge.tsx";
 import { offlineClientMiddleware } from "./middleware/offline-client.middleware.client.ts";
+import { Logo } from "./components/logo.tsx";
 import { ThemeSwitch, useOptionalTheme } from "./routes/resources+/theme-switch.tsx";
 import tailwindStyleSheetUrl from "./styles/tailwind.css?url";
 import { getUserIdOrNull, logout } from "./utils/auth.server.ts";
@@ -448,15 +449,6 @@ export function SiteFooter() {
       </nav>
       <p>&copy; {new Date().getFullYear()} Music Library</p>
     </footer>
-  );
-}
-
-function Logo() {
-  return (
-    <Link to="/" className="group grid leading-snug">
-      <span className="font-light transition group-hover:-translate-x-1">7D</span>
-      <span className="font-bold transition group-hover:translate-x-1">Music</span>
-    </Link>
   );
 }
 
