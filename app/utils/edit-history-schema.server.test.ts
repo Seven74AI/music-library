@@ -399,14 +399,6 @@ describe("Edit History Schema", () => {
       expect(permissionKeys).toContain("merge:artist:any");
       expect(permissionKeys).toContain("update:album:any");
       expect(permissionKeys).toContain("merge:album:any");
-    });
-
-    test("curator role has exactly 7 permissions", async () => {
-      const curatorRole = await prisma.role.findUnique({
-        where: { name: "curator" },
-        include: { permissions: true },
-      });
-
       expect(curatorRole?.permissions).toHaveLength(7);
     });
   });

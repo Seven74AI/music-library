@@ -3,13 +3,9 @@ import { expect, test } from "vitest";
 import { consoleError } from "#tests/setup/setup-test-env.ts";
 import { getErrorMessage } from "./misc.tsx";
 
-test("Error object returns message", () => {
+test("Error object and plain string both return their message", () => {
   const message = faker.lorem.words(2);
   expect(getErrorMessage(new Error(message))).toBe(message);
-});
-
-test("String returns itself", () => {
-  const message = faker.lorem.words(2);
   expect(getErrorMessage(message)).toBe(message);
 });
 
