@@ -22,31 +22,33 @@ export function Toaster() {
 
   return (
     <ToastProvider>
-      {toasts.map(({ id, title, description, action, variant, className, onClick, ...props }) => (
-        <Toast
-          key={id}
-          variant={variant}
-          {...props}
-          className={cn("cursor-pointer", className)}
-          data-testid="toast"
-          onClick={(event) => {
-            onClick?.(event);
-            const target = event.target as HTMLElement;
-            if (target.closest("button")) return;
-            dismiss(id);
-          }}
-        >
-          <div className="flex items-start gap-3">
-            <ToastIcon variant={variant ?? "default"} />
-            <div className="grid gap-1 flex-1">
-              {title && <ToastTitle>{title}</ToastTitle>}
-              {description && <ToastDescription>{description}</ToastDescription>}
+      {toasts.map(
+        ({ id, title, description, action, variant, className, onClick, check, ...props }) => (
+          <Toast
+            key={id}
+            variant={variant}
+            {...props}
+            className={cn("cursor-pointer", check && "toast-confirm", className)}
+            data-testid="toast"
+            onClick={(event) => {
+              onClick?.(event);
+              const target = event.target as HTMLElement;
+              if (target.closest("button")) return;
+              dismiss(id);
+            }}
+          >
+            <div className="flex items-start gap-3">
+              <ToastIcon variant={variant ?? "default"} pop={check} />
+              <div className="grid gap-1 flex-1">
+                {title && <ToastTitle>{title}</ToastTitle>}
+                {description && <ToastDescription>{description}</ToastDescription>}
+              </div>
             </div>
-          </div>
-          {action}
-          <ToastClose />
-        </Toast>
-      ))}
+            {action}
+            <ToastClose />
+          </Toast>
+        ),
+      )}
       <ToastViewport />
     </ToastProvider>
   );

@@ -12,7 +12,7 @@ const ToastProvider = ToastPrimitives.Provider;
 
 /**
  * Toast viewport component that defines where toasts appear
- * Positioned at bottom-right on desktop, top-center on mobile
+ * Positioned at bottom-right on desktop; on mobile it sits at the bottom, above the bottom nav and mini player
  */
 const ToastViewport = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Viewport>,
@@ -23,7 +23,7 @@ const ToastViewport = React.forwardRef<
     data-toast-viewport=""
     className={cn(
       // --toast-bottom-offset is the fixed player clearance so the action stays above the bar.
-      "pointer-events-none fixed top-0 z-100 flex max-h-screen w-full flex-col-reverse p-4 sm:right-0 sm:top-auto sm:bottom-[var(--toast-bottom-offset,0px)] sm:flex-col md:max-w-[420px]",
+      "pointer-events-none fixed bottom-[calc(var(--bottom-bar-height,0px)+var(--player-error-height,0px)+env(safe-area-inset-bottom))] top-auto z-100 flex max-h-screen w-full flex-col-reverse p-4 sm:right-0 sm:flex-col md:bottom-[var(--toast-bottom-offset,0px)] md:max-w-[420px]",
       className,
     )}
     {...props}
@@ -32,7 +32,7 @@ const ToastViewport = React.forwardRef<
 ToastViewport.displayName = ToastPrimitives.Viewport.displayName;
 
 const toastVariants = cva(
-  "group pointer-events-auto relative flex w-full items-center justify-between space-x-4 overflow-hidden rounded-lg border p-4 pr-8 shadow-lg backdrop-blur-sm transition-all duration-300 ease-in-out data-[swipe=cancel]:translate-x-0 data-[swipe=end]:translate-x-[var(--radix-toast-swipe-end-x)] data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-top-full data-[state=open]:sm:slide-in-from-bottom-full",
+  "group pointer-events-auto relative flex w-full items-center justify-between space-x-4 overflow-hidden rounded-lg border p-4 pr-8 shadow-lg backdrop-blur-sm transition-all duration-300 ease-in-out data-[swipe=cancel]:translate-x-0 data-[swipe=end]:translate-x-[var(--radix-toast-swipe-end-x)] data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-bottom-full",
   {
     variants: {
       variant: {
@@ -136,10 +136,14 @@ export const TOAST_ICON_BY_VARIANT = {
  */
 const ToastIcon = React.forwardRef<
   HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement> & { variant?: ToastVariant }
->(({ className, variant = "default", ...props }, ref) => {
+  React.HTMLAttributes<HTMLDivElement> & { variant?: ToastVariant; pop?: boolean }
+>(({ className, variant = "default", pop = false, ...props }, ref) => {
   return (
-    <div ref={ref} className={cn("flex-shrink-0", className)} {...props}>
+    <div
+      ref={ref}
+      className={cn("flex-shrink-0", pop && "toast-confirm-check", className)}
+      {...props}
+    >
       <Icon name={TOAST_ICON_BY_VARIANT[variant]} className="h-5 w-5" />
     </div>
   );
