@@ -19,7 +19,7 @@ export function RecentlyPlayedStrip({ tracks }: RecentlyPlayedStripProps) {
   return (
     <section className="mb-10" aria-labelledby="recently-played-heading">
       <div className="mb-4 flex items-center justify-between">
-        <h2 id="recently-played-heading" className="text-xl font-semibold">
+        <h2 id="recently-played-heading" className="heading-section">
           Recently played
         </h2>
         <Link to="/history" className="text-sm text-muted-foreground hover:underline">
@@ -29,11 +29,7 @@ export function RecentlyPlayedStrip({ tracks }: RecentlyPlayedStripProps) {
       <div className="-mx-1 flex gap-4 overflow-x-auto px-1 pb-2 snap-x snap-mandatory">
         {tracks.map((item, index) => (
           <div key={item.track.id} className="snap-start">
-            <HomeRecentTrackCard
-              track={item.track}
-              index={index}
-              playableTracks={playableTracks}
-            />
+            <HomeRecentTrackCard track={item.track} index={index} playableTracks={playableTracks} />
           </div>
         ))}
       </div>

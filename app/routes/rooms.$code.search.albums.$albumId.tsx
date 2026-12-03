@@ -54,7 +54,7 @@ export default function RoomAlbumPage() {
         )}
         <div className="min-w-0">
           <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Album</p>
-          <h1 className="truncate text-2xl font-semibold tracking-tight">{album.name}</h1>
+          <h1 className="heading-page truncate">{album.name}</h1>
           <p className="truncate text-sm text-muted-foreground">
             <Link
               to={roomArtistHref(code, album.artist.id)}

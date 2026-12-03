@@ -262,7 +262,7 @@ export default function FingerprintFailuresRoute({ loaderData }: Route.Component
     <div className="container py-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-h1">Fingerprint failures</h1>
+          <h1 className="heading-page">Fingerprint failures</h1>
           <p className="text-muted-foreground mt-1 text-sm">
             Audio files with a content hash but no Chromaprint fingerprint (decode/fpcalc failures)
           </p>
@@ -393,7 +393,7 @@ function FingerprintFailures403() {
   return (
     <div className="flex flex-col items-center gap-2 py-12">
       <Icon name="avatar" className="text-body-2xl" />
-      <h1 className="text-h1">403</h1>
+      <h1 className="heading-page">403</h1>
       <p>You must be an admin to view this page.</p>
     </div>
   );

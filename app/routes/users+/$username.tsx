@@ -58,7 +58,7 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
       // for the owner). Skipped entirely when the toggle is off.
       privacy.showPlaylists
         ? prisma.userPlaylist.findMany({
-            where: { ownerId: user.id, visibility: "PUBLIC" },
+            where: { ownerId: user.id, visibility: "PUBLIC", deletedAt: null },
             select: {
               id: true,
               title: true,

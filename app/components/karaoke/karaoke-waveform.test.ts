@@ -6,7 +6,10 @@ import {
 import {
   clampWordMove,
   clampWordTime,
+  followScroll,
   hitTestWord,
+  pxPerSecond,
+  revealScroll,
   timeToX,
   xToTime,
   type FlatWord,
@@ -45,6 +48,64 @@ test("hitTestWord finds start edge, end edge, middle, and nothing", () => {
     edge: null,
   });
   expect(hitTestWord(5, 1000, 100, [])).toEqual({ word: null, edge: null });
+});
+
+test("pxPerSecond: fixed windows, whole-song fit, never below fit, unknown duration", () => {
+  // 149 s song on a 990 px track
+  expect(pxPerSecond("song", 990, 149)).toBeCloseTo(990 / 149);
+  expect(pxPerSecond(10, 990, 149)).toBe(99);
+  expect(149 * pxPerSecond(10, 990, 149)).toBeCloseTo(149 * 99);
+  expect(pxPerSecond(30, 990, 149)).toBe(33);
+  // A 6 s song fits the width at any zoom: no scroll.
+  expect(pxPerSecond(10, 990, 6)).toBe(165);
+  expect(6 * pxPerSecond(30, 990, 6)).toBe(990);
+  expect(pxPerSecond(10, 990, 0)).toBe(0);
+  expect(pxPerSecond("song", 0, 149)).toBe(0);
+});
+
+test("followScroll leaves a visible playhead alone and re-anchors it ~10 % from the left", () => {
+  expect(followScroll(500, 0, 1000)).toBeNull();
+  expect(followScroll(976, 0, 1000)).toBeNull();
+  // Within 24 px of the right edge, or past it.
+  expect(followScroll(990, 0, 1000)).toBe(890);
+  expect(followScroll(5000, 2000, 1000)).toBe(4900);
+  // Left of the view (e.g. after a seek back).
+  expect(followScroll(1500, 3000, 1000)).toBe(1400);
+  expect(followScroll(40, 3000, 1000)).toBe(0);
+});
+
+test("revealScroll centres an off-screen word and leaves a visible one alone", () => {
+  expect(revealScroll(100, 140, 0, 1000)).toBeNull();
+  expect(revealScroll(3000, 3040, 0, 1000)).toBe(2520);
+  // Partly visible counts as off-screen.
+  expect(revealScroll(980, 1020, 0, 1000)).toBe(500);
+  expect(revealScroll(100, 140, 2000, 1000)).toBe(0);
+});
+
+test("hit-testing at zoom uses content coordinates (scrollLeft + pointer)", () => {
+  // 149 s at 10 s zoom on 990 px → 99 px/s; content width 14751 px.
+  const pps = pxPerSecond(10, 990, 149);
+  const contentWidth = 149 * pps;
+  const late: FlatWord[] = [
+    { l: 30, w: 0, word: "late", start: 120, end: 120.2 },
+    { l: 30, w: 1, word: "word", start: 120.3, end: 120.7 },
+  ];
+  const scrollLeft = 11_800;
+  const at = (clientX: number) => clientX + scrollLeft;
+  // "late" spans content x 11880..11899.8: a 0.2 s word is ~20 px, both edges grabbable.
+  expect(hitTestWord(at(81), contentWidth, 149, late)).toMatchObject({
+    word: late[0],
+    edge: "start",
+  });
+  expect(hitTestWord(at(99), contentWidth, 149, late)).toMatchObject({
+    word: late[0],
+    edge: "end",
+  });
+  expect(hitTestWord(at(130), contentWidth, 149, late)).toMatchObject({
+    word: late[1],
+    edge: "move",
+  });
+  expect(hitTestWord(at(400), contentWidth, 149, late)).toEqual({ word: null, edge: null });
 });
 
 test("clampWordTime keeps start non-decreasing and end ≥ start", () => {

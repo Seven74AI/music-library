@@ -1,19 +1,45 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { Button } from "#app/components/ui/button.tsx";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link, useBlocker, useNavigate } from "react-router";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "#app/components/ui/alert-dialog.tsx";
+import { Badge } from "#app/components/ui/badge.tsx";
+import { Button, buttonVariants } from "#app/components/ui/button.tsx";
 import { Label } from "#app/components/ui/label.tsx";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "#app/components/ui/sheet.tsx";
 import { Textarea } from "#app/components/ui/textarea.tsx";
 import { resolveTrackPlaybackSource } from "#app/features/offline-storage/resolve-playback-url.client.ts";
 import { computePeaks } from "#app/features/track-video/audio-peaks.client.ts";
 import { selectKaraokeView } from "#app/features/track-video/karaoke-active.ts";
-import { linesToText, setWordTime } from "#app/features/track-video/karaoke-edit.ts";
+import {
+  linesToText,
+  nudgeWordClamped,
+  setWordEndAt,
+  setWordStartAt,
+  setWordTime,
+  wordSlots,
+} from "#app/features/track-video/karaoke-edit.ts";
 import {
   validateKaraokeLines,
   type KaraokeLines,
 } from "#app/features/track-video/karaoke-lines.ts";
 import { errorMessage, postForm } from "./karaoke-api.ts";
+import { formatVersionDate, languageName, sourceName, statusLabel } from "./karaoke-format.ts";
 import { KaraokeLineList } from "./karaoke-line-list.tsx";
-import { KaraokeWaveform, type FlatWord } from "./karaoke-waveform.tsx";
+import { KaraokeWaveform, type FlatWord, type TimelineStatus } from "./karaoke-waveform.tsx";
 
 export type KaraokeEditorVersion = {
   id: string;
@@ -36,6 +62,54 @@ export type KaraokeVersionSummary = {
 };
 
 const VIDEO_DRIFT_SECONDS = 0.3;
+/** Most undo steps kept; older ones are dropped. */
+const HISTORY_CAP = 200;
+const NUDGE = 0.05;
+
+/** Every editor shortcut, as listed in the Keyboard shortcuts sheet. */
+const SHORTCUTS: { keys: string; effect: string }[] = [
+  { keys: "Space", effect: "Play / pause" },
+  {
+    keys: "← / →",
+    effect:
+      "Select the previous / next word (across lines) and seek to its start. With nothing selected: the first word ending after the playhead.",
+  },
+  {
+    keys: "S",
+    effect:
+      "Set the selected word's start to the playhead. In tap mode, also select the next word (no seek).",
+  },
+  { keys: "E", effect: "Set the selected word's end to the playhead" },
+  { keys: "[ / ]", effect: "Move the selected word's start 50 ms earlier / later" },
+  { keys: "Shift+[ / Shift+]", effect: "Move the selected word's end 50 ms earlier / later" },
+  { keys: "T", effect: "Turn tap mode on / off" },
+  { keys: "Ctrl+Z (⌘Z)", effect: "Undo" },
+  { keys: "Ctrl+Shift+Z (⌘⇧Z) or Ctrl+Y", effect: "Redo" },
+  { keys: "?", effect: "Show this list" },
+];
+
+/** Shortcuts never run while focus is in one of these (typing, media controls, dialogs). */
+const NO_SHORTCUT_TARGETS =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), audio, video, [role="dialog"], [role="alertdialog"]';
+
+type Selection = { l: number; w: number };
+
+/** Id of the lock status; lock-affected buttons point at it with `aria-describedby`. */
+const LOCK_MESSAGE_ID = "karaoke-lock-message";
+const LOCK_TITLE = "Someone else is editing this karaoke";
+
+/**
+ * Editor place carried across the remount that follows a successful Save (the
+ * route keys the editor by version id + job status). Written only from client
+ * event handlers and consumed once by the editor of the saved version, so a
+ * later reload of that URL starts fresh.
+ */
+let pendingResume: {
+  versionId: string;
+  time: number;
+  selected: Selection | null;
+  scrollY: number;
+} | null = null;
 
 /** Keep the muted preview video within drift of the audio clock; never touches audio. */
 function syncVideo(video: HTMLVideoElement | null, audio: HTMLAudioElement, t: number) {
@@ -59,14 +133,17 @@ function syncVideo(video: HTMLVideoElement | null, audio: HTMLAudioElement, t: n
   }
 }
 
-function validationMessage(lines: KaraokeLines): string | null {
+type ValidationIssue = { message: string; l?: number; w?: number };
+
+/** The first schema issue, with the line/word it points at (none for whole-song issues). */
+function validationIssue(lines: KaraokeLines): ValidationIssue | null {
   const result = validateKaraokeLines(lines);
   if (result.success) return null;
   const issue = result.error.issues[0]!;
   const [l, w] = issue.path;
-  const where =
-    typeof l === "number" ? `Line ${l + 1}${typeof w === "number" ? `, word ${w + 1}` : ""}: ` : "";
-  return where + issue.message;
+  if (typeof l !== "number") return { message: issue.message };
+  if (typeof w !== "number") return { message: `Line ${l + 1}: ${issue.message}`, l };
+  return { message: `Line ${l + 1}, word ${w + 1}: ${issue.message}`, l, w };
 }
 
 export function KaraokeEditor({
@@ -74,33 +151,89 @@ export function KaraokeEditor({
   version,
   versions,
   currentVersionId,
+  editLocked = false,
 }: {
   trackId: string;
   version: KaraokeEditorVersion;
   versions: KaraokeVersionSummary[];
   currentVersionId: string | null;
+  /** Someone else holds the track's karaoke edit lock (checked on load; never taken). */
+  editLocked?: boolean;
 }) {
   const navigate = useNavigate();
+  // Read (not consumed) during render so StrictMode's double render sees the
+  // same value; consumed in the layout effect below.
+  const [resume] = useState(() => (pendingResume?.versionId === version.id ? pendingResume : null));
   const [lines, setLines] = useState<KaraokeLines>(version.lines);
   const [text, setText] = useState(version.lyricsText);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [playhead, setPlayhead] = useState<number | null>(null);
+  const [playhead, setPlayhead] = useState<number | null>(resume?.time ?? null);
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<{ l: number; w: number } | null>(null);
+  const [selected, setSelected] = useState<Selection | null>(() => {
+    const s = resume?.selected;
+    return s && version.lines[s.l]?.[s.w] ? s : null;
+  });
   const [peaks, setPeaks] = useState<number[]>([0.5]);
+  /** True until waveform decoding settles (success or failure). */
+  const [peaksLoading, setPeaksLoading] = useState(true);
   const [duration, setDuration] = useState(0);
-  const [videoOk, setVideoOk] = useState(true);
+  /** The video takes no space until it loads, and is removed if it fails. */
+  const [video, setVideo] = useState<"loading" | "ready" | "error">("loading");
+  const [videoHidden, setVideoHidden] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [sheet, setSheet] = useState<"realign" | "versions" | "shortcuts" | null>(null);
+  /** Undo history: whole `lines` snapshots. Resets with the editor (remount per version). */
+  const [past, setPast] = useState<KaraokeLines[]>([]);
+  const [future, setFuture] = useState<KaraokeLines[]>([]);
+  /** Coalesce key of the last commit; a repeat of it adds no undo step (word typing). */
+  const lastEditKeyRef = useRef<string | null>(null);
+  const [tapMode, setTapMode] = useState(false);
+  /** Set when an arrow key moved the selection while a chip had focus. */
+  const focusChipRef = useRef(false);
+  /** Lines before the current drag, until its first real change is recorded. */
+  const dragBaseRef = useRef<KaraokeLines | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  /** Audio time to apply once metadata is available (post-Save resume). */
+  const pendingSeekRef = useRef<number | null>(resume?.time ?? null);
+  /** Set right before the editor's own navigations away; never reset (they remount). */
+  const leavingRef = useRef(false);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const [confirmRegen, setConfirmRegen] = useState<"realign" | "retranscribe" | null>(null);
+  /**
+   * The validation problem from the last Save, tied to the `lines` it was found
+   * in: it shows only while those lines are unchanged, so any edit clears it.
+   */
+  const [problem, setProblem] = useState<
+    (ValidationIssue & { l: number; lines: KaraokeLines }) | null
+  >(null);
+  /** Set (as a new object) by each failed Save validation, so every click reveals the problem again. */
+  const [reveal, setReveal] = useState<{ wordLevel: boolean } | null>(null);
+  const linesSectionRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    // Any editor mount ends the post-Save handoff, so a place left behind by a
+    // navigation that never reached its editor cannot resurface later.
+    pendingResume = null;
+    if (!resume) return;
+    window.scrollTo(0, resume.scrollY);
+    const audio = audioRef.current;
+    if (audio && audio.readyState >= 1) applyPendingSeek(audio);
+    // Mount-only: resume is fixed for this editor instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     setAudioSrc(null);
     setAudioError(null);
-    setVideoOk(true);
+    // The video may have loaded (or failed) before hydration attached its handlers.
+    const v = videoRef.current;
+    setVideo(v?.error ? "error" : v && v.readyState >= 1 ? "ready" : "loading");
     resolveTrackPlaybackSource(trackId)
       .then((url) => {
         if (cancelled) return;
@@ -122,12 +255,16 @@ export function KaraokeEditor({
   useEffect(() => {
     let cancelled = false;
     setPeaks([0.5]);
+    setPeaksLoading(true);
     computePeaks(`/resources/audio/${trackId}?stream=1`)
       .then((p) => {
         if (!cancelled && p.length > 0) setPeaks(p);
       })
       .catch(() => {
         if (!cancelled) setPeaks([0.5]);
+      })
+      .finally(() => {
+        if (!cancelled) setPeaksLoading(false);
       });
     return () => {
       cancelled = true;
@@ -157,7 +294,26 @@ export function KaraokeEditor({
     [lines, version.lines],
   );
   const versionPath = (id: string) => `/library/${trackId}/karaoke/${id}`;
-  const apply = (next: KaraokeLines) => {
+
+  // Only cross-path navigations remount and lose edits; Restore and Mark ready
+  // navigate to the current URL and keep them.
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty && !leavingRef.current && currentLocation.pathname !== nextLocation.pathname,
+  );
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  /** Adopt new lines (edit, undo or redo), keeping the selection only where it still fits. */
+  const adopt = (next: KaraokeLines) => {
     // Structural edits (delete/split/move/remove) can shift which word occupies
     // the selected slot. Keep the selection only if that slot still holds a word
     // with the same start (e.g. merge, text/time edits); otherwise clear it so the
@@ -171,15 +327,232 @@ export function KaraokeEditor({
     }
     setLines(next);
     setNotice(null);
+    setProblem(null);
   };
 
+  /** Push the current lines as one undo step; any new step clears redo. */
+  function record(key: string | null = null, snapshot: KaraokeLines = lines) {
+    lastEditKeyRef.current = key;
+    setPast((p) => [...p.slice(-(HISTORY_CAP - 1)), snapshot]);
+    setFuture([]);
+  }
+
+  /**
+   * The single entry for Lines edits. Consecutive edits with the same
+   * `coalesceKey` (typing into one Word input) share one undo step. `select`
+   * selects that slot afterwards (a new or moved word), without seeking.
+   */
+  function commit(next: KaraokeLines, coalesceKey?: string, select?: Selection) {
+    if (next === lines) return;
+    if (!coalesceKey || coalesceKey !== lastEditKeyRef.current) record(coalesceKey ?? null);
+    adopt(next);
+    if (select && next[select.l]?.[select.w]) setSelected(select);
+  }
+
+  function undo() {
+    const prev = past[past.length - 1];
+    if (!prev) return;
+    lastEditKeyRef.current = null;
+    const current = lines;
+    setPast((p) => p.slice(0, -1));
+    setFuture((f) => [current, ...f]);
+    adopt(prev);
+  }
+
+  function redo() {
+    const next = future[0];
+    if (!next) return;
+    lastEditKeyRef.current = null;
+    const current = lines;
+    setFuture((f) => f.slice(1));
+    setPast((p) => [...p.slice(-(HISTORY_CAP - 1)), current]);
+    adopt(next);
+  }
+
   function selectWord(l: number, w: number) {
+    // Typing in another word's input later is a new undo step.
+    lastEditKeyRef.current = null;
     setSelected({ l, w });
     const word = lines[l]?.[w];
     if (word) seek(word.start);
   }
 
+  function applyPendingSeek(audio: HTMLAudioElement) {
+    const t = pendingSeekRef.current;
+    if (t === null) return;
+    pendingSeekRef.current = null;
+    audio.currentTime = t;
+    syncVideo(videoRef.current, audio, t);
+  }
+
+  /** Current playback time, preferring a seek still waiting for metadata. */
+  function audioTime() {
+    return pendingSeekRef.current ?? audioRef.current?.currentTime ?? playhead ?? 0;
+  }
+
+  function togglePlay() {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) {
+      try {
+        void Promise.resolve(audio.play()).catch(() => {});
+      } catch {
+        // No playable source yet.
+      }
+    } else {
+      audio.pause();
+    }
+  }
+
+  /** ←/→: move the selection through every word in reading order. */
+  function stepWord(dir: -1 | 1) {
+    const slots = wordSlots(lines);
+    if (slots.length === 0) return;
+    let target;
+    const cur = selected ? slots.findIndex((s) => s.l === selected.l && s.w === selected.w) : -1;
+    if (cur >= 0) {
+      target = slots[Math.max(0, Math.min(slots.length - 1, cur + dir))]!;
+    } else {
+      const t = audioTime();
+      target = slots.find((s) => lines[s.l]![s.w]!.end > t) ?? slots[0]!;
+    }
+    selectWord(target.l, target.w);
+  }
+
+  /** S: start to the playhead; in tap mode also advance to the next word without seeking. */
+  function setStartToPlayhead() {
+    if (!selected) return;
+    commit(setWordStartAt(lines, selected.l, selected.w, audioTime()));
+    if (!tapMode) return;
+    const slots = wordSlots(lines);
+    const i = slots.findIndex((s) => s.l === selected.l && s.w === selected.w);
+    const next = slots[i + 1];
+    if (next) setSelected(next);
+  }
+
+  /** Shared guard: should a key event on this target run editor shortcuts? */
+  function shortcutsActive(e: KeyboardEvent) {
+    if (generating || sheet !== null || confirmRegen !== null || blocker.state === "blocked") {
+      return false;
+    }
+    if (e.isComposing || e.keyCode === 229) return false;
+    const target = e.target;
+    return !(target instanceof Element && target.closest(NO_SHORTCUT_TARGETS));
+  }
+
+  function onShortcutKeyDown(e: KeyboardEvent) {
+    if (!shortcutsActive(e)) return;
+    const key = e.key;
+    const lower = key.length === 1 ? key.toLowerCase() : key;
+    // Undo / redo: Ctrl or Cmd, without Alt.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const isUndo = lower === "z" && !e.shiftKey;
+      const isRedo = (lower === "z" && e.shiftKey) || (lower === "y" && e.ctrlKey && !e.metaKey);
+      if (!isUndo && !isRedo) return;
+      e.preventDefault();
+      if (busy) return;
+      if (isUndo) undo();
+      else redo();
+      return;
+    }
+    // Single keys: never with Meta, or Ctrl without Alt (Ctrl+Alt is AltGr on some layouts).
+    if (e.metaKey) return;
+    const sel = selected;
+    const edit = (fn: (l: number, w: number) => void) => {
+      if (sel && !busy) fn(sel.l, sel.w);
+    };
+    // Held keys: Space, S, T and ? act once (Space still blocks page scroll).
+    if (e.repeat && (lower === " " || lower === "s" || lower === "t" || lower === "?")) {
+      if (lower === " ") e.preventDefault();
+      return;
+    }
+    switch (lower) {
+      case " ":
+        togglePlay();
+        break;
+      case "ArrowLeft":
+      case "ArrowRight": {
+        if (e.altKey || e.ctrlKey) return; // Alt+← is browser Back.
+        const active = document.activeElement;
+        focusChipRef.current =
+          active instanceof HTMLElement && active.hasAttribute("data-word-chip");
+        stepWord(key === "ArrowLeft" ? -1 : 1);
+        break;
+      }
+      case "s":
+        edit(() => setStartToPlayhead());
+        break;
+      case "e":
+        edit((l, w) => commit(setWordEndAt(lines, l, w, audioTime())));
+        break;
+      case "[":
+      case "]":
+        edit((l, w) =>
+          commit(nudgeWordClamped(lines, l, w, "start", key === "[" ? -NUDGE : NUDGE)),
+        );
+        break;
+      case "{":
+      case "}":
+        edit((l, w) => commit(nudgeWordClamped(lines, l, w, "end", key === "{" ? -NUDGE : NUDGE)));
+        break;
+      case "t":
+        setTapMode((on) => !on);
+        break;
+      case "?":
+        setSheet("shortcuts");
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
+
+  // Latest handlers, read by stable window listeners (no stale state, no re-subscribing).
+  const keyHandlersRef = useRef({ down: onShortcutKeyDown, active: shortcutsActive });
+  keyHandlersRef.current = { down: onShortcutKeyDown, active: shortcutsActive };
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => keyHandlersRef.current.down(e);
+    // Space also activates a focused button on keyup; swallow that when Space played/paused.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === " " && !e.metaKey && !e.ctrlKey && keyHandlersRef.current.active(e)) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, []);
+
+  // After ←/→ from a focused chip, keep focus on the newly selected chip (roving tabindex).
+  useEffect(() => {
+    if (!focusChipRef.current) return;
+    focusChipRef.current = false;
+    document.querySelector<HTMLElement>('[data-word-chip][aria-pressed="true"]')?.focus();
+  }, [selected]);
+
+  // After a failed Save validation, bring the offending word (or line) into view.
+  useEffect(() => {
+    if (!reveal) return;
+    const section = linesSectionRef.current;
+    // Word-level: the selected chip; line-level: the message in that line's box.
+    const { wordLevel } = reveal;
+    const target = section?.querySelector<HTMLElement>(
+      wordLevel
+        ? '[data-word-chip][aria-pressed="true"]'
+        : '[data-testid="karaoke-line"] [role="alert"]',
+    );
+    if (!target) return;
+    if (wordLevel) target.focus({ preventScroll: true });
+    // jsdom has no scrollIntoView.
+    if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "center" });
+  }, [reveal]);
+
   function seek(t: number) {
+    // A seek before metadata loads replaces the pending resume position.
+    if (pendingSeekRef.current !== null) pendingSeekRef.current = t;
     const audio = audioRef.current;
     if (audio) audio.currentTime = t;
     setPlayhead(t);
@@ -202,9 +575,24 @@ export function KaraokeEditor({
   }
 
   function save() {
-    const problem = validationMessage(lines);
-    if (problem) {
-      setError(problem);
+    const issue = validationIssue(lines);
+    if (issue) {
+      if (issue.l === undefined) {
+        // Whole-song issue (e.g. too many lines): nothing to point at.
+        setProblem(null);
+        setError(issue.message);
+        return;
+      }
+      setError(null);
+      setNotice(null);
+      const wordLevel = issue.w !== undefined && lines[issue.l]?.[issue.w] !== undefined;
+      if (wordLevel) {
+        // Select without seeking; typing afterwards is a new undo step.
+        lastEditKeyRef.current = null;
+        setSelected({ l: issue.l, w: issue.w! });
+      }
+      setProblem({ ...issue, l: issue.l, lines });
+      setReveal({ wordLevel });
       return;
     }
     void run(
@@ -215,26 +603,70 @@ export function KaraokeEditor({
         lines: JSON.stringify(lines),
       },
       "Could not save",
-      (json) => navigate(versionPath(json.versionId)),
+      (json) => {
+        pendingResume = {
+          versionId: json.versionId,
+          time: audioTime(),
+          selected: selectedRef.current,
+          scrollY: window.scrollY,
+        };
+        leavingRef.current = true;
+        void navigate(versionPath(json.versionId), { preventScrollReset: true });
+      },
     );
   }
 
+  function regenerate(kind: "realign" | "retranscribe") {
+    void run(
+      "/resources/karaoke/re-align",
+      { versionId: version.id, text: kind === "realign" ? text : "" },
+      kind === "realign" ? "Could not re-align" : "Could not re-transcribe",
+      (json) => {
+        leavingRef.current = true;
+        void navigate(versionPath(json.versionId));
+      },
+    );
+  }
+
+  function requestRegenerate(kind: "realign" | "retranscribe") {
+    // Close the sheet first so the confirm and the outcome show on the page.
+    setSheet(null);
+    if (dirty) setConfirmRegen(kind);
+    else regenerate(kind);
+  }
+
   const view = playhead === null ? null : selectKaraokeView(lines, playhead);
+  // Drags replace `lines` directly, so binding to the reference clears it on any change.
+  const shownProblem = problem?.lines === lines ? problem : null;
+  /** Lock-affected buttons stay enabled (the lock may expire; a 409 is the fallback) but say why. */
+  const lockProps = editLocked ? { title: LOCK_TITLE, "aria-describedby": LOCK_MESSAGE_ID } : {};
+  const timelineStatus: TimelineStatus | null = audioError
+    ? "unavailable"
+    : !(duration > 0)
+      ? "loading-audio"
+      : peaksLoading
+        ? "loading-peaks"
+        : null;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={version.status === "ready" ? "default" : "secondary"}>
+          {statusLabel(version.status)}
+        </Badge>
         <span className="text-sm">
-          Version {version.id} · {version.status} · {version.language} · {version.source}
+          {languageName(version.language)} · {sourceName(version.source)}
         </span>
-        <Button type="button" disabled={busy || generating} onClick={save}>
+        <Button type="button" disabled={busy || generating} onClick={save} {...lockProps}>
           Save
         </Button>
         <Button
           type="button"
           variant="secondary"
           disabled={busy || generating || dirty || lines.length === 0}
-          title={dirty ? "Save your changes first" : undefined}
+          // While dirty, the unsaved-edits reason replaces the lock reason.
+          {...(dirty ? {} : lockProps)}
+          title={dirty ? "Save your changes first" : lockProps.title}
           onClick={() =>
             void run(
               "/resources/karaoke/mark-ready",
@@ -249,201 +681,413 @@ export function KaraokeEditor({
         >
           Mark ready
         </Button>
+        <Button type="button" variant="outline" onClick={() => setSheet("realign")}>
+          Re-align…
+        </Button>
+        <Button type="button" variant="outline" onClick={() => setSheet("versions")}>
+          Versions
+        </Button>
       </div>
 
-      {error ? (
-        <p role="alert" className="text-destructive text-sm">
-          {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p role="status" className="text-sm">
-          {notice}
-        </p>
-      ) : null}
-      {generating ? (
-        <p role="status" className="text-sm font-medium">
-          Generating word timings… this page will update when it finishes.
-        </p>
-      ) : null}
-      {version.jobStatus === "failed" ? (
-        <p role="status" className="text-destructive text-sm">
-          Generation failed. Edit the text and re-align, or re-transcribe.
-        </p>
-      ) : null}
-
-      <section aria-label="Preview" className="space-y-2">
-        <h2 className="text-lg font-medium">Preview</h2>
+      {/* Pinned workspace: stays at the top of the viewport while lines scroll under it. */}
+      <section
+        aria-label="Player"
+        className="bg-background sticky top-0 z-10 space-y-2 border-b py-2"
+      >
+        {/* Messages live in the pinned panel so outcomes stay in view while scrolled. */}
+        {error ? (
+          <p role="alert" className="text-destructive text-sm">
+            {error}
+          </p>
+        ) : null}
+        {notice ? (
+          <p role="status" className="text-sm">
+            {notice}
+          </p>
+        ) : null}
+        {editLocked ? (
+          <p id={LOCK_MESSAGE_ID} role="status" className="text-sm font-medium">
+            Someone else is editing this karaoke. Save, Mark ready, Re-align, Re-transcribe and
+            Restore will be refused until they finish (an idle edit lock expires after 30 minutes).
+          </p>
+        ) : null}
+        {generating ? (
+          <p role="status" className="text-sm font-medium">
+            Generating word timings… this page will update when it finishes.
+          </p>
+        ) : null}
+        {version.jobStatus === "failed" ? (
+          <p role="status" className="text-destructive text-sm">
+            Generation failed. Edit the text and re-align, or re-transcribe.
+          </p>
+        ) : null}
         {audioError ? (
           <p role="alert" className="text-destructive text-sm">
             {audioError}
           </p>
         ) : null}
-        {videoOk ? (
-          <video
-            ref={videoRef}
-            src={`/resources/video/${trackId}`}
-            muted
-            playsInline
-            preload="metadata"
-            className="max-h-80 w-full rounded bg-black"
-            onError={() => setVideoOk(false)}
-          />
-        ) : null}
-        {view && view.visible.length > 0 ? (
-          <div data-testid="preview-lines" className="space-y-1 text-lg">
-            {view.visible.map(({ index, state }) => (
-              <p key={index} className={state === "current" ? "font-semibold" : "opacity-60"}>
-                {lines[index]!.map((w, wi) => (
-                  <span
-                    key={wi}
-                    className={
-                      state === "current" && wi === view.activeWordIndex
-                        ? "bg-primary text-primary-foreground mr-1 rounded px-0.5"
-                        : "mr-1"
-                    }
-                  >
-                    {w.word}
-                  </span>
+        <div className="flex items-start gap-3">
+          {video !== "error" ? (
+            <video
+              ref={videoRef}
+              src={`/resources/video/${trackId}`}
+              muted
+              playsInline
+              preload="metadata"
+              className={
+                video === "ready" && !videoHidden
+                  ? "max-h-28 w-48 shrink-0 rounded bg-black"
+                  : "hidden"
+              }
+              onLoadedMetadata={() => setVideo("ready")}
+              onLoadedData={() => setVideo("ready")}
+              onError={() => setVideo("error")}
+            />
+          ) : null}
+          <div className="min-w-0 flex-1 space-y-2">
+            {view && view.visible.length > 0 ? (
+              <div data-testid="preview-lines" className="space-y-0.5">
+                {view.visible.map(({ index, state }) => (
+                  <p key={index} className={state === "current" ? "font-semibold" : "opacity-60"}>
+                    {lines[index]!.map((w, wi) => (
+                      <span
+                        key={wi}
+                        className={
+                          state === "current" && wi === view.activeWordIndex
+                            ? "bg-primary text-primary-foreground mr-1 rounded px-0.5"
+                            : "mr-1"
+                        }
+                      >
+                        {w.word}
+                      </span>
+                    ))}
+                  </p>
                 ))}
-              </p>
-            ))}
+              </div>
+            ) : null}
+            <div className="flex items-center gap-2">
+              <audio
+                ref={audioRef}
+                controls
+                src={audioSrc ?? undefined}
+                className="min-w-0 flex-1"
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
+                onEnded={() => setPlaying(false)}
+                onTimeUpdate={(e) => {
+                  const t = e.currentTarget.currentTime;
+                  setPlayhead(t);
+                  syncVideo(videoRef.current, e.currentTarget, t);
+                }}
+                onLoadedMetadata={(e) => {
+                  setDuration(e.currentTarget.duration || 0);
+                  applyPendingSeek(e.currentTarget);
+                }}
+                onDurationChange={(e) => {
+                  const d = e.currentTarget.duration;
+                  setDuration(Number.isFinite(d) ? d : 0);
+                }}
+                onError={() => {
+                  if (audioSrc)
+                    setAudioError("Audio failed to load. You may not have access to it.");
+                }}
+              />
+              {video === "ready" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setVideoHidden((h) => !h)}
+                >
+                  {videoHidden ? "Show video" : "Hide video"}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+        {!generating ? (
+          <div role="group" aria-label="Editing" className="flex flex-wrap items-center gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              disabled={busy || past.length === 0}
+              onClick={undo}
+            >
+              Undo
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              disabled={busy || future.length === 0}
+              onClick={redo}
+            >
+              Redo
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={tapMode ? "secondary" : "outline"}
+              className="h-7 px-2 text-xs"
+              aria-pressed={tapMode}
+              title="S sets the start and selects the next word (T)"
+              onClick={() => setTapMode((on) => !on)}
+            >
+              Tap mode
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              onClick={() => setSheet("shortcuts")}
+            >
+              Shortcuts
+            </Button>
           </div>
         ) : null}
-        <audio
-          ref={audioRef}
-          controls
-          src={audioSrc ?? undefined}
-          className="w-full"
-          onTimeUpdate={(e) => {
-            const t = e.currentTarget.currentTime;
-            setPlayhead(t);
-            syncVideo(videoRef.current, e.currentTarget, t);
-          }}
-          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-          onDurationChange={(e) => {
-            const d = e.currentTarget.duration;
-            setDuration(Number.isFinite(d) ? d : 0);
-          }}
-          onError={() => {
-            if (audioSrc) setAudioError("Audio failed to load. You may not have access to it.");
-          }}
-        />
-      </section>
-
-      {!generating ? (
-        <section aria-label="Lines" className="space-y-3">
-          <h2 className="text-lg font-medium">Lines</h2>
+        {!generating ? (
           <KaraokeWaveform
             peaks={peaks}
             duration={duration}
             currentTime={playhead ?? 0}
+            playing={playing}
             words={flatWords}
             selected={selected}
             onSeek={seek}
             onSelect={selectWord}
+            status={timelineStatus}
+            onDragStart={() => {
+              dragBaseRef.current = lines;
+            }}
             onWordTimeChange={(l, w, field, t) => {
+              // One undo step per drag, recorded only once a frame changes a value.
+              const base = dragBaseRef.current;
+              if (base && base[l]?.[w]?.[field] !== t) {
+                dragBaseRef.current = null;
+                record(null, base);
+              }
               // Functional update: a drag may emit several changes per frame.
               setLines((prev) => setWordTime(prev, l, w, field, t));
               setNotice(null);
             }}
           />
+        ) : null}
+      </section>
+
+      {!generating ? (
+        <section
+          ref={linesSectionRef}
+          aria-label="Lines"
+          // Keep focused controls clear of the pinned player when tabbing backwards.
+          className="space-y-3 [&_button]:scroll-mt-80 [&_input]:scroll-mt-80"
+        >
+          <h2 className="heading-section">Lines</h2>
+          {lines.length === 0 ? (
+            <div className="space-y-2 text-sm">
+              <p>
+                This version has no lines yet. Re-align times the lyrics text, Re-transcribe
+                transcribes the audio; or add a first word below.
+              </p>
+              <Button type="button" size="sm" variant="outline" onClick={() => setSheet("realign")}>
+                Open Re-align…
+              </Button>
+            </div>
+          ) : null}
           <KaraokeLineList
             lines={lines}
             selected={selected}
             disabled={busy}
             onSelect={selectWord}
-            onEdit={apply}
+            onEdit={commit}
+            getPlayhead={audioTime}
+            problem={shownProblem}
           />
         </section>
       ) : null}
 
-      <section aria-label="Re-align" className="space-y-2">
-        <h2 className="text-lg font-medium">Re-align</h2>
-        <p className="text-muted-foreground text-sm">
-          Regenerates all word timings from the text below as a new draft. Edits above are not
-          carried over.
-        </p>
-        <Label htmlFor="karaoke-realign-text">Lyrics text</Label>
-        <Textarea
-          id="karaoke-realign-text"
-          rows={8}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || generating || !text.trim()}
-            onClick={() =>
-              void run(
-                "/resources/karaoke/re-align",
-                { versionId: version.id, text },
-                "Could not re-align",
-                (json) => navigate(versionPath(json.versionId)),
-              )
-            }
-          >
-            Re-align
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || generating}
-            onClick={() =>
-              void run(
-                "/resources/karaoke/re-align",
-                { versionId: version.id, text: "" },
-                "Could not re-transcribe",
-                (json) => navigate(versionPath(json.versionId)),
-              )
-            }
-          >
-            Re-transcribe
-          </Button>
-        </div>
-      </section>
+      <Sheet open={sheet === "realign"} onOpenChange={(open) => setSheet(open ? "realign" : null)}>
+        <SheetContent side="right" className="overflow-y-auto">
+          <section aria-label="Re-align" className="space-y-3">
+            <SheetHeader>
+              <SheetTitle>Re-align</SheetTitle>
+              <SheetDescription>
+                Regenerates all word timings from the text below as a new draft. Edits in Lines are
+                not carried over.
+              </SheetDescription>
+            </SheetHeader>
+            <Label htmlFor="karaoke-realign-text">Lyrics text</Label>
+            <Textarea
+              id="karaoke-realign-text"
+              rows={12}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || generating || !text.trim()}
+                {...lockProps}
+                onClick={() => requestRegenerate("realign")}
+              >
+                Re-align
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || generating}
+                {...lockProps}
+                onClick={() => requestRegenerate("retranscribe")}
+              >
+                Re-transcribe
+              </Button>
+            </div>
+          </section>
+        </SheetContent>
+      </Sheet>
 
-      <section aria-label="Version history" className="space-y-2">
-        <h2 className="text-lg font-medium">Version history</h2>
-        <ul className="space-y-1">
-          {versions.map((v) => (
-            <li key={v.id} className="flex flex-wrap items-center gap-2 text-sm">
-              <Link className="underline" to={versionPath(v.id)}>
-                {new Date(v.createdAt).toISOString().slice(0, 16).replace("T", " ")}
-              </Link>
-              <span>
-                {v.status} · {v.language} · {v.source}
-              </span>
-              {v.id === currentVersionId ? (
-                <span className="font-semibold">Current</span>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-label={`Restore ${v.id}`}
-                  disabled={busy || generating}
-                  onClick={() =>
-                    void run(
-                      "/resources/karaoke/restore",
-                      { versionId: v.id },
-                      "Could not restore",
-                      () => {
-                        setNotice("Restored");
-                        navigate(versionPath(version.id));
-                      },
-                    )
-                  }
-                >
-                  Restore
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
+      <Sheet
+        open={sheet === "versions"}
+        onOpenChange={(open) => setSheet(open ? "versions" : null)}
+      >
+        <SheetContent side="right" className="overflow-y-auto">
+          <section aria-label="Version history" className="space-y-3">
+            <SheetHeader>
+              <SheetTitle>Version history</SheetTitle>
+              <SheetDescription>
+                Open a version, or restore one to make it the version rooms play.
+              </SheetDescription>
+            </SheetHeader>
+            <ul className="space-y-1">
+              {versions.map((v) => {
+                // The sheet only renders on the client, so local time can't mismatch hydration.
+                const date = formatVersionDate(v.createdAt);
+                return (
+                  <li key={v.id} className="flex flex-wrap items-center gap-2 text-sm">
+                    <Link
+                      className="underline"
+                      to={versionPath(v.id)}
+                      onClick={() => setSheet(null)}
+                    >
+                      {date}
+                    </Link>
+                    <span>
+                      {statusLabel(v.status)} · {languageName(v.language)} · {sourceName(v.source)}
+                    </span>
+                    {v.id === currentVersionId ? (
+                      <span className="font-semibold">Current</span>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Restore version from ${date}`}
+                        disabled={busy || generating}
+                        {...lockProps}
+                        onClick={() => {
+                          setSheet(null);
+                          void run(
+                            "/resources/karaoke/restore",
+                            { versionId: v.id },
+                            "Could not restore",
+                            () => {
+                              setNotice("Restored");
+                              navigate(versionPath(version.id));
+                            },
+                          );
+                        }}
+                      >
+                        Restore
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={sheet === "shortcuts"}
+        onOpenChange={(open) => setSheet(open ? "shortcuts" : null)}
+      >
+        <SheetContent side="right" className="overflow-y-auto">
+          <section aria-label="Keyboard shortcuts" className="space-y-3">
+            <SheetHeader>
+              <SheetTitle>Keyboard shortcuts</SheetTitle>
+              <SheetDescription>
+                Work when focus is not in a text or time field, the audio controls or a dialog.
+              </SheetDescription>
+            </SheetHeader>
+            <dl className="space-y-2 text-sm">
+              {SHORTCUTS.map(({ keys, effect }) => (
+                <div key={keys}>
+                  <dt>
+                    <kbd className="bg-muted rounded px-1 font-mono text-xs">{keys}</kbd>
+                  </dt>
+                  <dd className="text-muted-foreground">{effect}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        </SheetContent>
+      </Sheet>
+
+      <AlertDialog
+        open={confirmRegen !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRegen(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved edits?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your unsaved edits in Lines will be lost. The new draft is generated from the lyrics
+              text, not from your edits.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={() => {
+                if (confirmRegen) regenerate(confirmRegen);
+              }}
+            >
+              {confirmRegen === "retranscribe"
+                ? "Discard edits and re-transcribe"
+                : "Discard edits and re-align"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Controlled by the blocker only: each button settles it exactly once. */}
+      <AlertDialog open={blocker.state === "blocked"}>
+        <AlertDialogContent onEscapeKeyDown={() => blocker.reset?.()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You have unsaved edits in Lines. They will be lost if you leave this page.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => blocker.reset?.()}>Stay</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={() => blocker.proceed?.()}
+            >
+              Leave
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

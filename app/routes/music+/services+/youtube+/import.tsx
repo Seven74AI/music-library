@@ -136,7 +136,7 @@ export default function YouTubeImportPage() {
         <div className="flex items-center gap-4">
           <img src="/logos/youtube.svg" alt="YouTube logo" className="w-8 h-8" />
           <div>
-            <h1 className="text-3xl font-bold">Import from YouTube</h1>
+            <h1 className="heading-page">Import from YouTube</h1>
             <p className="text-muted-foreground mt-1">
               Search for a YouTube video and import it directly to your library
             </p>
@@ -199,7 +199,7 @@ export default function YouTubeImportPage() {
       {/* Search Results */}
       {results.length > 0 && (
         <div className="space-y-4">
-          <h2 className="text-xl font-semibold">Search Results ({results.length})</h2>
+          <h2 className="heading-section">Search Results ({results.length})</h2>
           <div className="grid gap-4">
             {results.map((video) => (
               <Card key={video.id}>
@@ -213,7 +213,7 @@ export default function YouTubeImportPage() {
                       />
                     )}
                     <div className="flex-1 min-w-0">
-                      <h3 className="font-semibold truncate">{video.title}</h3>
+                      <h3 className="font-sans font-semibold truncate">{video.title}</h3>
                       <p className="text-sm text-muted-foreground">{video.artist}</p>
                       {video.duration && (
                         <p className="text-xs text-muted-foreground">

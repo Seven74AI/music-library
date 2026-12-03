@@ -538,6 +538,7 @@ export async function searchPlaylists(
 			SELECT "playlistId", COUNT(*) as cnt FROM "UserPlaylistTrack" GROUP BY "playlistId"
 		) uptc ON uptc."playlistId" = up.id
 		WHERE up."ownerId" = ?
+		AND up."deletedAt" IS NULL
 		AND LOWER(up.title) LIKE ? ESCAPE '\\'${cursorFilter.sql}
 		ORDER BY relevance_rank, up.title, up.id
 		LIMIT ?`,

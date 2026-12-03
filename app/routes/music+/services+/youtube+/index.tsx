@@ -135,7 +135,7 @@ export default function YouTubeServicePage() {
         <div className="flex items-center gap-4">
           <img src="/logos/youtube.svg" alt="YouTube logo" className="w-8 h-8" />
           <div>
-            <h1 className="text-3xl font-bold">YouTube Service</h1>
+            <h1 className="heading-page">YouTube Service</h1>
             <p className="text-muted-foreground mt-1">
               Manage your YouTube playlists and sync settings
             </p>
@@ -145,7 +145,7 @@ export default function YouTubeServicePage() {
 
       {/* Quick Actions */}
       <div className="mb-6">
-        <h2 className="text-xl font-semibold mb-4">Quick Actions</h2>
+        <h2 className="heading-section mb-4">Quick Actions</h2>
         <div className="flex flex-wrap gap-4">
           {hasConnection && (
             <Button asChild variant="outline">
@@ -261,7 +261,7 @@ export default function YouTubeServicePage() {
                       </div>
                     )}
                     <div>
-                      <h3 className="font-medium">{playlist.title}</h3>
+                      <h3 className="font-sans font-medium">{playlist.title}</h3>
                       <p className="text-sm text-muted-foreground">
                         {playlist.itemCount} tracks • {playlist.channelTitle}
                       </p>

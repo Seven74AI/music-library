@@ -7,7 +7,7 @@ export function OfflineHome() {
     <main className="py-12">
       <div className="mx-auto max-w-xl text-center">
         <Icon name="download" className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
-        <h1 className="text-3xl font-bold">Listening offline</h1>
+        <h1 className="heading-page">Listening offline</h1>
         <p className="text-muted-foreground mt-3">
           Your connection is unavailable. Open a downloaded section to keep listening.
         </p>

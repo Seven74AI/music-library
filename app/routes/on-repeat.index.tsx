@@ -28,7 +28,7 @@ export default function OnRepeatHistoryPage({ loaderData }: Route.ComponentProps
   return (
     <div className="py-6">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold">On-Repeat Snapshots</h1>
+        <h1 className="heading-page">On-Repeat Snapshots</h1>
         <p className="mt-2 text-muted-foreground">
           Frozen monthly playlists of tracks you finished. Generated on the 1st of each month.
         </p>

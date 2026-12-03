@@ -251,7 +251,7 @@ export async function loadHomeData(request: Request) {
     weeklyWrap,
     onRepeatSnapshots,
   ] = await Promise.all([
-    prisma.userPlaylist.count({ where: { ownerId: userId } }),
+    prisma.userPlaylist.count({ where: { ownerId: userId, deletedAt: null } }),
     prisma.userTrack.findMany({
       where: baseWhere,
       include: recentTrackInclude,
@@ -262,7 +262,7 @@ export async function loadHomeData(request: Request) {
     getHeavyRotationTracks({ userId, window: "month" }),
     getHeavyRotationTracks({ userId, window: "ever" }),
     prisma.userPlaylist.findMany({
-      where: { ownerId: userId },
+      where: { ownerId: userId, deletedAt: null },
       select: {
         id: true,
         title: true,

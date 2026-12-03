@@ -256,7 +256,7 @@ export default function GenresPage() {
   return (
     <div className="container mx-auto max-w-6xl overflow-x-hidden px-4 py-8">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2">Genre Management</h1>
+        <h1 className="heading-page mb-2">Genre Management</h1>
         <p className="text-muted-foreground">
           Manage music genres, merge duplicates, and keep your library organized
         </p>
@@ -574,7 +574,7 @@ export default function GenresPage() {
 function CuratorGenresForbidden() {
   return (
     <div className="container mx-auto max-w-lg px-4 py-16 text-center">
-      <h1 className="text-2xl font-semibold">Curators only</h1>
+      <h1 className="heading-page">Curators only</h1>
       <p className="mt-2 text-muted-foreground">
         You need the curator or admin role to view genre management.
       </p>

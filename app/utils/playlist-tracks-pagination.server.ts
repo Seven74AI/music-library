@@ -65,7 +65,11 @@ export async function assertPlaylistTrackCursorInScope({
   const inScope =
     kind === "user"
       ? await prisma.userPlaylistTrack.findFirst({
-          where: { id: cursor, playlistId, playlist: { ownerId: userId } },
+          where: {
+            id: cursor,
+            playlistId,
+            playlist: { ownerId: userId, deletedAt: null },
+          },
           select: { id: true },
         })
       : await prisma.servicePlaylistTrack.findFirst({

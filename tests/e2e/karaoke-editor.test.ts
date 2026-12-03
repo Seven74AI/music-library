@@ -1,0 +1,79 @@
+import { devices, type Page } from "@playwright/test";
+import { expect, test, testPrisma } from "#tests/playwright-utils.ts";
+
+const LINES = [
+  [
+    { word: "hello", start: 1, end: 1.5 },
+    { word: "big", start: 1.6, end: 2 },
+  ],
+  [{ word: "world", start: 3, end: 3.5 }],
+];
+
+/** Seed a karaoke version with two lines of words on a fresh track; returns the editor path. */
+async function seedEditor(insertNewTrack: (o?: { title?: string }) => Promise<{ id: string }>) {
+  const track = await insertNewTrack({ title: "Karaoke Editor Sizes" });
+  const version = await testPrisma.trackKaraokeVersion.create({
+    data: {
+      trackId: track.id,
+      language: "en",
+      source: "paste",
+      lyricsText: "hello big\nworld",
+      lines: JSON.stringify(LINES),
+      status: "draft",
+    },
+  });
+  await testPrisma.trackKaraoke.create({
+    data: { trackId: track.id, currentVersionId: version.id },
+  });
+  return `/library/${track.id}/karaoke/${version.id}`;
+}
+
+/** Select a word and return the height of every button and input in the selected-word editor. */
+async function editorControlHeights(page: Page, path: string) {
+  await page.goto(path);
+  await page.getByRole("button", { name: /^Select word 1\.2:/ }).click();
+  const editor = page.getByTestId("selected-word-editor");
+  await expect(editor.getByRole("group", { name: "Timing" })).toBeVisible();
+  // Open the new-word form so its field and Add/Cancel are measured too. On a phone the
+  // pinned player can cover the button, so dispatch the click instead of aiming at it.
+  await editor.getByRole("button", { name: "Add word after 1.2" }).dispatchEvent("click");
+  await expect(editor.getByLabel("New word text")).toBeVisible();
+  const controls = editor.locator("button, input");
+  const count = await controls.count();
+  expect(count).toBeGreaterThan(10);
+  const heights: { name: string; height: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const control = controls.nth(i);
+    const box = await control.boundingBox();
+    const name =
+      (await control.getAttribute("aria-label")) ?? (await control.textContent()) ?? `#${i}`;
+    heights.push({ name, height: box?.height ?? 0 });
+  }
+  return heights;
+}
+
+test.describe("karaoke editor: selected-word controls", () => {
+  test.describe("desktop", () => {
+    test.use({ viewport: { width: 1440, height: 900 } });
+
+    test("every control is at least 32 px tall", async ({ page, login, insertNewTrack }) => {
+      await login();
+      const path = await seedEditor(insertNewTrack);
+      const heights = await editorControlHeights(page, path);
+      expect(heights.filter((c) => c.height < 32)).toEqual([]);
+    });
+  });
+
+  test.describe("phone", () => {
+    // The device's browser type can't be switched per describe; keep the project's.
+    const { defaultBrowserType: _, ...iPhone } = devices["iPhone 13"];
+    test.use(iPhone);
+
+    test("every control is at least 44 px tall", async ({ page, login, insertNewTrack }) => {
+      await login();
+      const path = await seedEditor(insertNewTrack);
+      const heights = await editorControlHeights(page, path);
+      expect(heights.filter((c) => c.height < 44)).toEqual([]);
+    });
+  });
+});

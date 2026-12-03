@@ -841,7 +841,17 @@ test("leaving speaker after a refresh restores the saved personal queue instead 
   });
   expect(screen.getByTestId("player-visible").textContent).toBe("true");
 
-  await new Promise((resolve) => setTimeout(resolve, 1100));
+  // Wait for the debounced persist to flush (observable PUT), then assert no
+  // null-track PUT was among the writes.
+  await waitFor(
+    () => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        PLAYER_STATE_ROUTE,
+        expect.objectContaining({ method: "PUT" }),
+      );
+    },
+    { timeout: 5000 },
+  );
   const emptyPersists = fetchMock.mock.calls.filter((call) => {
     const init = call[1] as RequestInit | undefined;
     if (!String(call[0]).includes(PLAYER_STATE_ROUTE) || init?.method !== "PUT") return false;
@@ -5599,8 +5609,14 @@ test("leaving room speaker refetches spine rows after queue display hydration la
   expect(screen.getByTestId("current-artist-id").textContent).toBe("room-artist");
 
   await user.click(screen.getByRole("button", { name: "Hydrate queue row" }));
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 350));
+  // Poll for the debounced (300 ms) hydration flush instead of sleeping.
+  await waitFor(() => {
+    expect(
+      fetchMock.mock.calls.some((call) => {
+        const url = String(call[0]);
+        return url.includes("/api/tracks/playback") && url.includes(sharedId);
+      }),
+    ).toBe(true);
   });
 
   await user.click(screen.getByRole("button", { name: "Leave speaker" }));
@@ -5856,7 +5872,15 @@ test("local cache mirror re-infers spine position after reconnect backfills the 
   });
   expect(screen.getByTestId("audible-zone").textContent).toBe("spine");
 
-  await new Promise((resolve) => setTimeout(resolve, 1100));
+  await waitFor(
+    () => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        PLAYER_STATE_ROUTE,
+        expect.objectContaining({ method: "PUT" }),
+      );
+    },
+    { timeout: 5000 },
+  );
   const persistPut = fetchMock.mock.calls.find((call) => {
     const init = call[1] as RequestInit | undefined;
     return String(call[0]) === PLAYER_STATE_ROUTE && init?.method === "PUT";
@@ -5983,7 +6007,15 @@ test("restore re-infers spine position for migrated rows with null audibleSource
   expect(screen.getByTestId("spine-position").textContent).toBe("2");
   expect(screen.getByTestId("audible-zone").textContent).toBe("spine");
 
-  await new Promise((resolve) => setTimeout(resolve, 1100));
+  await waitFor(
+    () => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        PLAYER_STATE_ROUTE,
+        expect.objectContaining({ method: "PUT" }),
+      );
+    },
+    { timeout: 5000 },
+  );
   const persistPut = fetchMock.mock.calls.find((call) => {
     const init = call[1] as RequestInit | undefined;
     return String(call[0]) === PLAYER_STATE_ROUTE && init?.method === "PUT";

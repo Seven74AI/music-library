@@ -173,10 +173,7 @@ export default function PhotoRoute({ loaderData, actionData }: Route.ComponentPr
               }
             }}
           />
-          <Button
-            asChild
-            className="cursor-pointer peer-valid:hidden peer-focus-within:ring-2 peer-focus-visible:ring-2"
-          >
+          <Button asChild className="cursor-pointer peer-valid:hidden peer-focus-visible:ring-2">
             <label htmlFor={fields.photoFile.id}>
               <Icon name="pencil-1">Change</Icon>
             </label>

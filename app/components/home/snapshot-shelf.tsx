@@ -20,7 +20,7 @@ export function SnapshotShelf({ snapshots, hideWhenEmpty = false }: SnapshotShel
     return (
       <section aria-labelledby="snapshot-shelf-heading">
         <div className="mb-4 flex items-center justify-between">
-          <h2 id="snapshot-shelf-heading" className="text-xl font-semibold">
+          <h2 id="snapshot-shelf-heading" className="heading-section">
             On-Repeat
           </h2>
           <Link to="/on-repeat" className="text-sm text-muted-foreground hover:underline">
@@ -40,7 +40,7 @@ export function SnapshotShelf({ snapshots, hideWhenEmpty = false }: SnapshotShel
   return (
     <section aria-labelledby="snapshot-shelf-heading" className="mb-10">
       <div className="mb-4 flex items-center justify-between">
-        <h2 id="snapshot-shelf-heading" className="text-xl font-semibold">
+        <h2 id="snapshot-shelf-heading" className="heading-section">
           On-Repeat
         </h2>
         <Link to="/on-repeat" className="text-sm text-muted-foreground hover:underline">

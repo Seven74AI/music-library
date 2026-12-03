@@ -33,6 +33,10 @@ import {
   applyBulkQueueAction as applyBulkQueueActionToQueue,
   type BulkQueueAction,
 } from "#app/features/queue/bulk-queue-action.ts";
+import {
+  recordUsageEvent,
+  USAGE_EVENT_TYPES,
+} from "#app/features/usage-analytics/record-usage.server.ts";
 import { type FullTrack } from "#app/types/frontend/shared.ts";
 import { getUserIdOrNull, requireUserId } from "#app/utils/auth.server.ts";
 import { SHARED_PLAYLIST_VISIBILITIES } from "#app/utils/shared-playlist-access.server.ts";
@@ -94,8 +98,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const userId = await getUserIdOrNull(request);
   // Fetched without an owner filter: the owner/viewer/404 branching happens
   // below (ADR-045). A PRIVATE playlist is indistinguishable from a missing one.
-  const playlistMeta = await prisma.userPlaylist.findUnique({
-    where: { id: params.playlistId },
+  const playlistMeta = await prisma.userPlaylist.findFirst({
+    where: { id: params.playlistId, deletedAt: null },
     select: {
       id: true,
       title: true,
@@ -173,7 +177,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   // Get user's playlists for TrackListItem component
   const userPlaylists = await prisma.userPlaylist.findMany({
-    where: { ownerId: userId },
+    where: { ownerId: userId, deletedAt: null },
     select: {
       id: true,
       title: true,
@@ -240,12 +244,32 @@ export async function action({ request, params }: Route.ActionArgs) {
 
   if (intent === "delete") {
     try {
-      await prisma.userPlaylist.delete({
+      // Soft delete: the row (and its tracks) stay until the retention
+      // sweeper purges it. Already-deleted rows are treated as not found.
+      const existing = await prisma.userPlaylist.findFirst({
+        where: { id: params.playlistId, ownerId: userId, deletedAt: null },
+        select: { title: true },
+      });
+      if (!existing) return redirect("/playlists");
+      await prisma.userPlaylist.update({
         where: {
           id: params.playlistId,
           ownerId: userId,
+          deletedAt: null,
         },
+        data: { deletedAt: new Date() },
       });
+      // The delete already committed; a failed analytics write must not
+      // turn it into an error response.
+      try {
+        await recordUsageEvent({
+          type: USAGE_EVENT_TYPES.playlist_deleted,
+          userId,
+          meta: { playlistId: params.playlistId, title: existing.title },
+        });
+      } catch (eventError) {
+        console.error("Failed to record playlist_deleted event:", eventError);
+      }
     } catch (error) {
       // Playlist already gone (concurrent delete) or not owned — treat as
       // success rather than 500ing on Prisma's P2025.
@@ -322,6 +346,7 @@ export async function action({ request, params }: Route.ActionArgs) {
         where: {
           id: params.playlistId,
           ownerId: userId,
+          deletedAt: null,
         },
         data: {
           title: newTitle,
@@ -365,7 +390,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     try {
       await prisma.userPlaylist.update({
-        where: { id: params.playlistId, ownerId: userId },
+        where: { id: params.playlistId, ownerId: userId, deletedAt: null },
         data: { visibility },
       });
     } catch (error) {
@@ -430,6 +455,7 @@ export async function action({ request, params }: Route.ActionArgs) {
         playlist: {
           id: params.playlistId,
           ownerId: userId,
+          deletedAt: null,
         },
       },
       select: { id: true },
@@ -460,6 +486,7 @@ export async function action({ request, params }: Route.ActionArgs) {
             playlist: {
               ownerId: userId,
               id: params.playlistId,
+              deletedAt: null,
             },
           },
           data: { position },
@@ -508,6 +535,7 @@ export async function action({ request, params }: Route.ActionArgs) {
         playlist: {
           ownerId: userId,
           id: params.playlistId,
+          deletedAt: null,
         },
       },
     });
@@ -611,6 +639,7 @@ export async function action({ request, params }: Route.ActionArgs) {
             playlist: {
               ownerId: userId,
               id: params.playlistId,
+              deletedAt: null,
             },
           },
         });
@@ -637,13 +666,13 @@ export async function action({ request, params }: Route.ActionArgs) {
             where: {
               id: { in: idChunk },
               playlistId: params.playlistId,
-              playlist: { ownerId: userId },
+              playlist: { ownerId: userId, deletedAt: null },
             },
           });
         }
 
         await tx.userPlaylist.update({
-          where: { id: params.playlistId, ownerId: userId },
+          where: { id: params.playlistId, ownerId: userId, deletedAt: null },
           data: { updatedAt: new Date() },
         });
       });
@@ -737,7 +766,7 @@ function ReadOnlyPlaylistRoute({ loaderData }: { loaderData: ReadOnlyPlaylistLoa
       />
       <div className="space-y-6">
         <div className="flex items-center justify-between">
-          <h2 className="text-2xl font-bold">Tracks</h2>
+          <h2 className="heading-section">Tracks</h2>
           <span className="text-sm text-muted-foreground">
             {playlist.tracks.length} track
             {playlist.tracks.length !== 1 ? "s" : ""}
@@ -1057,7 +1086,7 @@ function OnlinePlaylistRoute({ loaderData }: { loaderData: OnlinePlaylistLoaderD
       {/* Tracks Section */}
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-2xl font-bold">Tracks</h2>
+          <h2 className="heading-section">Tracks</h2>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Icon name="file-text" className="h-4 w-4" />

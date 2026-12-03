@@ -77,7 +77,7 @@ export default function ServicesHub({ loaderData }: Route.ComponentProps) {
               </Link>
             </Button>
           </div>
-          <h1 className="text-3xl font-bold">Connected Services</h1>
+          <h1 className="heading-page">Connected Services</h1>
           <p className="text-muted-foreground mt-2">
             Manage your music service connections and integrations
           </p>
@@ -85,7 +85,7 @@ export default function ServicesHub({ loaderData }: Route.ComponentProps) {
 
         {/* Quick Actions */}
         <div className="mb-8">
-          <h2 className="text-xl font-semibold mb-4">Quick Actions</h2>
+          <h2 className="heading-section mb-4">Quick Actions</h2>
           <div className="flex flex-wrap gap-4">
             <Button asChild variant="outline">
               <Link to="/library">
@@ -104,7 +104,7 @@ export default function ServicesHub({ loaderData }: Route.ComponentProps) {
 
         {/* Active Services */}
         <div className="mb-8">
-          <h2 className="text-xl font-semibold mb-4">Available Services</h2>
+          <h2 className="heading-section mb-4">Available Services</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {services.map((service) => (
               <ServiceCard
@@ -120,7 +120,7 @@ export default function ServicesHub({ loaderData }: Route.ComponentProps) {
 
         {/* Coming Soon Services */}
         <div>
-          <h2 className="text-xl font-semibold mb-4">Coming Soon</h2>
+          <h2 className="heading-section mb-4">Coming Soon</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             <Card className="opacity-50">
               <CardHeader>

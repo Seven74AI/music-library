@@ -76,7 +76,7 @@ export function RoomsHub() {
     return (
       <div className="mx-auto max-w-lg space-y-4">
         <header>
-          <h1 className="text-2xl font-bold">Party Room</h1>
+          <h1 className="heading-page">Party Room</h1>
           <p className="mt-1 text-sm text-muted-foreground">Loading your room…</p>
         </header>
       </div>
@@ -168,9 +168,7 @@ export function RoomsHub() {
         ) : null}
 
         <section>
-          <h2 className="mb-2 text-lg font-semibold">
-            Participants ({room.participants?.length ?? 0})
-          </h2>
+          <h2 className="heading-section mb-2">Participants ({room.participants?.length ?? 0})</h2>
           <ul className="divide-y divide-border rounded-md border border-border">
             {(room.participants ?? []).map((p) => {
               const isSelf = p.id === room.me?.id;
@@ -272,7 +270,7 @@ export function RoomsHub() {
   return (
     <div className="mx-auto max-w-lg space-y-8">
       <header>
-        <h1 className="text-2xl font-bold">Party Room</h1>
+        <h1 className="heading-page">Party Room</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Share one speaker and a live queue. Create a room or join with a code.
         </p>

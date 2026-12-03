@@ -584,7 +584,7 @@ export default function DatabaseQualityRoute({ loaderData }: Route.ComponentProp
   return (
     <div className="container py-8">
       <div className="mb-6">
-        <h1 className="text-h1">Database Quality & Health</h1>
+        <h1 className="heading-page">Database Quality & Health</h1>
         <p className="text-muted-foreground mt-1 text-sm">
           Comprehensive metrics for data integrity and completeness
         </p>
@@ -683,7 +683,7 @@ function DatabaseQuality403() {
   return (
     <div className="flex flex-col items-center gap-2 py-12">
       <Icon name="avatar" className="text-body-2xl" />
-      <h1 className="text-h1">403</h1>
+      <h1 className="heading-page">403</h1>
       <p>You must be an admin to view this page.</p>
     </div>
   );

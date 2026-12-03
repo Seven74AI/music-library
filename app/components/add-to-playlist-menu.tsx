@@ -280,7 +280,7 @@ export function AddToPlaylistMenu({
           role="listitem"
           aria-label={`Add "${trackTitle}" to ${playlist.title}`}
           aria-describedby={`playlist-info-${playlist.id}`}
-          className="w-full text-left px-2 py-2 rounded hover:bg-accent transition-colors disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+          className="w-full text-left px-2 py-2 rounded hover:bg-accent transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <div className="font-medium text-sm">{playlist.title}</div>
           <div id={`playlist-info-${playlist.id}`} className="text-xs text-muted-foreground">
@@ -392,7 +392,7 @@ export function AddToPlaylistMenu({
             <button
               type="button"
               onClick={handleStartCreate}
-              className="flex min-h-11 w-full items-center gap-2 rounded px-2 py-2 text-sm font-medium hover:bg-accent transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+              className="flex min-h-11 w-full items-center gap-2 rounded px-2 py-2 text-sm font-medium hover:bg-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <Icon name="plus" className="h-4 w-4" />
               New playlist

@@ -139,7 +139,7 @@ export default function YoutubeCookiesAdminRoute({ loaderData }: Route.Component
 
   return (
     <div className="container">
-      <h1 className="text-h1">YouTube Cookies</h1>
+      <h1 className="heading-page">YouTube Cookies</h1>
       <Spacer size="2xs" />
 
       {actionData && "success" in actionData && actionData.success ? (

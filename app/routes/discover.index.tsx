@@ -60,7 +60,7 @@ export async function loader({ request, url }: Route.LoaderArgs) {
     });
 
     const playlists = await prisma.userPlaylist.findMany({
-      where: { ownerId: userId },
+      where: { ownerId: userId, deletedAt: null },
       select: {
         id: true,
         title: true,
@@ -299,7 +299,7 @@ export default function DiscoverIndexRoute({ loaderData }: Route.ComponentProps)
     <div className="py-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold">Discover Music</h1>
+          <h1 className="heading-page">Discover Music</h1>
           <p className="text-muted-foreground mt-1">Browse the global music catalog</p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">

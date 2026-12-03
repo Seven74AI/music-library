@@ -1,9 +1,6 @@
 import { data } from "react-router";
 import { z } from "zod";
-import {
-  parseKaraokeLines,
-  type KaraokeLines,
-} from "#app/features/track-video/karaoke-lines.ts";
+import { parseKaraokeLines, type KaraokeLines } from "#app/features/track-video/karaoke-lines.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import {
@@ -30,12 +27,20 @@ export async function requireKaraokeEditLock(trackId: string, userId: string) {
   return null;
 }
 
-/** Non-acquiring check used by publish/restore. */
-export async function karaokeLockBlocker(trackId: string, userId: string) {
+/**
+ * Non-acquiring: does someone other than `userId` hold the track's karaoke edit
+ * lock? Never creates or extends a lock; the holder's identity is not returned.
+ */
+export async function isKaraokeLockedByOther(trackId: string, userId: string): Promise<boolean> {
   const blocked = await findWriteBlockedLock(userId, [
     { entityType: KARAOKE_LOCK_TYPE, entityId: trackId },
   ]);
-  return blocked
+  return Boolean(blocked);
+}
+
+/** Non-acquiring check used by publish/restore. */
+export async function karaokeLockBlocker(trackId: string, userId: string) {
+  return (await isKaraokeLockedByOther(trackId, userId))
     ? jsonError("Karaoke is being edited by someone else", 409)
     : null;
 }
@@ -69,13 +74,7 @@ export async function casRepointCurrentVersion(
   try {
     return await prisma.$transaction(async (tx) => {
       if (userId) {
-        await assertEditLockInTransaction(
-          tx,
-          KARAOKE_LOCK_TYPE,
-          trackId,
-          userId,
-          null,
-        );
+        await assertEditLockInTransaction(tx, KARAOKE_LOCK_TYPE, trackId, userId, null);
       }
       const job = await tx.karaokeGenerationJob.findUnique({
         where: { versionId },
@@ -95,10 +94,8 @@ export async function casRepointCurrentVersion(
       return { ok: true as const, previousVersionId: expected };
     });
   } catch (error) {
-    if (error instanceof JobIncompleteError)
-      return { ok: false, reason: "job_incomplete" };
-    if (error instanceof EditLockTransactionError)
-      return { ok: false, reason: "locked" };
+    if (error instanceof JobIncompleteError) return { ok: false, reason: "job_incomplete" };
+    if (error instanceof EditLockTransactionError) return { ok: false, reason: "locked" };
     if (error instanceof CasLostError || isConflict(error))
       return { ok: false, reason: "conflict" };
     throw error;
@@ -151,10 +148,7 @@ export async function publishVersionAction(request: Request) {
     Object.fromEntries((await request.formData()).entries()),
   );
   if (!parsed.success) {
-    return data(
-      { success: false, errors: parsed.error.flatten().fieldErrors },
-      { status: 400 },
-    );
+    return data({ success: false, errors: parsed.error.flatten().fieldErrors }, { status: 400 });
   }
   const version = await prisma.trackKaraokeVersion.findUnique({
     where: { id: parsed.data.versionId },
@@ -165,11 +159,7 @@ export async function publishVersionAction(request: Request) {
   const blocked = await karaokeLockBlocker(version.trackId, userId);
   if (blocked) return blocked;
 
-  const result = await casRepointCurrentVersion(
-    version.trackId,
-    version.id,
-    userId,
-  );
+  const result = await casRepointCurrentVersion(version.trackId, version.id, userId);
   if (!result.ok) {
     if (result.reason === "job_incomplete")
       return jsonError("Version generation has not completed", 409);
