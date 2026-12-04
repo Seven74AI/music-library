@@ -772,6 +772,22 @@ html {
   animation: play-ring-pulse 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+/* Buffering: a small ring spinner on the play button. Only transform animates. */
+@keyframes play-spinner-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.play-spinner {
+  border-top-color: transparent;
+  animation: play-spinner-turn 800ms linear infinite;
+}
+
+html[data-page-hidden] .play-spinner {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* Cross-fade in over 150 ms instead of sliding. */
   .full-player-sheet[data-state="open"] {
@@ -798,5 +814,10 @@ html {
 
   .play-ring {
     display: none;
+  }
+
+  /* Static indicator: the ring stays, it just does not turn. */
+  .play-spinner {
+    animation: none;
   }
 }

@@ -103,7 +103,15 @@ interface AudioPlayerProps {
    * so a paused current track does not keep a pause icon.
    */
   onPlayingChange?: (isPlaying: boolean) => void;
+  /**
+   * Reports whether playback is waiting for data. Track rows use this to
+   * freeze their now-playing bars until playback resumes.
+   */
+  onBufferingChange?: (isBuffering: boolean) => void;
 }
+
+/** Media events that mean playback is no longer waiting for data. */
+const BUFFERING_END_EVENTS = ["playing", "canplay", "pause", "ended", "error", "emptied"] as const;
 
 function usePublishToastBottomOffset(
   chromeRef: React.RefObject<HTMLElement | null>,
@@ -207,6 +215,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     audioElementRef,
     audioSrcOverride,
     onPlayingChange,
+    onBufferingChange,
   } = props;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   // The element remounts when visibility toggles; keep the exposed ref current.
@@ -223,6 +232,13 @@ export function AudioPlayer(props: AudioPlayerProps) {
   useLayoutEffect(() => {
     onPlayingChange?.(isPlaying);
   }, [isPlaying, onPlayingChange]);
+  // Waiting for data (media `waiting` until `playing`). Never true while paused.
+  const [isBuffering, setIsBuffering] = useState(false);
+  useLayoutEffect(() => {
+    onBufferingChange?.(isBuffering);
+  }, [isBuffering, onBufferingChange]);
+  // The browser refused to start playback without a tap. Shown as a neutral line, not an error.
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(DEFAULT_PLAYER_VOLUME);
@@ -319,13 +335,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
             .catch(() => {
               setIsPlaying(false);
               keepPlayingRef.current = false;
-              setPlaybackError("Autoplay was prevented by your browser. Press play to start.");
+              setAutoplayBlocked(true);
               recordAutoplayFailure();
-              toast({
-                title: "Autoplay blocked",
-                description:
-                  "Your browser prevented automatic playback. Press play to start listening.",
-              });
             });
         }
 
@@ -461,6 +472,15 @@ export function AudioPlayer(props: AudioPlayerProps) {
     setPlaybackError(message);
   }, []);
 
+  // The hint goes away once playback starts, and never carries over to another track.
+  useEffect(() => {
+    if (isPlaying) setAutoplayBlocked(false);
+  }, [isPlaying]);
+  useEffect(() => {
+    setAutoplayBlocked(false);
+    setIsBuffering(false);
+  }, [track?.id]);
+
   // The fixed player grows when autoplay is blocked. Publish that extra height
   // so page padding can scroll the last rows clear of the bar.
   useLayoutEffect(() => {
@@ -483,7 +503,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
       document.body.style.removeProperty("--player-error-height");
       document.documentElement.style.removeProperty("--player-error-height");
     };
-  }, [playbackError]);
+  }, [playbackError, autoplayBlocked]);
   usePublishPlayerHeight(chromeRef, playbackErrorRef, isVisible, track?.id ?? "queue");
 
   const trackId = track?.id;
@@ -601,15 +621,10 @@ export function AudioPlayer(props: AudioPlayerProps) {
               setIsPlaying(false);
               keepPlayingRef.current = false;
               // A failed source reports its own message. An aborted play() from a
-              // newer load must not replace that with the autoplay toast.
+              // newer load must not replace that with the autoplay line.
               if (audioRef.current?.error || isPlayInterrupted(error)) return;
-              setPlaybackError("Autoplay was prevented by your browser. Press play to start.");
+              setAutoplayBlocked(true);
               recordAutoplayFailure();
-              toast({
-                title: "Autoplay blocked",
-                description:
-                  "Your browser prevented automatic playback. Press play to start listening.",
-              });
             });
         }
       }
@@ -639,6 +654,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
 
     const wasPlaying = !audioRef.current.paused;
     isManualPlayRef.current = true;
+    setAutoplayBlocked(false);
 
     if (roomSpeaker && roomTransportRef?.current) {
       requestRoomTransport(wasPlaying ? "pause" : "play");
@@ -689,6 +705,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     onRoomAutoplayOutcomeRef,
     setIsPlaying,
     setPlaybackError,
+    setAutoplayBlocked,
     emitPlayEvent,
   });
 
@@ -847,6 +864,10 @@ export function AudioPlayer(props: AudioPlayerProps) {
       if (keepPlayingRef.current) return;
       setIsPlaying(false);
     };
+    const handleWaiting = () => {
+      if (!audio.paused || keepPlayingRef.current) setIsBuffering(true);
+    };
+    const clearBuffering = () => setIsBuffering(false);
     const handleSeeking = () => {
       // Browser manages seeking state automatically via audio.seeking property
       // This listener is kept for potential future use (e.g., showing loading indicator)
@@ -942,6 +963,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
     audio.addEventListener("seeked", handleSeeked);
     audio.addEventListener("ended", handleEnded);
     audio.addEventListener("error", handleError);
+    audio.addEventListener("waiting", handleWaiting);
+    for (const name of BUFFERING_END_EVENTS) audio.addEventListener(name, clearBuffering);
 
     return () => {
       audio.removeEventListener("timeupdate", updateTime);
@@ -952,6 +975,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
       audio.removeEventListener("seeked", handleSeeked);
       audio.removeEventListener("ended", handleEnded);
       audio.removeEventListener("error", handleError);
+      audio.removeEventListener("waiting", handleWaiting);
+      for (const name of BUFFERING_END_EVENTS) audio.removeEventListener(name, clearBuffering);
     };
   }, [
     onNext,
@@ -1031,7 +1056,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     );
   }
 
-  const isAudioLoading = !audioSrc && !playbackError;
+  const isAudioLoading = !audioSrc && !playbackError && !autoplayBlocked;
   const playbackSource = canSeePlaybackSource
     ? getPlaybackSource({
         audioSrc,
@@ -1042,13 +1067,15 @@ export function AudioPlayer(props: AudioPlayerProps) {
   const catalogDuration = track.duration ?? 0;
   const seekDuration = isDurationKnown(duration)
     ? duration
-    : playbackError && isDurationKnown(catalogDuration)
+    : (playbackError || autoplayBlocked) && isDurationKnown(catalogDuration)
       ? catalogDuration
       : duration;
   const chromeProps: PlayerChromeProps = {
     track,
     isPlaying,
     isAudioLoading,
+    isBuffering: isBuffering && isPlaying,
+    autoplayBlocked,
     currentTime,
     duration: seekDuration,
     loopMode,
@@ -1091,7 +1118,20 @@ export function AudioPlayer(props: AudioPlayerProps) {
         >
           <p className="container">{playbackError}</p>
         </div>
-      ) : null}
+      ) : (
+        // Always mounted so screen readers announce the line when it appears.
+        <div role="status" data-testid="player-autoplay-status">
+          {autoplayBlocked ? (
+            <div
+              ref={playbackErrorRef}
+              data-testid="player-autoplay-hint"
+              className="pointer-events-auto mb-2 rounded-2xl border border-border bg-background px-4 py-3 text-sm text-muted-foreground shadow-lg md:mb-0 md:rounded-none md:border-0 md:bg-transparent md:shadow-none"
+            >
+              <p className="container">Tap play to start.</p>
+            </div>
+          ) : null}
+        </div>
+      )}
       {/* Keep the sheet-sized cover decoded while the player is mounted. The
           now-playing sheet unmounts on close; without this warm image the 320px
           URL is fetched again on every reopen (mini bar uses a smaller size). */}

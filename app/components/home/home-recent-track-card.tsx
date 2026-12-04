@@ -16,7 +16,8 @@ type HomeRecentTrackCardProps = {
 
 export function HomeRecentTrackCard({ track, index, playableTracks }: HomeRecentTrackCardProps) {
   const [isHovered, setIsHovered] = useState(false);
-  const { currentTrack, isPlaying, pauseTrack, resumeTrack, playPlaylist } = useAudioPlayer();
+  const { currentTrack, isPlaying, isBuffering, pauseTrack, resumeTrack, playPlaylist } =
+    useAudioPlayer();
   const hasAudio = (track.audioFiles?.length ?? 0) > 0;
   const isCurrent = currentTrack?.id === track.id;
   const showPauseIcon = isCurrent && isPlaying;
@@ -66,7 +67,11 @@ export function HomeRecentTrackCard({ track, index, playableTracks }: HomeRecent
         />
 
         {isCurrent ? (
-          <NowPlayingBars playing={isPlaying} chip className="absolute right-1.5 top-1.5 z-10" />
+          <NowPlayingBars
+            playing={isPlaying && !isBuffering}
+            chip
+            className="absolute right-1.5 top-1.5 z-10"
+          />
         ) : null}
 
         {hasAudio ? (

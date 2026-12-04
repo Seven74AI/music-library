@@ -1,5 +1,6 @@
 import { data, Outlet } from "react-router";
 import { Breadcrumbs, type BreadcrumbHandle } from "#app/components/breadcrumbs.tsx";
+import { PageErrorBoundary } from "#app/components/page-error.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 
 export const handle: BreadcrumbHandle = {
@@ -19,4 +20,8 @@ export default function LibraryLayout() {
       </div>
     </main>
   );
+}
+
+export function ErrorBoundary() {
+  return <PageErrorBoundary withLayout />;
 }

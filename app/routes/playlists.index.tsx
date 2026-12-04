@@ -382,23 +382,21 @@ export default function PlaylistsIndexRoute({
       {/* Content */}
       {items.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
-          <Icon name="file-text" className="h-16 w-16 text-muted-foreground mb-4" />
-          <h3 className="text-xl font-semibold mb-2">
-            {q ? "No playlists found" : "No playlists yet"}
-          </h3>
-          <p className="text-muted-foreground mb-6 max-w-md">
-            {q
-              ? `No playlists match "${q}". Try a different search term.`
-              : "Start organizing your music by creating your first playlist."}
-          </p>
-          {!q && (
-            <NavLink
-              to="new"
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-6 py-3 text-primary-foreground hover:bg-primary/90 transition-colors"
-            >
-              <Icon name="plus" className="h-5 w-5" />
-              Create Your First Playlist
-            </NavLink>
+          {q ? (
+            <p className="text-muted-foreground mb-2 max-w-md">
+              {`No playlists match "${q}". Try a different search.`}
+            </p>
+          ) : (
+            <>
+              <h3 className="text-xl font-semibold mb-4">Nothing here yet.</h3>
+              <NavLink
+                to="new"
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-6 py-3 text-primary-foreground hover:bg-primary/90 transition-colors"
+              >
+                <Icon name="plus" className="h-5 w-5" />
+                Create a playlist
+              </NavLink>
+            </>
           )}
         </div>
       ) : (

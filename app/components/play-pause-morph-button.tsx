@@ -1,3 +1,4 @@
+import { PlayButtonPulse, PlayButtonSpinner } from "#app/components/play-button-states";
 import { Icon } from "#app/components/ui/icon";
 import { cn } from "#app/utils/misc.tsx";
 import { useEffect, useRef, useState } from "react";
@@ -5,6 +6,10 @@ import { useEffect, useRef, useState } from "react";
 type PlayPauseMorphButtonProps = {
   isPlaying: boolean;
   disabled?: boolean;
+  /** Autoplay was blocked: pulse the ring once to point at the button. */
+  autoplayBlocked?: boolean;
+  /** Playback is waiting for data: show the ring spinner instead of the icon. */
+  isBuffering?: boolean;
   onClick: () => void;
   className?: string;
 };
@@ -18,6 +23,8 @@ type PlayPauseMorphButtonProps = {
 export function PlayPauseMorphButton({
   isPlaying,
   disabled,
+  autoplayBlocked = false,
+  isBuffering = false,
   onClick,
   className,
 }: PlayPauseMorphButtonProps) {
@@ -41,8 +48,10 @@ export function PlayPauseMorphButton({
           className="play-ring pointer-events-none absolute inset-0 rounded-full bg-primary"
         />
       ) : null}
+      {autoplayBlocked ? <PlayButtonPulse /> : null}
       <button
         type="button"
+        aria-busy={isBuffering || undefined}
         onClick={onClick}
         disabled={disabled}
         aria-label={isPlaying ? "Pause" : "Play"}
@@ -51,12 +60,16 @@ export function PlayPauseMorphButton({
           className,
         )}
       >
-        <Icon
-          // Keyed by state so the icon remounts (and animates) on a flip.
-          key={isPlaying ? "pause" : "play"}
-          name={isPlaying ? "pause" : "play"}
-          className={cn("size-7", flips > 0 && "play-icon-morph", !isPlaying && "ml-1")}
-        />
+        {isBuffering ? (
+          <PlayButtonSpinner className="size-7" />
+        ) : (
+          <Icon
+            // Keyed by state so the icon remounts (and animates) on a flip.
+            key={isPlaying ? "pause" : "play"}
+            name={isPlaying ? "pause" : "play"}
+            className={cn("size-7", flips > 0 && "play-icon-morph", !isPlaying && "ml-1")}
+          />
+        )}
       </button>
     </span>
   );

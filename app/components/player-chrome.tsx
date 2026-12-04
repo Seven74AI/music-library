@@ -22,6 +22,7 @@ import {
 } from "./player-controls";
 import { PlayerSeekSlider } from "./player-seek-slider";
 import { RecordDisc } from "./record-disc";
+import { PlayButtonSlot, PlayButtonSpinner } from "./play-button-states";
 import { BottomSheet } from "./ui/bottom-sheet";
 import { QueueSheet } from "./player-queue-sheet";
 import { PlayerTrackIdentity } from "./player-track-identity";
@@ -34,6 +35,10 @@ interface PlayerChromeProps {
   track: Track;
   isPlaying: boolean;
   isAudioLoading: boolean;
+  /** Playback is waiting for data: ring spinner on the play button, bars frozen. */
+  isBuffering: boolean;
+  /** Autoplay was blocked: the play button pulses once. */
+  autoplayBlocked: boolean;
   currentTime: number;
   duration: number;
   loopMode: "off" | "all" | "one";
@@ -73,6 +78,8 @@ function PlayerMiniBar({
   track,
   isPlaying,
   isAudioLoading,
+  isBuffering,
+  autoplayBlocked,
   currentTime,
   duration,
   hasNext,
@@ -121,22 +128,29 @@ function PlayerMiniBar({
             <MarqueeText className="text-sm font-semibold text-white">{track.title}</MarqueeText>
             <MarqueeText className="text-xs text-slate-400">{track.artist.name}</MarqueeText>
           </div>
-          <NowPlayingBars playing={isPlaying} className="shrink-0" />
+          <NowPlayingBars playing={isPlaying && !isBuffering} className="shrink-0" />
         </button>
         <div data-swipe-ignore className="flex shrink-0 items-center gap-1">
-          <Button
-            variant="default"
-            size="lg"
-            onClick={onTogglePlayPause}
-            disabled={isAudioLoading}
-            aria-label={`${isPlaying ? "Pause" : "Play"} ${track.title}`}
-            className="h-11 w-11 shrink-0 rounded-full bg-[#4f46e5] p-0 text-white hover:bg-[#4338ca]"
-          >
-            <Icon
-              name={isPlaying ? "pause" : "play"}
-              className={`h-5 w-5 ${isPlaying ? "" : "ml-0.5"}`}
-            />
-          </Button>
+          <PlayButtonSlot pulse={autoplayBlocked}>
+            <Button
+              variant="default"
+              size="lg"
+              onClick={onTogglePlayPause}
+              disabled={isAudioLoading}
+              aria-busy={isBuffering || undefined}
+              aria-label={`${isPlaying ? "Pause" : "Play"} ${track.title}`}
+              className="relative h-11 w-11 shrink-0 rounded-full bg-[#4f46e5] p-0 text-white hover:bg-[#4338ca]"
+            >
+              {isBuffering ? (
+                <PlayButtonSpinner />
+              ) : (
+                <Icon
+                  name={isPlaying ? "pause" : "play"}
+                  className={`h-5 w-5 ${isPlaying ? "" : "ml-0.5"}`}
+                />
+              )}
+            </Button>
+          </PlayButtonSlot>
           <QueueSheet
             triggerClassName="h-11 w-11 shrink-0 p-0 text-white hover:bg-white/10 hover:text-white"
             isPlaying={isPlaying}
@@ -174,6 +188,8 @@ function PlayerNowPlayingSheet({
   track,
   isPlaying,
   isAudioLoading,
+  isBuffering,
+  autoplayBlocked,
   currentTime,
   duration,
   loopMode,
@@ -285,6 +301,16 @@ function PlayerNowPlayingSheet({
           />
         </div>
         <PlayerSeekSlider currentTime={currentTime} duration={duration} onSeekTo={onSeekTo} />
+        {/* The chrome's status line sits behind this modal sheet, so the sheet carries its own.
+            Always mounted so the line is announced when it appears; `empty:-mb-5` cancels the
+            flex gap while it is empty. */}
+        <div
+          role="status"
+          data-testid="player-sheet-autoplay-status"
+          className="empty:-mb-5 text-sm text-muted-foreground"
+        >
+          {autoplayBlocked ? "Tap play to start." : null}
+        </div>
         <div className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-2">
           <div />
           <div className="flex items-center gap-3">
@@ -301,6 +327,8 @@ function PlayerNowPlayingSheet({
             <PlayPauseMorphButton
               isPlaying={isPlaying}
               disabled={isAudioLoading}
+              autoplayBlocked={autoplayBlocked}
+              isBuffering={isBuffering}
               onClick={onTogglePlayPause}
             />
             <Button
@@ -455,6 +483,8 @@ function PlayerDesktopBar({
   track,
   isPlaying,
   isAudioLoading,
+  isBuffering,
+  autoplayBlocked,
   currentTime,
   duration,
   loopMode,
@@ -503,6 +533,8 @@ function PlayerDesktopBar({
         <PlayerTransportControls
           isPlaying={isPlaying}
           isAudioLoading={isAudioLoading}
+          isBuffering={isBuffering}
+          autoplayBlocked={autoplayBlocked}
           hasNext={hasNext}
           hasPrevious={hasPrevious}
           onPrevious={onPrevious}
