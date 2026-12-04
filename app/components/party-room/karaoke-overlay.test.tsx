@@ -51,7 +51,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderOverlay(props: Partial<{ trackId: string; startKey: string; hasReady: boolean }> = {}) {
+function renderOverlay(
+  props: Partial<{ trackId: string; startKey: string; hasReady: boolean }> = {},
+) {
   return render(
     <KaraokeOverlay
       trackId={props.trackId ?? "t1"}
@@ -124,8 +126,13 @@ describe("KaraokeOverlay", () => {
     await waitFor(() => expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument());
 
     audio.currentTime = 1.2;
-    tick();
-    expect(screen.getAllByTestId("karaoke-line")).toHaveLength(3);
+    // Drive the rAF loop until the first frame renders the lyric lines. The
+    // overlay (`snapshot`) can appear before the rAF effect registers its first
+    // frame, so asserting synchronously after one `tick()` races CI.
+    await waitFor(() => {
+      tick();
+      expect(screen.getAllByTestId("karaoke-line")).toHaveLength(3);
+    });
     expect(screen.getByText("Hello")).toHaveAttribute("data-word-state", "active");
     expect(screen.getByText("world")).toHaveAttribute("data-word-state", "upcoming");
     expect(screen.queryByText("fourth")).toBeNull();
@@ -140,7 +147,9 @@ describe("KaraokeOverlay", () => {
     tick();
     expect(screen.queryByText("Hello")).toBeNull();
     expect(screen.getByText("second")).toHaveAttribute("data-word-state", "upcoming");
-    expect(screen.getByTestId("karaoke-overlay").querySelector('[data-word-state="active"]')).toBeNull();
+    expect(
+      screen.getByTestId("karaoke-overlay").querySelector('[data-word-state="active"]'),
+    ).toBeNull();
   });
 
   it("fetches lyrics once per track start, not on every frame", async () => {
