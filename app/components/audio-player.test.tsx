@@ -1135,10 +1135,9 @@ test("blocked room autoplay stays paused and explains once", async () => {
   });
 
   await waitFor(() => {
-    expect(screen.getByTestId("player-playback-error")).toHaveTextContent(
-      "Autoplay was blocked. Press Play to start.",
-    );
+    expect(screen.getByTestId("player-autoplay-hint")).toHaveTextContent("Tap play to start.");
   });
+  expect(screen.queryByTestId("player-playback-error")).not.toBeInTheDocument();
   expect(onRoomAutoplayOutcome).toHaveBeenCalledTimes(1);
   expect(onRoomAutoplayOutcome).toHaveBeenCalledWith("blocked");
   expect(reportRoomPlayEvent).not.toHaveBeenCalled();
@@ -2913,4 +2912,60 @@ test("full player: a track-actions sheet opens above it and the back press close
   });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Track actions" })).toBeNull());
   expect(screen.getByTestId("player-now-playing-sheet")).toHaveAttribute("data-state", "open");
+});
+
+test("autoplay blocked shows a calm status line and one tap on play clears it", async () => {
+  const user = userEvent.setup();
+  let blocked = true;
+  vi.spyOn(window.HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    if (blocked) return Promise.reject(new Error("NotAllowedError"));
+    setPaused(this, false);
+    return Promise.resolve();
+  });
+
+  const { audioEl } = await renderPlayer({ wantsAutoPlayRef: { current: true } });
+
+  const status = await screen.findByRole("status");
+  await waitFor(() => expect(status).toHaveTextContent("Tap play to start."));
+  // Neutral line, not the red playback error, and the play button pulses once.
+  expect(screen.queryByTestId("player-playback-error")).not.toBeInTheDocument();
+  expect(status.querySelector(".text-destructive")).toBeNull();
+  expect(screen.getAllByTestId("play-pulse").length).toBeGreaterThan(0);
+  const miniBar = screen.getByTestId("player-mini-bar");
+  expect(within(miniBar).getByRole("button", { name: /^Play / })).toBeEnabled();
+
+  blocked = false;
+  await clickTransport(user);
+  audioEl.dispatchEvent(new Event("play"));
+
+  await waitFor(() => expect(status).not.toHaveTextContent("Tap play to start."));
+  expect(screen.queryByTestId("play-pulse")).not.toBeInTheDocument();
+});
+
+test("buffering swaps the play icon for a ring spinner and freezes the bars until playing resumes", async () => {
+  const { audioEl } = await renderPlayer();
+  const miniBar = screen.getByTestId("player-mini-bar");
+
+  setPaused(audioEl, false);
+  audioEl.dispatchEvent(new Event("play"));
+  await waitFor(() =>
+    expect(within(miniBar).getByTestId("now-playing-bars")).toHaveAttribute("data-playing", "true"),
+  );
+  expect(within(miniBar).queryByTestId("play-spinner")).not.toBeInTheDocument();
+
+  audioEl.dispatchEvent(new Event("waiting"));
+  await waitFor(() => expect(within(miniBar).getByTestId("play-spinner")).toBeInTheDocument());
+  expect(within(miniBar).getByTestId("now-playing-bars")).toHaveAttribute("data-playing", "false");
+  expect(within(miniBar).getByRole("button", { name: /^Pause / })).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+
+  audioEl.dispatchEvent(new Event("playing"));
+  await waitFor(() =>
+    expect(within(miniBar).queryByTestId("play-spinner")).not.toBeInTheDocument(),
+  );
+  expect(within(miniBar).getByTestId("now-playing-bars")).toHaveAttribute("data-playing", "true");
 });

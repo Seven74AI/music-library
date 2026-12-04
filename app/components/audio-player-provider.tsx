@@ -142,6 +142,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlayerVisible, setIsPlayerVisible] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [upNext, setUpNext] = useState<QueueTrack[]>([]);
   const [upNextPlayNextCount, setUpNextPlayNextCount] = useState(0);
   const [spine, setSpine] = useState<QueueTrack[]>([]);
@@ -1887,6 +1888,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       hasPrevious,
       isLoadingNext,
       isPlaying,
+      isBuffering,
       pauseTrack,
       resumeTrack,
       addTrackToPlaylist,
@@ -1940,6 +1942,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       hasPrevious,
       isLoadingNext,
       isPlaying,
+      isBuffering,
       pauseTrack,
       resumeTrack,
       addTrackToPlaylist,
@@ -2452,6 +2455,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         audioElementRef={audioElementRef}
         onRoomAutoplayOutcome={notifyRoomAutoplayOutcome}
         onPlayingChange={setIsPlaying}
+        onBufferingChange={setIsBuffering}
         audioSrcOverride={
           roomSpeaker && currentTrack ? `/resources/rooms/audio/${currentTrack.id}` : undefined
         }

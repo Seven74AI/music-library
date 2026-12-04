@@ -11,6 +11,8 @@ import { TrackListItem } from "#app/components/track-list-item";
 import { TrackListSelectionControls } from "#app/components/track-list-selection-controls";
 import { useSelection, useSelectionMode } from "#app/features/curator/selection.ts";
 import { Checkbox } from "#app/components/ui/checkbox.tsx";
+import { PageErrorMessage } from "#app/components/page-error.tsx";
+import { Button } from "#app/components/ui/button.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 import { Label } from "#app/components/ui/label.tsx";
 import {
@@ -331,8 +333,8 @@ export default function LibraryIndexRoute({
   // Use useInfiniteQuery for data fetching
   const {
     data: queryData,
-    error,
     fetchNextPage,
+    refetch,
     hasNextPage,
     isFetching,
     isFetchingNextPage,
@@ -473,15 +475,7 @@ export default function LibraryIndexRoute({
 
   // Show error state
   if (status === "error") {
-    return (
-      <div className="flex flex-col items-center justify-center py-12 text-center">
-        <Icon name="x-mark" className="h-12 w-12 text-destructive mb-4" />
-        <h3 className="text-lg font-semibold mb-2">Error loading tracks</h3>
-        <p className="text-muted-foreground mb-4">
-          {error instanceof Error ? error.message : "Something went wrong"}
-        </p>
-      </div>
-    );
+    return <PageErrorMessage onRetry={() => void refetch()} />;
   }
 
   return (
@@ -552,7 +546,6 @@ export default function LibraryIndexRoute({
 
       {allItems.length === 0 && !isFetching ? (
         <div className="flex flex-col items-center justify-center py-12 text-center">
-          <Icon name="file-text" className="h-12 w-12 text-muted-foreground mb-4" />
           {genre ? (
             <>
               <h3 className="text-lg font-semibold mb-2">No tracks tagged with {genre.name}</h3>
@@ -575,10 +568,10 @@ export default function LibraryIndexRoute({
             </>
           ) : (
             <>
-              <h3 className="text-lg font-semibold mb-2">No tracks yet</h3>
-              <p className="text-muted-foreground mb-4">
-                Start building your music library by uploading tracks.
-              </p>
+              <h3 className="text-lg font-semibold mb-4">Nothing here yet.</h3>
+              <Button asChild>
+                <Link to="/discover">Find music</Link>
+              </Button>
             </>
           )}
         </div>

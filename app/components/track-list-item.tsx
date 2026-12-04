@@ -12,6 +12,7 @@ import { Link, useFetcher } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider";
 import { NowPlayingBars } from "#app/components/now-playing-bars";
 import { useRowReveal } from "#app/hooks/use-row-reveal";
+import { useOfflineRowUnavailable } from "#app/hooks/use-offline-row-unavailable.ts";
 import { FlagForReviewDialog } from "#app/components/flag-for-review-dialog.tsx";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
 import { Button } from "#app/components/ui/button";
@@ -267,6 +268,7 @@ export const TrackListItem = memo(function TrackListItem({
     currentTrack,
     currentIndex,
     isPlaying,
+    isBuffering,
     playTrack,
     pauseTrack,
     resumeTrack,
@@ -392,10 +394,17 @@ export const TrackListItem = memo(function TrackListItem({
     ? currentTrack?.id === track.id && currentIndex === index
     : currentTrack?.id === track.id;
   const showPauseIcon = isCurrentTrack && isPlaying;
+  // Offline and the audio is not on this device: dim the row and say so on tap.
+  const isOfflineUnavailable = useOfflineRowUnavailable(track.id) && !isCurrentTrack;
   const reveal = useRowReveal(index);
 
   const handlePlayTrack = useCallback(() => {
     if (!hasAudioFiles) {
+      return;
+    }
+    if (isOfflineUnavailable) {
+      // The toast is a role="status" region, so screen readers hear it too.
+      toast({ title: "Not available offline." });
       return;
     }
     if (isCurrentTrack && isPlaying) {
@@ -414,6 +423,7 @@ export const TrackListItem = memo(function TrackListItem({
     playTrack(track, context);
   }, [
     hasAudioFiles,
+    isOfflineUnavailable,
     isCurrentTrack,
     isPlaying,
     pauseTrack,
@@ -493,10 +503,15 @@ export const TrackListItem = memo(function TrackListItem({
       <div
         className={`${rowClassName} ${hasAudioFiles ? "press-feedback" : ""} ${isCurrentTrack ? "bg-primary/5" : ""} ${
           isDeleted ? "opacity-60" : ""
+        } ${
+          // 50% opacity halves the secondary text contrast too, so it uses the full-strength
+          // foreground (3.5:1 light, 4.9:1 dark at 50%) to stay above 3:1.
+          isOfflineUnavailable ? "opacity-50 [&_.text-muted-foreground]:text-foreground" : ""
         } ${reveal.className ?? ""}`}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={hasAudioFiles ? handlePlayTrack : undefined}
+        data-offline-unavailable={isOfflineUnavailable ? "true" : undefined}
         role={listRole}
         {...(listRole === "presentation"
           ? {}
@@ -933,7 +948,9 @@ export const TrackListItem = memo(function TrackListItem({
         </div>
 
         {/* Current track: bars at the end of the row; they freeze while paused. */}
-        {isCurrentTrack ? <NowPlayingBars playing={isPlaying} className="mr-1 shrink-0" /> : null}
+        {isCurrentTrack ? (
+          <NowPlayingBars playing={isPlaying && !isBuffering} className="mr-1 shrink-0" />
+        ) : null}
       </div>
 
       {/*

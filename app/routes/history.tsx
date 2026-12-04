@@ -1,8 +1,10 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { data } from "react-router";
+import { data, Link } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider";
+import { PageErrorBoundary } from "#app/components/page-error.tsx";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
+import { toast } from "#app/components/ui/use-toast.ts";
 import { Button } from "#app/components/ui/button";
 import { Checkbox } from "#app/components/ui/checkbox.tsx";
 import { Icon } from "#app/components/ui/icon";
@@ -13,6 +15,7 @@ import {
   parseHistoryCursor,
   type PlayHistoryTrack,
 } from "#app/features/play-history/play-history.server.ts";
+import { useOfflineRowUnavailable } from "#app/hooks/use-offline-row-unavailable.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { isInvalidCursorError } from "#app/utils/search-validation.server.ts";
 import { formatDuration } from "#app/utils/format-duration.ts";
@@ -56,9 +59,15 @@ function HistoryRow({ item }: { item: HistoryItem }) {
   const playable = isPlayableTrack({ audioFiles: track.audioFiles });
   const isCurrent = currentTrack?.id === track.id;
   const showPauseIcon = isCurrent && isPlaying;
+  // Offline and not on this device: dim the row and say so on tap.
+  const offlineUnavailable = useOfflineRowUnavailable(track.id) && !isCurrent;
 
   const handlePlay = () => {
     if (!playable) return;
+    if (offlineUnavailable) {
+      toast({ title: "Not available offline." });
+      return;
+    }
     if (isCurrent && isPlaying) {
       pauseTrack();
       return;
@@ -71,7 +80,11 @@ function HistoryRow({ item }: { item: HistoryItem }) {
   };
 
   return (
-    <li className="flex items-center gap-4 px-4 py-3">
+    <li
+      data-offline-unavailable={offlineUnavailable ? "true" : undefined}
+      // Full-strength secondary text keeps 3:1 contrast at 50% opacity.
+      className={`flex items-center gap-4 px-4 py-3 ${offlineUnavailable ? "opacity-50 [&_.text-muted-foreground]:text-foreground" : ""}`}
+    >
       <Button
         variant="ghost"
         size="sm"
@@ -209,9 +222,10 @@ export default function HistoryPage({ loaderData }: Route.ComponentProps) {
         </div>
       ) : items.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
-          <Icon name="clock" className="h-12 w-12 text-muted-foreground mb-4" />
-          <h3 className="text-lg font-semibold mb-2">No play history yet</h3>
-          <p className="text-muted-foreground">Tracks you play will show up here.</p>
+          <h3 className="text-lg font-semibold mb-4">Nothing here yet.</h3>
+          <Button asChild>
+            <Link to="/library">Go to your library</Link>
+          </Button>
         </div>
       ) : (
         <ul className="divide-y divide-border rounded-lg border">
@@ -235,4 +249,8 @@ export default function HistoryPage({ loaderData }: Route.ComponentProps) {
       </div>
     </div>
   );
+}
+
+export function ErrorBoundary() {
+  return <PageErrorBoundary />;
 }

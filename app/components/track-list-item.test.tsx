@@ -1035,3 +1035,42 @@ test("current track row shows brand-ink title, Now playing text and bars that fo
   expect(screen.queryByTestId("now-playing-bars")).toBeNull();
   expect(screen.queryByText("Now playing")).toBeNull();
 });
+
+test("offline: tracks without audio on the device dim and say so on tap, stored ones play", async () => {
+  const user = userEvent.setup();
+  const onLine = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+  mockPlayTrack.mockClear();
+  mockToast.mockClear();
+
+  // Not downloaded and not cached: dimmed, announces, starts nothing.
+  mockOfflineHasTrack.mockResolvedValue(false);
+  const missing = renderTrackListItem({ track: playableTrack });
+  await waitFor(() =>
+    expect(missing.container.querySelector("[data-offline-unavailable]")).toHaveClass("opacity-50"),
+  );
+  await user.click(screen.getByText("Test Song"));
+  expect(mockToast).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "Not available offline." }),
+  );
+  expect(mockPlayTrack).not.toHaveBeenCalled();
+  missing.unmount();
+
+  // Downloaded or cached: full opacity, plays normally.
+  mockToast.mockClear();
+  mockOfflineHasTrack.mockResolvedValue(true);
+  const stored = renderTrackListItem({ track: playableTrack });
+  await waitFor(() => expect(mockOfflineHasTrack).toHaveBeenCalledWith("track-1"));
+  expect(stored.container.querySelector("[data-offline-unavailable]")).toBeNull();
+  await user.click(screen.getByText("Test Song"));
+  expect(mockPlayTrack).toHaveBeenCalledTimes(1);
+  expect(mockToast).not.toHaveBeenCalled();
+  stored.unmount();
+
+  // Online: storage is never consulted and nothing dims.
+  onLine.mockReturnValue(true);
+  mockOfflineHasTrack.mockClear();
+  const online = renderTrackListItem({ track: playableTrack });
+  expect(online.container.querySelector("[data-offline-unavailable]")).toBeNull();
+  expect(mockOfflineHasTrack).not.toHaveBeenCalled();
+  onLine.mockRestore();
+});

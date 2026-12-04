@@ -180,3 +180,14 @@ test("history row resumes the paused current track", async () => {
   expect(mockResumeTrack).toHaveBeenCalledTimes(1);
   expect(mockPlayTrack).not.toHaveBeenCalled();
 });
+
+test("an empty history shows one calm line and one action, with no illustration", () => {
+  renderHistory([]);
+
+  const line = screen.getByRole("heading", { name: "Nothing here yet." });
+  expect(screen.getByRole("link", { name: "Go to your library" })).toHaveAttribute(
+    "href",
+    "/library",
+  );
+  expect(line.parentElement!.querySelector("svg, img")).toBeNull();
+});
