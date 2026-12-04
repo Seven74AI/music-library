@@ -6,7 +6,7 @@ import { Link, useLoaderData, useLocation } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
 import { RoomBrowseBackLink } from "#app/components/party-room/room-browse-back-link.tsx";
 import { RoomCatalogTrackRow } from "#app/components/party-room/room-catalog-track-row.tsx";
-import { Icon } from "#app/components/ui/icon.tsx";
+import { CoverArt } from "#app/components/cover-art.tsx";
 import { readRoomSearchReturn, roomArtistHref } from "#app/features/party-room/room-browse.ts";
 import {
   loadRoomAlbum,
@@ -41,17 +41,12 @@ export default function RoomAlbumPage() {
     <div className="space-y-6">
       <RoomBrowseBackLink code={code} />
       <header className="flex items-end gap-4">
-        {cover ? (
-          <img
-            src={cover}
-            alt=""
-            className="h-28 w-28 shrink-0 rounded-md object-cover shadow-sm"
-          />
-        ) : (
-          <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-md bg-muted">
-            <Icon name="camera" className="h-10 w-10 text-muted-foreground" />
-          </div>
-        )}
+        <CoverArt
+          seed={{ title: album.name }}
+          src={cover || null}
+          radius="grid"
+          className="h-28 w-28 shadow-sm"
+        />
         <div className="min-w-0">
           <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Album</p>
           <h1 className="heading-page truncate">{album.name}</h1>

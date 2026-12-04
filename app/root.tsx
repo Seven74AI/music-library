@@ -30,7 +30,9 @@ import { BottomNav } from "./components/bottom-nav.tsx";
 import { DesktopNav } from "./components/desktop-nav.tsx";
 import { RootErrorBoundary } from "./components/root-error-boundary.tsx";
 import { OfflineStatusBanner } from "./components/offline/offline-status-banner.tsx";
+import { PageVisibilityAttribute } from "./components/page-visibility-attribute.tsx";
 import { PullToRefreshProvider } from "./components/pull-to-refresh.tsx";
+import { RevealProvider } from "./hooks/use-row-reveal.tsx";
 import { EpicProgress } from "./components/progress-bar.tsx";
 import { RouteHydrateFallback } from "./components/route-hydrate-fallback.tsx";
 import { href as iconsHref } from "./components/ui/icon.tsx";
@@ -41,6 +43,7 @@ import { maybeRedirectLoggedOutGuestToOpenRoom } from "./features/party-room/gue
 import { PartyRoomProvider } from "./features/party-room/party-room-provider.tsx";
 import { RoomSpeakerBridge } from "./components/party-room/room-speaker-bridge.tsx";
 import { offlineClientMiddleware } from "./middleware/offline-client.middleware.client.ts";
+import { Logo } from "./components/logo.tsx";
 import { ThemeSwitch, useOptionalTheme } from "./routes/resources+/theme-switch.tsx";
 import tailwindStyleSheetUrl from "./styles/tailwind.css?url";
 import { getUserIdOrNull, logout } from "./utils/auth.server.ts";
@@ -262,12 +265,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Inner shell that reads audio player state and sets the --bottom-bar-height
- * CSS custom property so all sheets and content can account for the bottom nav
- * and player mini-bar on mobile.
+ * Inner shell that sets the bottom-chrome CSS custom properties so all sheets and content can
+ * account for the bottom nav and the floating mini player on mobile.
  *
- * Player idle:  64px  (bottom nav only)
- * Player active: ~126px (bottom nav + mini-bar)
+ * `--bottom-nav-height`: 64px (nav only), 0px in the party-room guest shell.
+ * `--bottom-bar-height`: nav plus the measured player height (`--mini-player-height`, published
+ * by `AudioPlayer` from its real size) while the player is visible.
  */
 function usePartyRoomGuestShell() {
   // Prefer loader `guestShell` from `/rooms/:code` so logged-in hub is not forced into guest chrome
@@ -291,14 +294,26 @@ function usePartyRoomGuestShell() {
 function ShellLayout() {
   const guestShell = usePartyRoomGuestShell();
   const { isPlayerVisible } = useAudioPlayer();
-  const bottomBarHeight = guestShell ? "0px" : isPlayerVisible ? "126px" : "64px";
+  const bottomNavHeight = guestShell ? "0px" : "64px";
+  const bottomBarHeight =
+    guestShell || !isPlayerVisible
+      ? bottomNavHeight
+      : `calc(${bottomNavHeight} + var(--mini-player-height, 62px))`;
 
   useEffect(() => {
-    document.body.style.setProperty("--bottom-bar-height", bottomBarHeight);
+    // Mirrored on <html> so `scroll-padding-bottom` (tailwind.css) can read them.
+    const targets = [document.body, document.documentElement];
+    for (const target of targets) {
+      target.style.setProperty("--bottom-nav-height", bottomNavHeight);
+      target.style.setProperty("--bottom-bar-height", bottomBarHeight);
+    }
     return () => {
-      document.body.style.removeProperty("--bottom-bar-height");
+      for (const target of targets) {
+        target.style.removeProperty("--bottom-nav-height");
+        target.style.removeProperty("--bottom-bar-height");
+      }
     };
-  }, [bottomBarHeight]);
+  }, [bottomNavHeight, bottomBarHeight]);
 
   const loaderData = useLoaderData<typeof loader>();
   const user = useOptionalUser();
@@ -370,8 +385,11 @@ function ShellLayout() {
 
       <div className={`flex flex-1 flex-col ${roomChromeScrollClearance}`} id="main-content">
         <div className="container">
+          <PageVisibilityAttribute />
           <PullToRefreshProvider>
-            <Outlet />
+            <RevealProvider>
+              <Outlet />
+            </RevealProvider>
           </PullToRefreshProvider>
         </div>
       </div>
@@ -448,15 +466,6 @@ export function SiteFooter() {
       </nav>
       <p>&copy; {new Date().getFullYear()} Music Library</p>
     </footer>
-  );
-}
-
-function Logo() {
-  return (
-    <Link to="/" className="group grid leading-snug">
-      <span className="font-light transition group-hover:-translate-x-1">7D</span>
-      <span className="font-bold transition group-hover:translate-x-1">Music</span>
-    </Link>
   );
 }
 

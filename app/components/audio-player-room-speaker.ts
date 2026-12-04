@@ -67,6 +67,8 @@ type UseAudioPlayerRoomSpeakerPlaybackOptions = {
   onRoomAutoplayOutcomeRef: MutableRefObject<((outcome: RoomAutoplayOutcome) => void) | undefined>;
   setIsPlaying: (playing: boolean) => void;
   setPlaybackError: (message: string | null) => void;
+  /** A refused room autoplay shows the neutral "Tap play to start." line, not an error. */
+  setAutoplayBlocked: (blocked: boolean) => void;
   emitPlayEvent: (
     type: "play_started" | "play_completed",
     id: string,
@@ -92,6 +94,7 @@ export function useAudioPlayerRoomSpeakerPlayback({
   onRoomAutoplayOutcomeRef,
   setIsPlaying,
   setPlaybackError,
+  setAutoplayBlocked,
   emitPlayEvent,
 }: UseAudioPlayerRoomSpeakerPlaybackOptions) {
   // Room speaker: honor server play/pause. Wait until the committed audioSrc
@@ -156,7 +159,7 @@ export function useAudioPlayerRoomSpeakerPlayback({
       if (!next.isPlaying) {
         setIsPlaying(false);
         keepPlayingRef.current = false;
-        if (next.explanation) setPlaybackError(next.explanation);
+        if (next.explanation) setAutoplayBlocked(true);
         onRoomAutoplayOutcomeRef.current?.(outcome);
         return;
       }

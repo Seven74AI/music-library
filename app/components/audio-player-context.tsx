@@ -49,6 +49,8 @@ export interface AudioPlayerContextType {
   isLoadingNext: boolean;
   /** True only while the media element is actually playing. */
   isPlaying: boolean;
+  /** True while playback waits for data. Now-playing bars freeze until it resumes. */
+  isBuffering: boolean;
   /** Pause the current track without restarting spine playback or clearing Up Next. */
   pauseTrack: () => void;
   /** Resume the current track from its paused position without re-running spine playback. */

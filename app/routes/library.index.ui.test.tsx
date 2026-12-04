@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import LibraryIndexRoute from "./library.index.tsx";
@@ -85,7 +86,7 @@ test("shows an empty state when the genre filter matches no library tracks", asy
   expect(
     await screen.findByRole("heading", { name: "No tracks tagged with Jazz" }),
   ).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "No tracks yet" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Nothing here yet." })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Clear filter" })).toHaveAttribute("href", "/library");
 });
 
@@ -108,11 +109,15 @@ test("says the genre filter matches nothing when the genre id is unknown", async
   );
 });
 
-test("keeps the unfiltered empty library copy", async () => {
+test("shows one calm line and one primary action when the library is empty", async () => {
   renderLibrary(baseLoaderData);
 
-  expect(await screen.findByRole("heading", { name: "No tracks yet" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Nothing here yet." })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Find music" })).toHaveAttribute("href", "/discover");
   expect(screen.queryByRole("link", { name: "Clear filter" })).not.toBeInTheDocument();
+  // No illustration next to the line.
+  const empty = screen.getByRole("heading", { name: "Nothing here yet." }).parentElement!;
+  expect(empty.querySelector("svg, img")).toBeNull();
 });
 
 test("names the active genre when matching tracks are shown", async () => {
@@ -172,8 +177,17 @@ test("surfaces an error when the user-tracks API fails", async () => {
 
   renderLibrary(baseLoaderData, "/library?sort=mostPlayedMonth");
 
-  expect(await screen.findByRole("heading", { name: "Error loading tracks" })).toBeInTheDocument();
-  expect(screen.getByText("Server error")).toBeInTheDocument();
+  const message = await screen.findByTestId("page-error");
+  expect(message).toHaveAttribute("role", "status");
+  expect(message).toHaveTextContent("Try again");
+  // No error codes or server text leak into the page.
+  expect(message).not.toHaveTextContent(/500|Server error/);
+
+  // Retry asks for the data again and keeps the page usable.
+  const fetchMock = vi.mocked(fetch);
+  const callsBefore = fetchMock.mock.calls.length;
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(callsBefore));
 });
 
 test("scrolls library tracks with the page and keeps row spacing at the real row height", async () => {

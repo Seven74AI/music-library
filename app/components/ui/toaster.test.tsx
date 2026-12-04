@@ -21,7 +21,7 @@ describe("ToastViewport", () => {
 
     const viewport = screen.getByTestId("toast-viewport");
     expect(viewport).toHaveClass("pointer-events-none");
-    expect(viewport).toHaveClass("sm:bottom-[var(--toast-bottom-offset,0px)]");
+    expect(viewport).toHaveClass("md:bottom-[var(--toast-bottom-offset,0px)]");
     expect(viewport).not.toHaveClass("overflow-hidden");
   });
 });

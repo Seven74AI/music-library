@@ -1,3 +1,4 @@
+import { CoverArt } from "#app/components/cover-art.tsx";
 import { useState, useMemo } from "react";
 import {
   data,
@@ -441,17 +442,13 @@ export default function YouTubePlaylistsPage() {
                 <Card key={playlist.id} className="hover:shadow-md transition-shadow">
                   <CardHeader className="pb-3">
                     <div className="flex items-start gap-3">
-                      {playlist.snippet?.thumbnails?.default?.url ? (
-                        <img
-                          src={playlist.snippet.thumbnails.default.url}
-                          alt={playlist.snippet.title}
-                          className="w-16 h-16 rounded object-cover flex-shrink-0"
-                        />
-                      ) : (
-                        <div className="w-16 h-16 bg-muted rounded flex items-center justify-center flex-shrink-0">
-                          <Icon name="file-text" className="h-8 w-8 text-muted-foreground" />
-                        </div>
-                      )}
+                      <CoverArt
+                        seed={{ title: playlist.snippet?.title || "Unknown Title" }}
+                        src={playlist.snippet?.thumbnails?.default?.url || null}
+                        alt={playlist.snippet?.title}
+                        radius="list"
+                        className="h-16 w-16"
+                      />
                       <div className="flex-1 min-w-0">
                         <CardTitle className="line-clamp-2 mb-1">
                           {playlist.snippet?.title || "Unknown Title"}

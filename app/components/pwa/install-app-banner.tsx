@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { useHomeInstallCardShown } from "#app/hooks/use-home-install-card.ts";
 import { usePwaInstall } from "#app/hooks/use-pwa-install.ts";
 import { cn } from "#app/utils/misc.tsx";
 import { InstallAppPrompt } from "./install-app-prompt.tsx";
@@ -50,7 +51,10 @@ export function roomChromeCollisionPadding(): RoomChromeCollisionPadding {
     window.matchMedia("(min-width: 48rem)").matches;
   const bottom = desktop
     ? readCssPx("--toast-bottom-offset") + banner
-    : readCssPx("--bottom-bar-height") + readCssPx("--player-error-height") + banner;
+    : readCssPx("--bottom-nav-height") +
+      readCssPx("--mini-player-height") +
+      readCssPx("--player-error-height") +
+      banner;
   return { top: edge, right: edge, bottom: bottom + edge, left: edge };
 }
 
@@ -76,7 +80,10 @@ export function withRoomChromeCollisionPadding(
 }
 
 export function InstallAppBanner({ playerVisible }: InstallAppBannerProps) {
-  const { visible, dismiss, install, isIos, canInstallNatively } = usePwaInstall();
+  const { visible: promptVisible, dismiss, install, isIos, canInstallNatively } = usePwaInstall();
+  // The Home page shows the same prompt as an in-page card; don't show it twice.
+  const homeCardShown = useHomeInstallCardShown();
+  const visible = promptVisible && !homeCardShown;
   const bannerRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {

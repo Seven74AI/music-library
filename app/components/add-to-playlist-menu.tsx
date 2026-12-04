@@ -1,5 +1,6 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useFetcher, useRevalidator } from "react-router";
+import { addTrackToPlaylistWithToast } from "#app/utils/add-to-playlist.client.tsx";
 import { useDuplicatePlaylistDialog } from "./duplicate-playlist-dialog";
 import {
   AlertDialog,
@@ -46,8 +47,18 @@ interface AddToPlaylistMenuProps {
   trackTitle: string;
   /** Array of available playlists to add the track to. When omitted, fetches from /resources/playlists. */
   playlists?: Playlist[];
-  /** Optional callback when track is successfully added (used to close sheets on mobile) */
+  /**
+   * Optional callback when track is successfully added (used to close sheets on mobile).
+   * In the `sheet` variant it runs once the add settles, whatever the outcome, because
+   * the sheet always closes and the toast reports the result.
+   */
   onSuccess?: () => void;
+  /**
+   * `menu` (default) is today's dropdown/dialog behaviour. `sheet` is the mobile bottom-sheet
+   * list: playlists load fresh (most recently changed first), rows are 52px tall, and adding
+   * reports through a toast instead of a duplicate dialog.
+   */
+  variant?: "menu" | "sheet";
   /**
    * Shrink the playlist list within a height-capped parent so "New playlist"
    * stays inside the sheet. Desktop dropdowns omit this and keep a fixed list.
@@ -66,13 +77,17 @@ export function AddToPlaylistMenu({
   playlists,
   onSuccess,
   constrainHeight = false,
+  variant = "menu",
 }: AddToPlaylistMenuProps) {
+  const isSheet = variant === "sheet";
   const [searchQuery, setSearchQuery] = useState("");
   const [duplicatePlaylist, setDuplicatePlaylist] = useState<Playlist | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [newPlaylistTitle, setNewPlaylistTitle] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
-  const [localPlaylists, setLocalPlaylists] = useState(playlists ?? []);
+  const [localPlaylists, setLocalPlaylists] = useState(isSheet ? [] : (playlists ?? []));
+  const [sheetLoad, setSheetLoad] = useState<"loading" | "done" | "failed">("loading");
+  const [isSheetAdding, setIsSheetAdding] = useState(false);
   const fetcher = useFetcher<{
     status: string;
     message?: string;
@@ -86,7 +101,7 @@ export function AddToPlaylistMenu({
 
   // Self-fetch playlists from resource route when not provided as prop
   const playlistsFetcher = useFetcher<{ playlists: Playlist[] }>();
-  const shouldFetchPlaylists = playlists === undefined;
+  const shouldFetchPlaylists = playlists === undefined && !isSheet;
   useEffect(() => {
     if (shouldFetchPlaylists && playlistsFetcher.state === "idle" && !playlistsFetcher.data) {
       playlistsFetcher.load("/resources/playlists");
@@ -99,10 +114,34 @@ export function AddToPlaylistMenu({
   }, [playlistsFetcher.data]);
 
   useEffect(() => {
-    if (playlists !== undefined) {
+    if (playlists !== undefined && !isSheet) {
       setLocalPlaylists(playlists);
     }
-  }, [playlists]);
+  }, [playlists, isSheet]);
+
+  // Sheet variant: always load fresh so the order is most recently changed first. A plain
+  // fetch keeps an offline failure out of the route error boundary; the `playlists` prop
+  // is the fallback if it fails.
+  const fallbackPlaylistsRef = useRef(playlists);
+  fallbackPlaylistsRef.current = playlists;
+  useEffect(() => {
+    if (!isSheet) return;
+    const controller = new AbortController();
+    setSheetLoad("loading");
+    fetch("/resources/playlists", { credentials: "same-origin", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("playlists request failed");
+        const payload = (await response.json()) as { playlists: Playlist[] };
+        setLocalPlaylists(payload.playlists);
+        setSheetLoad("done");
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setLocalPlaylists(fallbackPlaylistsRef.current ?? []);
+        setSheetLoad("failed");
+      });
+    return () => controller.abort();
+  }, [isSheet]);
 
   const filteredPlaylists = useMemo(() => {
     if (!searchQuery) return localPlaylists;
@@ -110,11 +149,26 @@ export function AddToPlaylistMenu({
   }, [localPlaylists, searchQuery]);
 
   // Skeleton rows while the self-fetch is in flight and no data has arrived yet.
-  const isLoadingPlaylists =
-    shouldFetchPlaylists && playlistsFetcher.state !== "idle" && !playlistsFetcher.data;
+  const isLoadingPlaylists = isSheet
+    ? sheetLoad === "loading"
+    : shouldFetchPlaylists && playlistsFetcher.state !== "idle" && !playlistsFetcher.data;
 
   const handleAddToPlaylist = useCallback(
     (playlist: Playlist, force = false) => {
+      if (isSheet) {
+        setIsSheetAdding(true);
+        void addTrackToPlaylistWithToast({
+          trackId,
+          playlistId: playlist.id,
+          playlistTitle: playlist.title,
+          force,
+          onAdded: () => void revalidate(),
+        }).then(() => {
+          setIsSheetAdding(false);
+          onSuccess?.();
+        });
+        return;
+      }
       void fetcher.submit(
         {
           trackId,
@@ -127,7 +181,7 @@ export function AddToPlaylistMenu({
         },
       );
     },
-    [fetcher, trackId],
+    [fetcher, isSheet, onSuccess, revalidate, trackId],
   );
 
   const handleRemoveFromPlaylist = useCallback(
@@ -251,7 +305,7 @@ export function AddToPlaylistMenu({
     }
   }, [createFetcher.state, createFetcher.data, onSuccess, revalidate]);
 
-  const isBusy = fetcher.state !== "idle" || createFetcher.state !== "idle";
+  const isBusy = isSheetAdding || fetcher.state !== "idle" || createFetcher.state !== "idle";
 
   const playlistListBody = isLoadingPlaylists ? (
     <div role="status" aria-label="Loading playlists" className="space-y-1">
@@ -268,7 +322,11 @@ export function AddToPlaylistMenu({
       role="status"
       aria-live="polite"
     >
-      {searchQuery ? "No playlists found" : "No playlists yet"}
+      {searchQuery
+        ? "No playlists found"
+        : isSheet && sheetLoad === "failed" && localPlaylists.length === 0
+          ? "Couldn't load playlists."
+          : "No playlists yet"}
     </div>
   ) : (
     <div role="list" aria-label="Available playlists" className="space-y-1">
@@ -280,7 +338,7 @@ export function AddToPlaylistMenu({
           role="listitem"
           aria-label={`Add "${trackTitle}" to ${playlist.title}`}
           aria-describedby={`playlist-info-${playlist.id}`}
-          className="w-full text-left px-2 py-2 rounded hover:bg-accent transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className={`flex w-full flex-col justify-center rounded px-2 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 ${isSheet ? "min-h-[52px]" : ""}`}
         >
           <div className="font-medium text-sm">{playlist.title}</div>
           <div id={`playlist-info-${playlist.id}`} className="text-xs text-muted-foreground">
@@ -295,8 +353,8 @@ export function AddToPlaylistMenu({
     <>
       <div
         className={constrainHeight ? "flex min-h-0 w-full shrink flex-col p-2" : "w-full p-2"}
-        role="dialog"
-        aria-label="Add to playlist"
+        role={isSheet ? undefined : "dialog"}
+        aria-label={isSheet ? undefined : "Add to playlist"}
       >
         <label htmlFor="playlist-search" className="sr-only">
           Search playlists
@@ -392,7 +450,7 @@ export function AddToPlaylistMenu({
             <button
               type="button"
               onClick={handleStartCreate}
-              className="flex min-h-11 w-full items-center gap-2 rounded px-2 py-2 text-sm font-medium hover:bg-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className={`flex w-full items-center gap-2 rounded px-2 py-2 text-sm font-medium transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${isSheet ? "min-h-[52px]" : "min-h-11"}`}
             >
               <Icon name="plus" className="h-4 w-4" />
               New playlist

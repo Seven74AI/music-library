@@ -4,7 +4,15 @@
  * AudioPlayer chrome tests (transport, volume, loading states).
  * Queue sheet behavior with real provider state is in audio-player-queue.integration.test.tsx.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
@@ -14,7 +22,6 @@ import { type FullTrack } from "#app/types/frontend/shared";
 import { toast } from "#app/components/ui/use-toast";
 import { reportRoomPlayEvent } from "#app/features/party-room/api.client.ts";
 import { reportPlayEvent } from "#app/features/usage-analytics/report-play-event.client.ts";
-import type { UseSwipeGestureOptions } from "#app/hooks/use-swipe-gesture";
 import { AudioPlayer } from "./audio-player";
 
 type AudioPlayerTestProps = ComponentProps<typeof AudioPlayer>;
@@ -63,12 +70,6 @@ vi.mock("#app/hooks/use-offline-track-status.ts", () => ({
     refresh: offlineTrackStatusState.refresh,
   }),
 }));
-
-// Expose captured swipe callbacks so tests can simulate swipe gestures.
-const swipeMocks: { onSwipeLeft: (() => void) | null; onSwipeRight: (() => void) | null } = {
-  onSwipeLeft: null,
-  onSwipeRight: null,
-};
 
 function createAudioPlayerMock(overrides: Record<string, unknown> = {}) {
   return {
@@ -122,14 +123,6 @@ vi.mock("#app/features/offline-storage/cover-cache.client.ts", () => ({
 
 vi.mock("#app/components/audio-player-context", () => ({
   useAudioPlayer: vi.fn(() => createAudioPlayerMock()),
-}));
-
-vi.mock("#app/hooks/use-swipe-gesture", () => ({
-  useSwipeGesture: vi.fn((_ref: unknown, options: UseSwipeGestureOptions) => {
-    swipeMocks.onSwipeLeft = options.onSwipeLeft ?? null;
-    swipeMocks.onSwipeRight = options.onSwipeRight ?? null;
-    return { offsetX: 0, isSwiping: false };
-  }),
 }));
 
 // Without this the player POSTs to /resources/play-event, which MSW reports as an
@@ -231,7 +224,7 @@ test("mobile now playing sleep timer presets receive the tap", async () => {
   const user = userEvent.setup();
   await renderPlayer();
 
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
   const sheet = await screen.findByTestId("player-now-playing-sheet");
   await user.click(within(sheet).getByRole("button", { name: "Sleep timer" }));
 
@@ -897,7 +890,7 @@ function userWithRole(name: string): MockUser {
 }
 
 async function openNowPlayingSheet(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
   return screen.findByTestId("player-now-playing-sheet");
 }
 
@@ -1142,10 +1135,9 @@ test("blocked room autoplay stays paused and explains once", async () => {
   });
 
   await waitFor(() => {
-    expect(screen.getByTestId("player-playback-error")).toHaveTextContent(
-      "Autoplay was blocked. Press Play to start.",
-    );
+    expect(screen.getByTestId("player-autoplay-hint")).toHaveTextContent("Tap play to start.");
   });
+  expect(screen.queryByTestId("player-playback-error")).not.toBeInTheDocument();
   expect(onRoomAutoplayOutcome).toHaveBeenCalledTimes(1);
   expect(onRoomAutoplayOutcome).toHaveBeenCalledWith("blocked");
   expect(reportRoomPlayEvent).not.toHaveBeenCalled();
@@ -1402,12 +1394,12 @@ test("keeps player chrome visible while the next track audio URL is loading", as
   });
 });
 
-test("renders mobile mini bar with play and close controls", async () => {
+test("renders the mobile mini player as a labelled card with play and queue controls", async () => {
   await renderPlayer();
 
   const miniBar = screen.getByTestId("player-mini-bar");
-  expect(within(miniBar).getByLabelText("Play")).toBeTruthy();
-  expect(within(miniBar).getByLabelText("Close player")).toBeTruthy();
+  expect(within(miniBar).getByRole("button", { name: /^(Play|Pause) Test Song$/ })).toBeTruthy();
+  expect(within(miniBar).queryByLabelText("Close player")).toBeNull();
   expect(within(miniBar).getByLabelText("Open queue")).toBeTruthy();
 });
 
@@ -1415,7 +1407,7 @@ test("shows controls in the now playing sheet", async () => {
   const user = userEvent.setup();
   await renderPlayer();
 
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
 
   const sheet = await screen.findByTestId("player-now-playing-sheet");
   expect(within(sheet).getByLabelText("Shuffle: off")).toBeTruthy();
@@ -1436,7 +1428,7 @@ test("keeps the now-playing cover warm while the player is mounted", async () =>
   );
   expect(warmCover).toHaveAttribute("loading", "eager");
 
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
   const sheet = await screen.findByTestId("player-now-playing-sheet");
   const sheetCover = within(sheet).getByRole("img", { name: "Test Song" });
   expect(sheetCover).toHaveAttribute("src", warmCover.getAttribute("src"));
@@ -1455,10 +1447,8 @@ test("now playing add-to-playlist sheet constrains the menu so New playlist stay
   const user = userEvent.setup();
   await renderPlayer();
 
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
   const nowPlaying = await screen.findByTestId("player-now-playing-sheet");
-  expect(nowPlaying.className).toContain("max-h-[85vh]");
-  expect(nowPlaying.className).not.toContain("overflow-y-auto");
 
   await user.click(within(nowPlaying).getByLabelText("Add to playlist"));
 
@@ -1466,7 +1456,6 @@ test("now playing add-to-playlist sheet constrains the menu so New playlist stay
   expect(sheet.className).toContain("flex");
   expect(sheet.className).toContain("flex-col");
   expect(sheet.className).toContain("max-h-[60vh]");
-  expect(sheet.className).toContain("overflow-y-auto");
   expect(within(sheet).getByTestId("add-to-playlist-menu")).toHaveAttribute(
     "data-constrain-height",
     "true",
@@ -1478,7 +1467,7 @@ test("track details covers the now-playing sheet so its controls are not left on
   const user = userEvent.setup();
   await renderPlayer();
 
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
   const sheet = await screen.findByTestId("player-now-playing-sheet");
   await user.click(within(sheet).getByLabelText("More actions"));
   await user.click(screen.getByText("Track Details"));
@@ -1494,7 +1483,7 @@ test("overflow sheet opens with all action buttons", async () => {
   const user = userEvent.setup();
   await renderPlayer();
 
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
   const sheet = await screen.findByTestId("player-now-playing-sheet");
 
   await user.click(within(sheet).getByLabelText("More actions"));
@@ -1512,7 +1501,7 @@ test("overflow sheet Play Next calls playNextTrack with toast", async () => {
   const user = userEvent.setup();
   await renderPlayer();
 
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
   const sheet = await screen.findByTestId("player-now-playing-sheet");
 
   await user.click(within(sheet).getByLabelText("More actions"));
@@ -1532,7 +1521,7 @@ test("overflow sheet Add to Up Next calls addToUpNext with toast", async () => {
   const user = userEvent.setup();
   await renderPlayer();
 
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
   const sheet = await screen.findByTestId("player-now-playing-sheet");
 
   await user.click(within(sheet).getByLabelText("More actions"));
@@ -1552,7 +1541,7 @@ test("overflow sheet Add to Queue calls addToQueue with toast", async () => {
   const user = userEvent.setup();
   await renderPlayer();
 
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
   const sheet = await screen.findByTestId("player-now-playing-sheet");
 
   await user.click(within(sheet).getByLabelText("More actions"));
@@ -1604,7 +1593,7 @@ test("links the track title and artist in the now playing sheet and closes it", 
   const user = userEvent.setup();
   await renderPlayer();
 
-  await user.click(screen.getByLabelText("Open now playing"));
+  await user.click(screen.getByLabelText("Open full player"));
   const sheet = await screen.findByTestId("player-now-playing-sheet");
 
   expect(within(sheet).getByRole("link", { name: "Test Song" })).toHaveAttribute(
@@ -1634,31 +1623,221 @@ test("leaves the artist name unlinked when playback has no artist page", async (
   expect(within(desktopBar).getByText("Room Artist")).toBeTruthy();
 });
 
-test("swipe left on mini-bar triggers onNext", async () => {
-  const onNext = vi.fn();
-  await renderPlayer({ onNext, hasNext: true });
+/** Drag the mini player card horizontally the way a finger would. */
+function swipeMiniBar(
+  miniBar: HTMLElement,
+  {
+    fromX,
+    toX,
+    ms = 400,
+    width = 300,
+  }: { fromX: number; toX: number; ms?: number; width?: number },
+) {
+  vi.spyOn(miniBar, "getBoundingClientRect").mockReturnValue({
+    width,
+    height: 64,
+    top: 0,
+    left: 0,
+    right: width,
+    bottom: 64,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  const init = { pointerId: 1, isPrimary: true, button: 0, pointerType: "touch" };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  // The hook reads event.timeStamp to tell a flick from a slow drag; pin it per event.
+  const send = (type: "pointerDown" | "pointerMove" | "pointerUp", x: number, t: number) => {
+    const event = createEvent[type](miniBar, { ...init, clientX: x, clientY: 10 });
+    Object.defineProperty(event, "timeStamp", { value: t });
+    fireEvent(miniBar, event);
+  };
+  send("pointerDown", fromX, 0);
+  send("pointerMove", (fromX + toX) / 2, ms / 2);
+  send("pointerMove", toX, ms);
+  send("pointerUp", toX, ms);
+}
 
-  expect(swipeMocks.onSwipeLeft).not.toBeNull();
-  swipeMocks.onSwipeLeft!();
+async function flushSwipeAnimation() {
+  await act(async () => {
+    vi.advanceTimersByTime(400);
+  });
+  vi.useRealTimers();
+}
+
+test("swipe left past 30% of the card width skips to the next track once", async () => {
+  const onNext = vi.fn();
+  const onPrevious = vi.fn();
+  await renderPlayer({ onNext, onPrevious, hasNext: true, hasPrevious: true });
+
+  swipeMiniBar(screen.getByTestId("player-mini-bar"), { fromX: 250, toX: 130 });
+  await flushSwipeAnimation();
+
+  expect(onNext).toHaveBeenCalledOnce();
+  expect(onPrevious).not.toHaveBeenCalled();
+});
+
+test("swipe right past 30% of the card width skips to the previous track once", async () => {
+  const onNext = vi.fn();
+  const onPrevious = vi.fn();
+  await renderPlayer({ onNext, onPrevious, hasNext: true, hasPrevious: true });
+
+  swipeMiniBar(screen.getByTestId("player-mini-bar"), { fromX: 50, toX: 170 });
+  await flushSwipeAnimation();
+
+  expect(onPrevious).toHaveBeenCalledOnce();
+  expect(onNext).not.toHaveBeenCalled();
+});
+
+test("a short release snaps back and skips nothing", async () => {
+  const onNext = vi.fn();
+  await renderPlayer({ onNext, hasNext: true, hasPrevious: true });
+
+  swipeMiniBar(screen.getByTestId("player-mini-bar"), { fromX: 250, toX: 200 });
+  await flushSwipeAnimation();
+
+  expect(onNext).not.toHaveBeenCalled();
+});
+
+test("a fast flick below 30% of the width still skips", async () => {
+  const onNext = vi.fn();
+  await renderPlayer({ onNext, hasNext: true, hasPrevious: true });
+
+  swipeMiniBar(screen.getByTestId("player-mini-bar"), { fromX: 250, toX: 200, ms: 40 });
+  await flushSwipeAnimation();
 
   expect(onNext).toHaveBeenCalledOnce();
 });
 
-test("swipe right on mini-bar triggers onPrevious", async () => {
-  const onPrevious = vi.fn();
-  await renderPlayer({ onPrevious, hasPrevious: true });
+test("a mostly vertical drag leaves the card alone", async () => {
+  const onNext = vi.fn();
+  await renderPlayer({ onNext, hasNext: true, hasPrevious: true });
+  const miniBar = screen.getByTestId("player-mini-bar");
+  const init = { pointerId: 1, isPrimary: true, button: 0, pointerType: "touch" };
 
-  expect(swipeMocks.onSwipeRight).not.toBeNull();
-  swipeMocks.onSwipeRight!();
+  fireEvent.pointerDown(miniBar, { ...init, clientX: 200, clientY: 10 });
+  fireEvent.pointerMove(miniBar, { ...init, clientX: 160, clientY: 120 });
+  fireEvent.pointerUp(miniBar, { ...init, clientX: 100, clientY: 200 });
 
-  expect(onPrevious).toHaveBeenCalledOnce();
+  expect(onNext).not.toHaveBeenCalled();
+  expect(miniBar.style.transform).toBe("");
 });
 
-test("swipe callbacks are not wired when hasNext and hasPrevious are both false", async () => {
-  await renderPlayer({ hasNext: false, hasPrevious: false });
+test("a cancelled gesture (system back swipe) snaps back and skips nothing", async () => {
+  const onNext = vi.fn();
+  await renderPlayer({ onNext, hasNext: true, hasPrevious: true });
+  const miniBar = screen.getByTestId("player-mini-bar");
+  const init = { pointerId: 1, isPrimary: true, button: 0, pointerType: "touch" };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.spyOn(miniBar, "getBoundingClientRect").mockReturnValue({ width: 300 } as DOMRect);
 
-  expect(swipeMocks.onSwipeLeft).toBeNull();
-  expect(swipeMocks.onSwipeRight).toBeNull();
+  fireEvent.pointerDown(miniBar, { ...init, clientX: 250, clientY: 10 });
+  fireEvent.pointerMove(miniBar, { ...init, clientX: 100, clientY: 10 });
+  fireEvent.pointerCancel(miniBar, { ...init, clientX: 100, clientY: 10 });
+  await flushSwipeAnimation();
+
+  expect(onNext).not.toHaveBeenCalled();
+});
+
+test("a left swipe on the last queue track snaps back and skips nothing", async () => {
+  const onNext = vi.fn();
+  await renderPlayer({ onNext, hasNext: false, hasPrevious: true });
+
+  swipeMiniBar(screen.getByTestId("player-mini-bar"), { fromX: 250, toX: 60 });
+  await flushSwipeAnimation();
+
+  expect(onNext).not.toHaveBeenCalled();
+});
+
+test("a swipe does not open the full player; a tap on the card body does", async () => {
+  const user = userEvent.setup();
+  const onNext = vi.fn();
+  await renderPlayer({ onNext, hasNext: true, hasPrevious: true });
+
+  const miniBar = screen.getByTestId("player-mini-bar");
+  swipeMiniBar(miniBar, { fromX: 250, toX: 130 });
+  fireEvent.click(miniBar);
+  await flushSwipeAnimation();
+  expect(screen.queryByTestId("player-now-playing-sheet")).toBeNull();
+
+  await user.click(within(miniBar).getByText("Test Song"));
+  expect(await screen.findByTestId("player-now-playing-sheet")).toBeTruthy();
+});
+
+test("tapping the mini player play button toggles playback without opening the full player", async () => {
+  const user = userEvent.setup();
+  await renderPlayer();
+
+  const miniBar = screen.getByTestId("player-mini-bar");
+  await user.click(within(miniBar).getByRole("button", { name: /^(Play|Pause) Test Song$/ }));
+
+  expect(screen.queryByTestId("player-now-playing-sheet")).toBeNull();
+});
+
+test("with reduced motion the swipe still skips, instantly", async () => {
+  const matchMedia = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes("prefers-reduced-motion"),
+    media: query,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    onchange: null,
+    dispatchEvent: vi.fn(),
+  })) as typeof window.matchMedia;
+  try {
+    const onNext = vi.fn();
+    await renderPlayer({ onNext, hasNext: true, hasPrevious: true });
+    const miniBar = screen.getByTestId("player-mini-bar");
+    swipeMiniBar(miniBar, { fromX: 250, toX: 130 });
+    // No timers advanced: the swap is immediate.
+    expect(onNext).toHaveBeenCalledOnce();
+    expect(miniBar.style.opacity).toBe("1");
+    vi.useRealTimers();
+  } finally {
+    window.matchMedia = matchMedia;
+  }
+});
+
+test("a vertical drag on the card is not a tap and does not open the full player", async () => {
+  await renderPlayer({ hasNext: true, hasPrevious: true });
+  const miniBar = screen.getByTestId("player-mini-bar");
+  const init = { pointerId: 1, isPrimary: true, button: 0, pointerType: "mouse" };
+
+  fireEvent.pointerDown(miniBar, { ...init, clientX: 200, clientY: 10 });
+  fireEvent.pointerMove(miniBar, { ...init, clientX: 198, clientY: 120 });
+  fireEvent.pointerUp(miniBar, { ...init, clientX: 198, clientY: 120 });
+  fireEvent.click(miniBar);
+
+  expect(screen.queryByTestId("player-now-playing-sheet")).toBeNull();
+});
+
+test("the queue sheet closes the player on mobile via a Close player row", async () => {
+  const user = userEvent.setup();
+  const closePlayer = vi.fn();
+  vi.mocked(useAudioPlayer).mockReturnValue(
+    createAudioPlayerMock({ closePlayer }) as unknown as ReturnType<typeof useAudioPlayer>,
+  );
+  await renderPlayer();
+
+  await user.click(within(screen.getByTestId("player-mini-bar")).getByLabelText("Open queue"));
+  await user.click(await screen.findByRole("button", { name: "Close player" }));
+
+  expect(closePlayer).toHaveBeenCalledOnce();
+});
+
+test("the mini player is a region labelled Now playing", async () => {
+  await renderPlayer();
+  expect(screen.getByRole("region", { name: "Now playing" })).toBe(
+    screen.getByTestId("player-mini-bar"),
+  );
+});
+
+test("next is disabled at the end of the queue on the desktop bar", async () => {
+  await renderPlayer({ hasNext: false, hasPrevious: true });
+  const desktopBar = screen.getByTestId("player-desktop-bar");
+  expect(within(desktopBar).getByRole("button", { name: /next/i })).toBeDisabled();
 });
 
 function setPaused(audioEl: HTMLAudioElement, paused: boolean) {
@@ -1701,7 +1880,7 @@ function mockPlay() {
  */
 function clickTransport(user: ReturnType<typeof userEvent.setup>) {
   const miniBar = screen.getByTestId("player-mini-bar");
-  return user.click(within(miniBar).getByRole("button", { name: /^(Play|Pause)$/ }));
+  return user.click(within(miniBar).getByRole("button", { name: /^(Play|Pause) / }));
 }
 
 test("reports play_started once per track, and again once the track changes", async () => {
@@ -2635,4 +2814,158 @@ test("admin opening now playing refreshes offline track status", async () => {
   await waitFor(() => {
     expect(offlineTrackStatusState.refresh).toHaveBeenCalled();
   });
+});
+
+function setPageVisibility(state: "hidden" | "visible") {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+test("full player: modal dialog with record peek, morph ring and seeking, closed by every path with focus back on the mini player", async () => {
+  const user = userEvent.setup();
+  const { audioEl } = await renderPlayer();
+  setProgress(audioEl, 64, 168);
+  Object.defineProperty(audioEl, "readyState", {
+    configurable: true,
+    value: HTMLMediaElement.HAVE_METADATA,
+  });
+  audioEl.dispatchEvent(new Event("loadedmetadata"));
+  audioEl.dispatchEvent(new Event("timeupdate"));
+
+  const opener = screen.getByLabelText("Open full player");
+  await user.click(opener);
+  const sheet = await screen.findByRole("dialog", { name: "Now playing" });
+  expect(sheet).toHaveAttribute("aria-modal", "true");
+
+  // Paused: the disc is tucked behind the cover, nothing spins, no ring yet.
+  const disc = within(sheet).getByTestId("record-disc");
+  expect(disc).toHaveAttribute("data-out", "false");
+  expect(disc).toHaveAttribute("data-spinning", "false");
+  expect(within(sheet).queryByTestId("play-ring")).toBeNull();
+
+  // The progress bar is a slider with value text; arrows seek +-5 s, Page Down -30 s.
+  const slider = within(sheet).getByRole("slider", { name: "Seek" });
+  await waitFor(() => expect(slider).toHaveAttribute("aria-valuetext", "1:04 of 2:48"));
+  slider.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(audioEl.currentTime).toBe(69);
+  await user.keyboard("{PageDown}");
+  expect(audioEl.currentTime).toBe(39);
+
+  // Playback starts: the disc slides out and spins, and the play button rings once.
+  audioEl.dispatchEvent(new Event("play"));
+  setPaused(audioEl, false);
+  await waitFor(() => expect(disc).toHaveAttribute("data-spinning", "true"));
+  expect(disc).toHaveAttribute("data-out", "true");
+  expect(within(sheet).getAllByTestId("play-ring")).toHaveLength(1);
+
+  // A hidden page stops the spin; it resumes only when playing and visible.
+  act(() => setPageVisibility("hidden"));
+  expect(disc).toHaveAttribute("data-spinning", "false");
+  act(() => setPageVisibility("visible"));
+  expect(disc).toHaveAttribute("data-spinning", "true");
+
+  // Pausing stops the spin and keeps the disc out.
+  await user.click(within(sheet).getByRole("button", { name: "Pause" }));
+  setPaused(audioEl, true);
+  audioEl.dispatchEvent(new Event("pause"));
+  await waitFor(() => expect(disc).toHaveAttribute("data-spinning", "false"));
+  expect(disc).toHaveAttribute("data-out", "true");
+
+  // Every close path returns to the mini player, and reopening resets the disc.
+  const closers: Array<(open: HTMLElement) => Promise<void> | void> = [
+    () => user.keyboard("{Escape}"),
+    (open) => user.click(within(open).getByRole("button", { name: "Close" })),
+    (open) => {
+      const handle = within(open).getByRole("button", { name: "Close" }).parentElement!;
+      fireEvent.pointerDown(handle, { clientY: 100, isPrimary: true });
+      fireEvent.pointerMove(handle, { clientY: 260, isPrimary: true });
+      fireEvent.pointerUp(handle, { clientY: 260, isPrimary: true });
+    },
+    () => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    },
+  ];
+  for (const [i, close] of closers.entries()) {
+    if (i > 0) await user.click(opener);
+    const open = await screen.findByRole("dialog", { name: "Now playing" });
+    if (i > 0) {
+      expect(within(open).getByTestId("record-disc")).toHaveAttribute("data-out", "false");
+    }
+    await close(open);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Now playing" })).toBeNull());
+    expect(opener).toHaveFocus();
+  }
+});
+
+test("full player: a track-actions sheet opens above it and the back press closes that sheet first", async () => {
+  const user = userEvent.setup();
+  await renderPlayer();
+
+  await user.click(screen.getByLabelText("Open full player"));
+  const sheet = await screen.findByTestId("player-now-playing-sheet");
+  await user.click(within(sheet).getByLabelText("More actions"));
+  await screen.findByRole("dialog", { name: "Track actions" });
+
+  act(() => {
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Track actions" })).toBeNull());
+  expect(screen.getByTestId("player-now-playing-sheet")).toHaveAttribute("data-state", "open");
+});
+
+test("autoplay blocked shows a calm status line and one tap on play clears it", async () => {
+  const user = userEvent.setup();
+  let blocked = true;
+  vi.spyOn(window.HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    if (blocked) return Promise.reject(new Error("NotAllowedError"));
+    setPaused(this, false);
+    return Promise.resolve();
+  });
+
+  const { audioEl } = await renderPlayer({ wantsAutoPlayRef: { current: true } });
+
+  const status = await screen.findByRole("status");
+  await waitFor(() => expect(status).toHaveTextContent("Tap play to start."));
+  // Neutral line, not the red playback error, and the play button pulses once.
+  expect(screen.queryByTestId("player-playback-error")).not.toBeInTheDocument();
+  expect(status.querySelector(".text-destructive")).toBeNull();
+  expect(screen.getAllByTestId("play-pulse").length).toBeGreaterThan(0);
+  const miniBar = screen.getByTestId("player-mini-bar");
+  expect(within(miniBar).getByRole("button", { name: /^Play / })).toBeEnabled();
+
+  blocked = false;
+  await clickTransport(user);
+  audioEl.dispatchEvent(new Event("play"));
+
+  await waitFor(() => expect(status).not.toHaveTextContent("Tap play to start."));
+  expect(screen.queryByTestId("play-pulse")).not.toBeInTheDocument();
+});
+
+test("buffering swaps the play icon for a ring spinner and freezes the bars until playing resumes", async () => {
+  const { audioEl } = await renderPlayer();
+  const miniBar = screen.getByTestId("player-mini-bar");
+
+  setPaused(audioEl, false);
+  audioEl.dispatchEvent(new Event("play"));
+  await waitFor(() =>
+    expect(within(miniBar).getByTestId("now-playing-bars")).toHaveAttribute("data-playing", "true"),
+  );
+  expect(within(miniBar).queryByTestId("play-spinner")).not.toBeInTheDocument();
+
+  audioEl.dispatchEvent(new Event("waiting"));
+  await waitFor(() => expect(within(miniBar).getByTestId("play-spinner")).toBeInTheDocument());
+  expect(within(miniBar).getByTestId("now-playing-bars")).toHaveAttribute("data-playing", "false");
+  expect(within(miniBar).getByRole("button", { name: /^Pause / })).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+
+  audioEl.dispatchEvent(new Event("playing"));
+  await waitFor(() =>
+    expect(within(miniBar).queryByTestId("play-spinner")).not.toBeInTheDocument(),
+  );
+  expect(within(miniBar).getByTestId("now-playing-bars")).toHaveAttribute("data-playing", "true");
 });

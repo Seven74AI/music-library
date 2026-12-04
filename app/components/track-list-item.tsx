@@ -1,5 +1,6 @@
 import {
   useState,
+  useRef,
   useCallback,
   useEffect,
   useSyncExternalStore,
@@ -9,6 +10,9 @@ import {
 } from "react";
 import { Link, useFetcher } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider";
+import { NowPlayingBars } from "#app/components/now-playing-bars";
+import { useRowReveal } from "#app/hooks/use-row-reveal";
+import { useOfflineRowUnavailable } from "#app/hooks/use-offline-row-unavailable.ts";
 import { FlagForReviewDialog } from "#app/components/flag-for-review-dialog.tsx";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
 import { Button } from "#app/components/ui/button";
@@ -30,6 +34,7 @@ import {
   DropdownMenuSubTrigger,
 } from "#app/components/ui/dropdown-menu.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
+import { BottomSheet, SHEET_CLOSE_MS } from "#app/components/ui/bottom-sheet.tsx";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "#app/components/ui/sheet.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#app/components/ui/tooltip";
 import { toast } from "#app/components/ui/use-toast.ts";
@@ -226,7 +231,9 @@ export const TrackListItem = memo(function TrackListItem({
 }: TrackListItemProps) {
   const [isHovered, setIsHovered] = useState(false);
   const [isActionsSheetOpen, setIsActionsSheetOpen] = useState(false);
-  const [isPlaylistSheetOpen, setIsPlaylistSheetOpen] = useState(false);
+  // One bottom sheet hosts both views: the actions list and the playlist picker.
+  const [sheetView, setSheetView] = useState<"actions" | "playlists">("actions");
+  const sheetOpenerRef = useRef<HTMLElement | null>(null);
   const [isDetailsSheetOpen, setIsDetailsSheetOpen] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [isFlagDialogOpen, setIsFlagDialogOpen] = useState(false);
@@ -261,6 +268,7 @@ export const TrackListItem = memo(function TrackListItem({
     currentTrack,
     currentIndex,
     isPlaying,
+    isBuffering,
     playTrack,
     pauseTrack,
     resumeTrack,
@@ -276,12 +284,11 @@ export const TrackListItem = memo(function TrackListItem({
   }, [track.id, onRemoveFromQueue]);
 
   const handleOpenPlaylistSheet = useCallback(() => {
-    setIsActionsSheetOpen(false);
-    setIsPlaylistSheetOpen(true);
+    setSheetView("playlists");
   }, []);
 
   const handlePlaylistSuccess = useCallback(() => {
-    setIsPlaylistSheetOpen(false);
+    setIsActionsSheetOpen(false);
   }, []);
 
   const handleOpenDetailsSheet = useCallback(() => {
@@ -292,13 +299,13 @@ export const TrackListItem = memo(function TrackListItem({
   const handleOpenReportDialog = useCallback(() => {
     setIsActionsSheetOpen(false);
     // Opening a dialog in the same turn as a menu or sheet close loops Radix
-    // focus restoration. On mobile, also wait for the sheet close animation so
+    // focus restoration. On mobile, also wait for the sheet close animation (380ms) so
     // its overlay does not cover the dialog.
     window.setTimeout(
       () => {
         setIsReportDialogOpen(true);
       },
-      isMobile ? 300 : 0,
+      isMobile ? SHEET_CLOSE_MS : 0,
     );
   }, [isMobile]);
 
@@ -315,7 +322,7 @@ export const TrackListItem = memo(function TrackListItem({
 
   const openPasteMetadata = useCallback(() => {
     setIsActionsSheetOpen(false);
-    clipboard.openPaste(isMobile ? 300 : 0);
+    clipboard.openPaste(isMobile ? SHEET_CLOSE_MS : 0);
   }, [clipboard, isMobile]);
 
   useEffect(() => {
@@ -387,9 +394,17 @@ export const TrackListItem = memo(function TrackListItem({
     ? currentTrack?.id === track.id && currentIndex === index
     : currentTrack?.id === track.id;
   const showPauseIcon = isCurrentTrack && isPlaying;
+  // Offline and the audio is not on this device: dim the row and say so on tap.
+  const isOfflineUnavailable = useOfflineRowUnavailable(track.id) && !isCurrentTrack;
+  const reveal = useRowReveal(index);
 
   const handlePlayTrack = useCallback(() => {
     if (!hasAudioFiles) {
+      return;
+    }
+    if (isOfflineUnavailable) {
+      // The toast is a role="status" region, so screen readers hear it too.
+      toast({ title: "Not available offline." });
       return;
     }
     if (isCurrentTrack && isPlaying) {
@@ -408,6 +423,7 @@ export const TrackListItem = memo(function TrackListItem({
     playTrack(track, context);
   }, [
     hasAudioFiles,
+    isOfflineUnavailable,
     isCurrentTrack,
     isPlaying,
     pauseTrack,
@@ -419,11 +435,21 @@ export const TrackListItem = memo(function TrackListItem({
     usePlaybackIndex,
   ]);
 
-  const handleQuickAddToPlaylist = useCallback(() => {
-    if (isMobile) {
-      setIsPlaylistSheetOpen(true);
-    }
-  }, [isMobile]);
+  const openSheet = useCallback((view: "actions" | "playlists", opener: HTMLElement) => {
+    // Remember the button so focus returns to it even where taps do not focus buttons.
+    sheetOpenerRef.current = opener;
+    setSheetView(view);
+    setIsActionsSheetOpen(true);
+  }, []);
+
+  const handleQuickAddToPlaylist = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      if (isMobile) {
+        openSheet("playlists", event.currentTarget);
+      }
+    },
+    [isMobile, openSheet],
+  );
 
   const handlePlayNext = useCallback(() => {
     if (!hasAudioFiles) return;
@@ -475,19 +501,24 @@ export const TrackListItem = memo(function TrackListItem({
   return (
     <>
       <div
-        className={`${rowClassName} ${isCurrentTrack ? "bg-primary/5" : ""} ${
+        className={`${rowClassName} ${hasAudioFiles ? "press-feedback" : ""} ${isCurrentTrack ? "bg-primary/5" : ""} ${
           isDeleted ? "opacity-60" : ""
-        }`}
+        } ${
+          // 50% opacity halves the secondary text contrast too, so it uses the full-strength
+          // foreground (3.5:1 light, 4.9:1 dark at 50%) to stay above 3:1.
+          isOfflineUnavailable ? "opacity-50 [&_.text-muted-foreground]:text-foreground" : ""
+        } ${reveal.className ?? ""}`}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={hasAudioFiles ? handlePlayTrack : undefined}
+        data-offline-unavailable={isOfflineUnavailable ? "true" : undefined}
         role={listRole}
         {...(listRole === "presentation"
           ? {}
           : {
-              "aria-label": `Track ${index + 1}: ${track.title} by ${track.artist.name}${isDeleted ? " (Deleted from YouTube)" : ""}`,
+              "aria-label": `Track ${index + 1}: ${track.title} by ${track.artist.name}${isDeleted ? " (Deleted from YouTube)" : ""}${isCurrentTrack ? ", Now playing" : ""}`,
             })}
-        style={hasAudioFiles ? { cursor: "pointer" } : undefined}
+        style={hasAudioFiles ? { cursor: "pointer", ...reveal.style } : reveal.style}
       >
         {/* Checkbox for bulk selection */}
         {showCheckbox && (
@@ -538,6 +569,8 @@ export const TrackListItem = memo(function TrackListItem({
             {/* Thumbnail */}
             <div className="flex-shrink-0">
               <TrackThumbnail
+                title={track.title}
+                artist={track.artist.name}
                 coverImage={track.coverImage}
                 thumbnailUrl={track.thumbnailUrl}
                 alt={track.title}
@@ -548,9 +581,14 @@ export const TrackListItem = memo(function TrackListItem({
             {/* Title and Artist */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <div className="min-w-0 truncate font-medium text-sm group-hover:text-foreground transition-colors">
+                <div
+                  className={`min-w-0 truncate font-medium text-sm transition-colors ${
+                    isCurrentTrack ? "text-brand-ink" : "group-hover:text-foreground"
+                  }`}
+                >
                   {track.title}
                 </div>
+                {isCurrentTrack ? <span className="sr-only">Now playing</span> : null}
                 <NotesBadge count={curatorNotesCount} onClick={() => setIsNotesOpen(true)} />
                 {showArchiving ? (
                   <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
@@ -702,7 +740,7 @@ export const TrackListItem = memo(function TrackListItem({
               size="sm"
               className="h-8 w-8 p-0"
               aria-label="More actions"
-              onClick={() => setIsActionsSheetOpen(true)}
+              onClick={(event) => openSheet("actions", event.currentTarget)}
             >
               <Icon name="dots-horizontal" className="h-4 w-4" />
             </Button>
@@ -742,6 +780,8 @@ export const TrackListItem = memo(function TrackListItem({
                         <DialogTitle className="text-left">
                           <div className="flex items-center gap-3">
                             <TrackThumbnail
+                              title={track.title}
+                              artist={track.artist.name}
                               coverImage={track.coverImage}
                               thumbnailUrl={track.thumbnailUrl}
                               alt={track.title}
@@ -906,6 +946,11 @@ export const TrackListItem = memo(function TrackListItem({
               isDeleted: !!isDeleted,
             })}
         </div>
+
+        {/* Current track: bars at the end of the row; they freeze while paused. */}
+        {isCurrentTrack ? (
+          <NowPlayingBars playing={isPlaying && !isBuffering} className="mr-1 shrink-0" />
+        ) : null}
       </div>
 
       {/*
@@ -927,43 +972,67 @@ export const TrackListItem = memo(function TrackListItem({
 
       {isMobile && (
         <>
-          {/* Actions Sheet */}
-          <Sheet open={isActionsSheetOpen} onOpenChange={setIsActionsSheetOpen}>
-            <SheetContent
-              side="bottom"
-              className="flex h-[60vh] flex-col gap-0 overflow-hidden"
-              data-testid="track-actions-sheet"
-            >
-              <SheetHeader className="shrink-0">
-                <SheetTitle className="text-left">
-                  <div className="flex items-center gap-3">
-                    <TrackThumbnail
-                      coverImage={track.coverImage}
-                      thumbnailUrl={track.thumbnailUrl}
-                      alt={track.title}
-                      size="md"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="font-medium text-sm truncate" title={track.title}>
-                        {track.title}
-                      </div>
-                      <div
-                        className="text-xs text-muted-foreground truncate"
-                        title={track.artist.name}
-                      >
-                        {track.artist.name}
-                      </div>
+          {/* Actions + Add to playlist: one bottom sheet, two views */}
+          <BottomSheet
+            open={isActionsSheetOpen}
+            onOpenChange={setIsActionsSheetOpen}
+            title={sheetView === "playlists" ? "Add to playlist" : `Track actions: ${track.title}`}
+            returnFocusRef={sheetOpenerRef}
+            className="h-[60vh]"
+            data-testid="track-actions-sheet"
+            header={
+              sheetView === "playlists" ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-11 w-11 shrink-0 p-0"
+                    aria-label="Back to track actions"
+                    onClick={() => setSheetView("actions")}
+                  >
+                    <Icon name="arrow-left" className="h-5 w-5" />
+                  </Button>
+                  <span>Add to playlist</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <TrackThumbnail
+                    title={track.title}
+                    artist={track.artist.name}
+                    coverImage={track.coverImage}
+                    thumbnailUrl={track.thumbnailUrl}
+                    alt={track.title}
+                    size="md"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-sm truncate" title={track.title}>
+                      {track.title}
+                    </div>
+                    <div
+                      className="text-xs text-muted-foreground truncate"
+                      title={track.artist.name}
+                    >
+                      {track.artist.name}
                     </div>
                   </div>
-                </SheetTitle>
-              </SheetHeader>
-              <div
-                className="mt-6 min-h-0 flex-1 space-y-1 overflow-y-auto"
-                data-testid="track-actions-scroll"
-              >
+                </div>
+              )
+            }
+          >
+            {sheetView === "playlists" ? (
+              <AddToPlaylistMenu
+                variant="sheet"
+                constrainHeight
+                trackId={track.id}
+                trackTitle={track.title}
+                playlists={playlists}
+                onSuccess={handlePlaylistSuccess}
+              />
+            ) : (
+              <div className="min-h-0 flex-1 space-y-1" data-testid="track-actions-scroll">
                 <Button
                   variant="ghost"
-                  className="w-full justify-start h-12 text-base"
+                  className="w-full justify-start h-[52px] text-base"
                   onClick={isCurator ? handleOpenTrackEditor : handleOpenDetailsSheet}
                 >
                   <Icon name="eye-open" className="h-5 w-5 mr-3" />
@@ -973,7 +1042,7 @@ export const TrackListItem = memo(function TrackListItem({
                   <>
                     <Button
                       variant="ghost"
-                      className="h-12 w-full justify-start text-base"
+                      className="h-[52px] w-full justify-start text-base"
                       onClick={() => {
                         setIsActionsSheetOpen(false);
                         void clipboard.copy();
@@ -984,7 +1053,7 @@ export const TrackListItem = memo(function TrackListItem({
                     </Button>
                     <Button
                       variant="ghost"
-                      className="h-12 w-full justify-start text-base"
+                      className="h-[52px] w-full justify-start text-base"
                       onClick={openPasteMetadata}
                     >
                       <Icon name="pencil-1" className="mr-3 h-5 w-5" />
@@ -995,7 +1064,7 @@ export const TrackListItem = memo(function TrackListItem({
                 {user ? (
                   <Button
                     variant="ghost"
-                    className="w-full justify-start h-12 text-base"
+                    className="w-full justify-start h-[52px] text-base"
                     onClick={handleOpenReportDialog}
                   >
                     <Icon name="question-mark-circled" className="h-5 w-5 mr-3" />
@@ -1005,7 +1074,7 @@ export const TrackListItem = memo(function TrackListItem({
                 {canFlagForReview && (
                   <Button
                     variant="ghost"
-                    className="w-full justify-start h-12 text-base"
+                    className="w-full justify-start h-[52px] text-base"
                     onClick={() => {
                       setIsActionsSheetOpen(false);
                       openFlagDialog();
@@ -1016,7 +1085,11 @@ export const TrackListItem = memo(function TrackListItem({
                   </Button>
                 )}
                 {track.serviceUrl && (
-                  <Button variant="ghost" className="w-full justify-start h-12 text-base" asChild>
+                  <Button
+                    variant="ghost"
+                    className="w-full justify-start h-[52px] text-base"
+                    asChild
+                  >
                     <a href={track.serviceUrl} target="_blank" rel="noopener noreferrer">
                       <Icon name="link-2" className="h-5 w-5 mr-3" />
                       Open on YouTube
@@ -1026,7 +1099,7 @@ export const TrackListItem = memo(function TrackListItem({
                 {playlists != null && (
                   <Button
                     variant="ghost"
-                    className="w-full justify-start h-12 text-base"
+                    className="w-full justify-start h-[52px] text-base"
                     onClick={handleOpenPlaylistSheet}
                   >
                     <Icon name="plus" className="h-5 w-5 mr-3" />
@@ -1037,7 +1110,7 @@ export const TrackListItem = memo(function TrackListItem({
                   <>
                     <Button
                       variant="ghost"
-                      className="w-full justify-start h-12 text-base"
+                      className="w-full justify-start h-[52px] text-base"
                       onClick={handlePlayNext}
                     >
                       <Icon name="arrow-right" className="h-5 w-5 mr-3" />
@@ -1045,7 +1118,7 @@ export const TrackListItem = memo(function TrackListItem({
                     </Button>
                     <Button
                       variant="ghost"
-                      className="w-full justify-start h-12 text-base"
+                      className="w-full justify-start h-[52px] text-base"
                       onClick={handleAddToUpNext}
                     >
                       <Icon name="list-bullet" className="h-5 w-5 mr-3" />
@@ -1053,7 +1126,7 @@ export const TrackListItem = memo(function TrackListItem({
                     </Button>
                     <Button
                       variant="ghost"
-                      className="w-full justify-start h-12 text-base"
+                      className="w-full justify-start h-[52px] text-base"
                       onClick={handleAddToQueue}
                     >
                       <Icon name="plus" className="h-5 w-5 mr-3" />
@@ -1084,7 +1157,7 @@ export const TrackListItem = memo(function TrackListItem({
                 {showQueueActions && (
                   <Button
                     variant="ghost"
-                    className="w-full justify-start h-12 text-base"
+                    className="w-full justify-start h-[52px] text-base"
                     onClick={() => {
                       handleRemoveFromQueue();
                       setIsActionsSheetOpen(false);
@@ -1097,7 +1170,7 @@ export const TrackListItem = memo(function TrackListItem({
                 {showPlaylistActions && onRemoveFromPlaylist && (
                   <Button
                     variant="ghost"
-                    className="w-full justify-start h-12 text-base"
+                    className="w-full justify-start h-[52px] text-base"
                     onClick={() => {
                       onRemoveFromPlaylist(track.id);
                       setIsActionsSheetOpen(false);
@@ -1108,25 +1181,8 @@ export const TrackListItem = memo(function TrackListItem({
                   </Button>
                 )}
               </div>
-            </SheetContent>
-          </Sheet>
-
-          {/* Playlist Selection Sheet */}
-          <Sheet open={isPlaylistSheetOpen} onOpenChange={setIsPlaylistSheetOpen}>
-            <SheetContent side="bottom" className="h-[80vh]">
-              <SheetHeader>
-                <SheetTitle>Add to Playlist</SheetTitle>
-              </SheetHeader>
-              <div className="mt-6">
-                <AddToPlaylistMenu
-                  trackId={track.id}
-                  trackTitle={track.title}
-                  playlists={playlists || []}
-                  onSuccess={handlePlaylistSuccess}
-                />
-              </div>
-            </SheetContent>
-          </Sheet>
+            )}
+          </BottomSheet>
 
           {/* Track Details Sheet (mobile) */}
           <Sheet open={isDetailsSheetOpen} onOpenChange={setIsDetailsSheetOpen}>
@@ -1135,6 +1191,8 @@ export const TrackListItem = memo(function TrackListItem({
                 <SheetTitle className="text-left">
                   <div className="flex items-center gap-3">
                     <TrackThumbnail
+                      title={track.title}
+                      artist={track.artist.name}
                       coverImage={track.coverImage}
                       thumbnailUrl={track.thumbnailUrl}
                       alt={track.title}
@@ -1266,7 +1324,7 @@ function AudioFileDownloadSheetButton({
   return (
     <Button
       variant="ghost"
-      className="w-full justify-start h-12 text-base"
+      className="w-full justify-start h-[52px] text-base"
       disabled={isDownloading}
       onClick={() => {
         void downloadAudioFile().then(onDone);
@@ -1329,7 +1387,7 @@ function OfflineDownloadSheetButton({
   return (
     <Button
       variant="ghost"
-      className="w-full justify-start h-12 text-base"
+      className="w-full justify-start h-[52px] text-base"
       disabled={isWorking || isBusy}
       onClick={() => {
         void toggleDownload().then(onDone);

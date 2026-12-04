@@ -1,3 +1,4 @@
+import { CoverArt } from "#app/components/cover-art.tsx";
 import { formatDistanceToNow } from "date-fns";
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
@@ -613,17 +614,13 @@ export default function YouTubeSyncedPlaylistDetailPage() {
           <Card>
             <CardHeader>
               <div className="flex items-start gap-4">
-                {playlist.thumbnailUrl ? (
-                  <img
-                    src={playlist.thumbnailUrl}
-                    alt={playlist.title}
-                    className="w-24 h-24 rounded object-cover shrink-0"
-                  />
-                ) : (
-                  <div className="w-24 h-24 bg-muted rounded flex items-center justify-center shrink-0">
-                    <Icon name="file-text" className="h-12 w-12 text-muted-foreground" />
-                  </div>
-                )}
+                <CoverArt
+                  seed={{ title: playlist.title }}
+                  src={playlist.thumbnailUrl || null}
+                  alt={playlist.title}
+                  radius="grid"
+                  className="h-24 w-24"
+                />
                 <div className="flex-1 min-w-0">
                   <CardTitle className="line-clamp-2 mb-2">{playlist.title}</CardTitle>
                   <CardDescription className="line-clamp-3">

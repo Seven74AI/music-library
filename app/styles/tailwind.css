@@ -76,6 +76,8 @@
   --primary-foreground: #ffffff;
   --brand-tint: #eef0ff;
   --brand-ink: #3730a3;
+  --progress-track: #e2e8f0;
+  --skeleton-highlight: var(--muted);
 
   --secondary: oklch(86.48% 0.0153 248);
   --secondary-foreground: oklch(20.79% 0.0399 265.73);
@@ -120,6 +122,8 @@
   --primary-foreground: #0f172a;
   --brand-tint: #1e1b4b;
   --brand-ink: #c7d2fe;
+  --progress-track: #334155;
+  --skeleton-highlight: oklch(100% 0 0 / 0.1);
 
   --secondary: oklch(34.74% 0.0295 260.13);
   --secondary-foreground: oklch(98.38% 0.0035 247.86);
@@ -376,4 +380,444 @@
 [data-radix-scroll-area-viewport] > div {
   display: block !important;
   min-width: 0 !important;
+}
+
+/* Bottom sheet (EXPERIENCE.md > Motion): transform and opacity only. */
+@keyframes bottom-sheet-in {
+  from {
+    transform: translateY(105%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes bottom-sheet-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(105%);
+  }
+}
+
+@keyframes bottom-sheet-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bottom-sheet-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.bottom-sheet-content[data-state="open"] {
+  /* No fill-mode: after the entry animation the inline swipe transform can take over. */
+  animation: bottom-sheet-in 380ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.bottom-sheet-content[data-state="closed"] {
+  animation: bottom-sheet-out 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.bottom-sheet-backdrop[data-state="open"] {
+  animation: bottom-sheet-backdrop-in 300ms ease-out both;
+}
+
+.bottom-sheet-backdrop[data-state="closed"] {
+  animation: bottom-sheet-backdrop-out 300ms ease-out both;
+}
+
+/* Add confirmation toast: rises 20px and fades in over 250ms; the check pops 0.5 -> 1 over 280ms. */
+@keyframes toast-confirm-rise {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes toast-confirm-pop {
+  from {
+    transform: scale(0.5);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.toast-confirm[data-state="open"] {
+  animation: toast-confirm-rise 250ms ease-out both;
+}
+
+.toast-confirm-check {
+  animation: toast-confirm-pop 280ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Shared motion primitives (EXPERIENCE.md > Motion): transform and opacity only.
+   Loops pause while the page is hidden (`html[data-page-hidden]`, see PageVisibilityAttribute)
+   and bars also pause when playback is paused (`data-playing="false"`). */
+
+/* Skeleton shimmer: a highlight sweeps left to right, 1.3s linear loop. */
+@keyframes skeleton-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* In the components layer so utilities passed to Skeleton (bg-*, absolute) still win. */
+@layer components {
+  .skeleton-shimmer {
+    position: relative;
+    overflow: hidden;
+    background-color: var(--progress-track);
+  }
+
+  .skeleton-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(90deg, transparent, var(--skeleton-highlight), transparent);
+    animation: skeleton-shimmer 1.3s linear infinite;
+  }
+}
+
+/* Staggered reveal: fade in and rise 12px over 400ms; delay is 80ms per row. `backwards` fill
+   releases the transform afterwards so press feedback and virtual positioning are unaffected. */
+@keyframes row-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.row-reveal {
+  animation: row-reveal 400ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(var(--reveal-step, 0) * 80ms);
+}
+
+/* Press feedback: scale to 0.97 within 100ms of pointer-down, return over 150ms.
+   Uses the independent `scale` property so it composes with other transforms. */
+/* Unlayered, so it wins over Tailwind's `transition-colors`: keep the colour transitions here. */
+.press-feedback {
+  transition-property: color, background-color, border-color, scale;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.press-feedback:active:not(:has(:is(button, a, [role="button"], input, [role="checkbox"]):active)) {
+  scale: 0.97;
+  transition-duration: 100ms;
+}
+
+/* Now-playing bars: 3px bars, 2px gaps, scaleY 0.3 <-> 1 from the bottom, 900ms loop. */
+@keyframes now-playing-bar {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.now-playing-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+
+.now-playing-bar {
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background-color: var(--primary);
+  transform-origin: bottom;
+  animation: now-playing-bar 900ms ease-in-out infinite;
+}
+
+.now-playing-bar:nth-child(2) {
+  animation-delay: -300ms;
+}
+
+.now-playing-bar:nth-child(3) {
+  animation-delay: -600ms;
+}
+
+.now-playing-bars[data-playing="false"] .now-playing-bar {
+  animation-play-state: paused;
+}
+
+html[data-page-hidden] .now-playing-bar,
+html[data-page-hidden] .skeleton-shimmer::after {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer::after {
+    animation: none;
+    display: none;
+  }
+
+  .row-reveal {
+    animation: none;
+  }
+
+  .press-feedback:active:not(
+      :has(:is(button, a, [role="button"], input, [role="checkbox"]):active)
+    ) {
+    scale: none;
+  }
+
+  .now-playing-bar {
+    animation: none;
+  }
+
+  .now-playing-bar:nth-child(1) {
+    transform: scaleY(0.6);
+  }
+
+  .now-playing-bar:nth-child(2) {
+    transform: scaleY(1);
+  }
+
+  .now-playing-bar:nth-child(3) {
+    transform: scaleY(0.4);
+  }
+}
+
+/* Mini player (mobile): rises when the queue starts (EXPERIENCE.md > Motion, 350 ms). Only
+   transform and opacity animate. The slot rises, not the swipeable card, so skips never replay it. */
+@keyframes mini-player-rise {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.mini-player-rise {
+  animation: mini-player-rise 350ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Inside the dark card the light indigo keeps bars and focus rings readable (6.7:1 on #0F172A);
+   the page indigo (#4f46e5) is only ~2.5:1 there. */
+.mini-player-card {
+  --primary: #818cf8;
+  --ring: #818cf8;
+}
+
+/* Fixed chrome never hides content: scroll targets and focused elements stop above the bottom
+   nav and the player. The vars are published on <html> by root.tsx and audio-player.tsx. */
+html {
+  scroll-padding-bottom: calc(
+    var(--bottom-nav-height, 0px) + var(--mini-player-height, 0px) +
+      var(--player-error-height, 0px) + env(safe-area-inset-bottom)
+  );
+}
+
+@media (min-width: 48rem) {
+  html {
+    scroll-padding-bottom: var(--toast-bottom-offset, 0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-player-rise {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-sheet-content[data-state],
+  .bottom-sheet-backdrop[data-state],
+  .toast-confirm[data-state],
+  .toast-confirm-check {
+    animation: none;
+  }
+}
+
+/* Full player (EXPERIENCE.md > Motion). Transform and opacity only. */
+@keyframes full-player-in {
+  from {
+    transform: translateY(105%);
+  }
+  to {
+    transform: translateY(var(--sheet-drag, 0px));
+  }
+}
+
+@keyframes full-player-out {
+  from {
+    transform: translateY(var(--sheet-drag, 0px));
+  }
+  to {
+    transform: translateY(105%);
+  }
+}
+
+@keyframes full-player-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes full-player-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* --sheet-drag is written while a finger drags the sheet down (use-sheet-swipe-down.ts). */
+.full-player-sheet {
+  transform: translateY(var(--sheet-drag, 0px));
+}
+
+.full-player-sheet[data-state="open"] {
+  animation: full-player-in 380ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.full-player-sheet[data-state="closed"] {
+  animation: full-player-out 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+/* Record peek: the disc slides out of the cover by 35% of its own width (the disc is as wide as
+   the cover), then the label spins. The spin only runs while data-spinning is true (playing and
+   the page visible); pausing keeps the angle, resuming continues from it. The 450 ms delay makes
+   the first spin start after the slide. */
+@keyframes record-peek {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(35%);
+  }
+}
+
+@keyframes record-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.record-disc[data-out="true"] {
+  animation: record-peek 450ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.record-disc-spin {
+  animation: record-spin 2.6s linear 450ms infinite;
+  animation-play-state: paused;
+}
+
+.record-disc[data-spinning="true"] .record-disc-spin {
+  animation-play-state: running;
+}
+
+/* Play/pause morph: the new icon scales 0.5 -> 1 with a slight overshoot (280 ms) and one indigo
+   ring pulses outward (scale 1 -> 1.8, fading over 600 ms). */
+@keyframes play-icon-morph {
+  from {
+    transform: scale(0.5);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes play-ring-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+.play-icon-morph {
+  animation: play-icon-morph 280ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.play-ring {
+  animation: play-ring-pulse 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Buffering: a small ring spinner on the play button. Only transform animates. */
+@keyframes play-spinner-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.play-spinner {
+  border-top-color: transparent;
+  animation: play-spinner-turn 800ms linear infinite;
+}
+
+html[data-page-hidden] .play-spinner {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Cross-fade in over 150 ms instead of sliding. */
+  .full-player-sheet[data-state="open"] {
+    animation: full-player-fade-in 150ms linear both;
+  }
+
+  .full-player-sheet[data-state="closed"] {
+    animation: full-player-fade-out 150ms linear both;
+  }
+
+  /* The disc is shown already out and never spins. */
+  .record-disc[data-out] {
+    animation: none;
+    transform: translateX(35%);
+  }
+
+  .record-disc-spin {
+    animation: none;
+  }
+
+  .play-icon-morph {
+    animation: none;
+  }
+
+  .play-ring {
+    display: none;
+  }
+
+  /* Static indicator: the ring stays, it just does not turn. */
+  .play-spinner {
+    animation: none;
+  }
 }

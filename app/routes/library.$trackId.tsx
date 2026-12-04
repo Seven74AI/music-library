@@ -406,7 +406,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
           label="Track"
           title={track.title}
           imageUrl={headerCoverUrl}
-          fallbackIcon="file-text"
+          coverArtist={artist.name}
           metadata={
             <div className="flex flex-col gap-4">
               <MetaLine

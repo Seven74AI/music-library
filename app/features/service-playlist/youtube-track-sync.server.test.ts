@@ -1,92 +1,41 @@
 import { describe, expect, test } from "vitest";
-import { type YouTubePlaylistItem } from "#app/types/youtube-api";
+import { type YouTubePlaylistItem, type YouTubeThumbnails } from "#app/types/youtube-api";
 import { createYouTubeTrackSyncProcessor } from "./youtube-track-sync.server";
 
 describe("YouTubeTrackSyncProcessor", () => {
   const trackProcessor = createYouTubeTrackSyncProcessor();
 
+  const videoItem = (
+    title: string,
+    videoId = "test123",
+    thumbnails?: YouTubeThumbnails,
+  ): YouTubePlaylistItem => ({
+    snippet: {
+      title,
+      resourceId: { videoId },
+      ...(thumbnails !== undefined ? { thumbnails } : {}),
+    },
+  });
+
   describe("isUnavailableVideo", () => {
-    test("detects deleted video by title pattern", () => {
-      const item: YouTubePlaylistItem = {
-        snippet: {
-          title: "Deleted video",
-          resourceId: {
-            videoId: "test123",
-          },
-        },
-      };
-
-      expect(trackProcessor.isUnavailableVideo(item)).toBe(true);
-    });
-
-    test("detects private video by title pattern", () => {
-      const item: YouTubePlaylistItem = {
-        snippet: {
-          title: "Private video",
-          resourceId: {
-            videoId: "test123",
-          },
-        },
-      };
-
-      expect(trackProcessor.isUnavailableVideo(item)).toBe(true);
-    });
-
-    test("detects unavailable video by title pattern", () => {
-      const item: YouTubePlaylistItem = {
-        snippet: {
-          title: "Unavailable video",
-          resourceId: {
-            videoId: "test123",
-          },
-        },
-      };
-
-      expect(trackProcessor.isUnavailableVideo(item)).toBe(true);
-    });
-
-    test("detects unavailable video by missing video ID", () => {
-      const item: YouTubePlaylistItem = {
-        snippet: {
-          title: "Some Video Title",
-          resourceId: {
-            videoId: "",
-          },
-        },
-      };
-
-      expect(trackProcessor.isUnavailableVideo(item)).toBe(true);
+    test.each([
+      ["deleted video", "Deleted video", "test123"],
+      ["private video", "Private video", "test123"],
+      ["unavailable video", "Unavailable video", "test123"],
+      ["missing video ID", "Some Video Title", ""],
+    ])("detects %s as unavailable", (_kind, title, videoId) => {
+      expect(trackProcessor.isUnavailableVideo(videoItem(title, videoId))).toBe(true);
     });
 
     test("does not treat missing thumbnail alone as unavailable", () => {
-      const item: YouTubePlaylistItem = {
-        snippet: {
-          title: "Some Video Title",
-          resourceId: {
-            videoId: "test123",
-          },
-          thumbnails: {},
-        },
-      };
-
+      const item = videoItem("Some Video Title", "test123", {});
       expect(trackProcessor.isUnavailableVideo(item)).toBe(false);
     });
 
     test("returns false for valid video", () => {
-      const item: YouTubePlaylistItem = {
-        snippet: {
-          title: "Valid Video Title",
-          resourceId: {
-            videoId: "test123",
-          },
-          thumbnails: {
-            default: {
-              url: "https://example.com/thumb.jpg",
-            },
-          },
-        },
-      };
-
+      const item = videoItem("Valid Video Title", "test123", {
+        default: { url: "https://example.com/thumb.jpg" },
+      });
       expect(trackProcessor.isUnavailableVideo(item)).toBe(false);
     });
   });

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -340,4 +340,67 @@ test("remove from playlist submits to remove-track-from-playlist", async () => {
       action: "/resources/remove-track-from-playlist",
     },
   );
+});
+
+test("sheet variant: skeleton while loading, server order, tap adds then closes the sheet", async () => {
+  const user = userEvent.setup();
+  let resolveList!: (response: Response) => void;
+  const fetchMock = vi.fn((input: RequestInfo | URL) =>
+    String(input).includes("/resources/playlists")
+      ? new Promise<Response>((resolve) => {
+          resolveList = resolve;
+        })
+      : Promise.resolve(new Response(JSON.stringify({ status: "success" }))),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const onSuccess = vi.fn();
+
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: (
+          <AddToPlaylistMenu
+            variant="sheet"
+            trackId="track-1"
+            trackTitle="Test Song"
+            onSuccess={onSuccess}
+          />
+        ),
+      },
+    ],
+    { initialEntries: ["/"] },
+  );
+  render(<RouterProvider router={router} />);
+
+  // ADR 019: skeleton rows while loading, never "No playlists yet" before the list arrives.
+  expect(screen.getByRole("status", { name: "Loading playlists" })).toBeDefined();
+  expect(screen.queryByText("No playlists yet")).toBeNull();
+
+  const playlist = (id: string, title: string) => ({
+    id,
+    title,
+    description: null,
+    _count: { tracks: 2 },
+  });
+  resolveList(
+    new Response(
+      JSON.stringify({ playlists: [playlist("p-new", "Newest"), playlist("p-old", "Oldest")] }),
+    ),
+  );
+  const rows = await screen.findAllByRole("listitem");
+  expect(rows.map((row) => row.textContent?.replace(/\d+ tracks?/, ""))).toEqual([
+    "Newest",
+    "Oldest",
+  ]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.click(rows[0]!);
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+  const addCall = fetchMock.mock.calls.find(([url]) =>
+    String(url).includes("add-track-to-playlist"),
+  );
+  expect(addCall).toBeDefined();
+  expect(mockSubmit).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
 });

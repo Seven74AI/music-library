@@ -13,7 +13,10 @@ import {
   setWordTime,
   splitLine,
 } from "#app/features/track-video/karaoke-edit.ts";
-import { type KaraokeLines } from "#app/features/track-video/karaoke-lines.ts";
+import {
+  KARAOKE_MAX_WORDS_PER_LINE,
+  type KaraokeLines,
+} from "#app/features/track-video/karaoke-lines.ts";
 import { formatTime, parseTime } from "./karaoke-format.ts";
 
 const NUDGE = 0.05;
@@ -306,8 +309,12 @@ export function KaraokeLineList({
           <div className="flex flex-wrap gap-1">
             <EditorButton
               label={`Add word before ${id}`}
-              title="Add a word before this one"
-              disabled={disabled}
+              title={
+                line.length >= KARAOKE_MAX_WORDS_PER_LINE
+                  ? `This line is full (${KARAOKE_MAX_WORDS_PER_LINE} words max)`
+                  : "Add a word before this one"
+              }
+              disabled={disabled || line.length >= KARAOKE_MAX_WORDS_PER_LINE}
               aria-expanded={adding === "before"}
               onClick={() => setAdding(adding === "before" ? null : "before")}
             >
@@ -315,8 +322,12 @@ export function KaraokeLineList({
             </EditorButton>
             <EditorButton
               label={`Add word after ${id}`}
-              title="Add a word after this one"
-              disabled={disabled}
+              title={
+                line.length >= KARAOKE_MAX_WORDS_PER_LINE
+                  ? `This line is full (${KARAOKE_MAX_WORDS_PER_LINE} words max)`
+                  : "Add a word after this one"
+              }
+              disabled={disabled || line.length >= KARAOKE_MAX_WORDS_PER_LINE}
               aria-expanded={adding === "after"}
               onClick={() => setAdding(adding === "after" ? null : "after")}
             >

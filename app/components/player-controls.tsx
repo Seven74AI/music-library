@@ -1,3 +1,4 @@
+import { PlayButtonSlot, PlayButtonSpinner } from "#app/components/play-button-states";
 import { Button } from "#app/components/ui/button";
 import { Icon } from "#app/components/ui/icon";
 import { cn } from "#app/utils/misc";
@@ -64,28 +65,29 @@ function PlayerSeekBar({
 interface PlayerTransportControlsProps {
   isPlaying: boolean;
   isAudioLoading: boolean;
+  isBuffering?: boolean;
+  autoplayBlocked?: boolean;
   hasNext: boolean;
   hasPrevious: boolean;
   onPrevious: () => void;
   onNext: () => void;
   onTogglePlayPause: () => void;
-  size?: "default" | "large";
 }
 
 function PlayerTransportControls({
   isPlaying,
   isAudioLoading,
+  isBuffering = false,
+  autoplayBlocked = false,
   hasNext,
   hasPrevious,
   onPrevious,
   onNext,
   onTogglePlayPause,
-  size = "default",
 }: PlayerTransportControlsProps) {
-  const playButtonClass =
-    size === "large" ? "h-14 w-14 rounded-full p-0" : "h-10 w-10 rounded-full p-0";
-  const playIconClass = size === "large" ? "h-6 w-6" : "h-5 w-5";
-  const navButtonClass = size === "large" ? "h-11 w-11 p-0" : "h-8 w-8 p-0";
+  const playButtonClass = "h-10 w-10 rounded-full p-0";
+  const playIconClass = "h-5 w-5";
+  const navButtonClass = "h-8 w-8 p-0";
 
   return (
     <div className="flex items-center gap-2">
@@ -99,19 +101,26 @@ function PlayerTransportControls({
       >
         <Icon name="arrow-left" className="h-4 w-4" />
       </Button>
-      <Button
-        variant="default"
-        size="lg"
-        onClick={onTogglePlayPause}
-        disabled={isAudioLoading}
-        aria-label={isPlaying ? "Pause" : "Play"}
-        className={playButtonClass}
-      >
-        <Icon
-          name={isPlaying ? "pause" : "play"}
-          className={`${playIconClass} ${isPlaying ? "" : "ml-0.5"}`}
-        />
-      </Button>
+      <PlayButtonSlot pulse={autoplayBlocked}>
+        <Button
+          variant="default"
+          size="lg"
+          onClick={onTogglePlayPause}
+          disabled={isAudioLoading}
+          aria-busy={isBuffering || undefined}
+          aria-label={isPlaying ? "Pause" : "Play"}
+          className={`relative ${playButtonClass}`}
+        >
+          {isBuffering ? (
+            <PlayButtonSpinner />
+          ) : (
+            <Icon
+              name={isPlaying ? "pause" : "play"}
+              className={`${playIconClass} ${isPlaying ? "" : "ml-0.5"}`}
+            />
+          )}
+        </Button>
+      </PlayButtonSlot>
       <Button
         variant="ghost"
         size="sm"

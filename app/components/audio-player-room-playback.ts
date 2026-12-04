@@ -2,9 +2,10 @@ export type RoomAutoplayOutcome = "started" | "blocked";
 
 /**
  * The only copy for a blocked room autoplay. The room Play button stays Play
- * until audio actually starts, so this line is the one explanation.
+ * until audio actually starts, so this line is the one explanation. The player
+ * shows it as the neutral "Tap play to start." status line, not as an error.
  */
-export const ROOM_AUTOPLAY_BLOCKED_EXPLANATION = "Autoplay was blocked. Press Play to start.";
+export const ROOM_AUTOPLAY_BLOCKED_EXPLANATION = "Tap play to start.";
 
 /**
  * Room transport can say "playing" before the browser allows audio.

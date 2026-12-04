@@ -21,13 +21,18 @@ export async function action({ request }: Route.ActionArgs) {
   const trackId = formData.get("trackId");
   const playlistId = formData.get("playlistId");
   const forceDuplicate = formData.get("forceDuplicate") === "true";
+  // The bottom-sheet flow shows its own client toasts (check pop, Retry), so it
+  // asks the server not to flash a cookie toast as well.
+  const silent = formData.get("silent") === "true";
+  const toastHeaders = async (input: Parameters<typeof createToastHeaders>[0]) =>
+    silent ? undefined : await createToastHeaders(input);
 
   if (typeof trackId !== "string" || typeof playlistId !== "string") {
     return data(
       { status: "error", message: "Invalid form data" },
       {
         status: 400,
-        headers: await createToastHeaders({
+        headers: await toastHeaders({
           title: "Error",
           description: "Invalid form data provided",
           type: "error",
@@ -49,7 +54,7 @@ export async function action({ request }: Route.ActionArgs) {
         { status: "error", message: "Playlist not found" },
         {
           status: 404,
-          headers: await createToastHeaders({
+          headers: await toastHeaders({
             title: "Error",
             description: "Playlist not found",
             type: "error",
@@ -67,9 +72,8 @@ export async function action({ request }: Route.ActionArgs) {
           playlistTitle: result.playlistTitle,
         },
         {
-          headers: await createToastHeaders({
-            title: "Duplicate Track",
-            description: `Track is already in "${result.playlistTitle}"`,
+          headers: await toastHeaders({
+            description: `Already in "${result.playlistTitle}".`,
             type: "message",
           }),
         },
@@ -82,9 +86,8 @@ export async function action({ request }: Route.ActionArgs) {
         message: `Added to "${result.playlistTitle}"`,
       },
       {
-        headers: await createToastHeaders({
-          title: "Success",
-          description: `Track added to "${result.playlistTitle}"`,
+        headers: await toastHeaders({
+          description: `Added to "${result.playlistTitle}".`,
           type: "success",
         }),
       },
@@ -95,7 +98,7 @@ export async function action({ request }: Route.ActionArgs) {
       { status: "error", message: "Internal server error" },
       {
         status: 500,
-        headers: await createToastHeaders({
+        headers: await toastHeaders({
           title: "Error",
           description: "Failed to add track to playlist",
           type: "error",

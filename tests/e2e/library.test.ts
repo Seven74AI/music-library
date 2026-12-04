@@ -19,7 +19,7 @@ test.describe("Music Library", () => {
       timeout: 10000,
     });
     // Should show empty state or tracks
-    await expect(page.getByRole("heading", { name: "No tracks yet" })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Nothing here yet." })).toBeVisible({
       timeout: 10000,
     });
   });

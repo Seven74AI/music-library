@@ -131,7 +131,7 @@ export function PlaylistCard({
       data-variant={variant}
       className={({ isActive }) =>
         cn(
-          "group block rounded-md transition-colors",
+          "press-feedback group block rounded-md transition-colors",
           variant === "list"
             ? "flex items-center gap-3 px-2 py-2 hover:bg-accent/60"
             : "space-y-2 p-1 hover:bg-accent/40",
@@ -144,16 +144,16 @@ export function PlaylistCard({
     >
       {variant === "list" ? (
         <>
-          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md sm:h-16 sm:w-16">
-            <PlaylistCover tracks={tracks} size="sm" className="h-full w-full rounded-md" />
+          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-[8px] sm:h-16 sm:w-16">
+            <PlaylistCover title={title} tracks={tracks} size="sm" className="h-full w-full" />
             {playButton}
           </div>
           {textBlock}
         </>
       ) : (
         <>
-          <div className="relative aspect-square w-full overflow-hidden rounded-md">
-            <PlaylistCover tracks={tracks} size="lg" className="h-full w-full rounded-md" />
+          <div className="relative aspect-square w-full overflow-hidden rounded-[10px]">
+            <PlaylistCover title={title} tracks={tracks} size="lg" className="h-full w-full" />
             {playButton}
           </div>
           {textBlock}

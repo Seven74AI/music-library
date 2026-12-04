@@ -1,13 +1,20 @@
-import { Icon } from "#app/components/ui/icon";
+import { CoverArt } from "#app/components/cover-art.tsx";
 import { useOfflineCoverUrl } from "#app/hooks/use-offline-cover-url.ts";
 import { trackThumbnailPixelSizes } from "#app/utils/cover-image-url.ts";
+import { type CoverRadius } from "#app/utils/generated-cover.ts";
 import { cn } from "#app/utils/misc";
 
 interface TrackThumbnailProps {
+  /** Track title: seeds the generated cover shown when there is no artwork. */
+  title: string;
+  /** Track artist name: seeds the generated cover together with the title. */
+  artist: string | null | undefined;
   coverImage: { objectKey: string } | null | undefined;
   thumbnailUrl?: string | null; // Placeholder thumbnail URL (e.g., from YouTube) when coverImage is not available
   alt?: string;
   size?: keyof typeof sizeClasses;
+  /** Radius by size: list 8px (default), grid 10px, player 16px. */
+  radius?: CoverRadius;
   /** Override proxy resize dimensions (defaults to 2x the display size for retina). */
   pixelSize?: number;
   /** Defaults to lazy for list rows; use eager for player-critical covers. */
@@ -22,57 +29,37 @@ const sizeClasses = {
   lg: "h-14 w-14",
 };
 
-const iconSizeClasses = {
-  xs: "h-4 w-4",
-  sm: "h-5 w-5",
-  md: "h-6 w-6",
-  lg: "h-7 w-7",
-};
-
 /**
- * Reusable track thumbnail component with consistent placeholder
+ * Reusable track thumbnail: a generated cover (title + artist) with real artwork fading in over it
  *
- * @param coverImage - The track's cover image object (null/undefined shows placeholder)
+ * @param coverImage - The track's cover image object (null/undefined shows the generated cover)
  * @param alt - Alt text for the image
  * @param size - Size variant (xs, sm, md, lg)
  * @param className - Additional CSS classes
  */
 export function TrackThumbnail({
+  title,
+  artist,
   coverImage,
   thumbnailUrl,
   alt = "Track cover",
   size = "md",
+  radius = "list",
   pixelSize,
   loading = "lazy",
   className,
 }: TrackThumbnailProps) {
-  const sizeClass = sizeClasses[size];
-  const iconSizeClass = iconSizeClasses[size];
   const requestedPixels = pixelSize ?? trackThumbnailPixelSizes[size];
   const offlineCoverUrl = useOfflineCoverUrl(coverImage?.objectKey, requestedPixels);
 
-  const imageUrl = offlineCoverUrl ?? (thumbnailUrl || null);
-
-  if (imageUrl) {
-    return (
-      <img
-        src={imageUrl}
-        alt={alt}
-        className={cn("rounded object-cover flex-shrink-0", sizeClass, className)}
-        loading={loading}
-      />
-    );
-  }
-
   return (
-    <div
-      className={cn(
-        "rounded bg-muted flex items-center justify-center flex-shrink-0",
-        sizeClass,
-        className,
-      )}
-    >
-      <Icon name="file-text" className={cn("text-muted-foreground", iconSizeClass)} />
-    </div>
+    <CoverArt
+      seed={{ title, artist: artist ?? "" }}
+      src={offlineCoverUrl ?? (thumbnailUrl || null)}
+      alt={alt}
+      radius={radius}
+      loading={loading}
+      className={cn(sizeClasses[size], className)}
+    />
   );
 }

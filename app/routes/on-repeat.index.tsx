@@ -49,7 +49,11 @@ export default function OnRepeatHistoryPage({ loaderData }: Route.ComponentProps
                 to={`/on-repeat/${snapshot.id}`}
                 className="flex gap-4 rounded-lg border p-4 transition-colors hover:bg-muted/40"
               >
-                <PlaylistCover tracks={snapshot.previewTracks} size="md" />
+                <PlaylistCover
+                  title={formatYearMonthLabel(snapshot.yearMonth)}
+                  tracks={snapshot.previewTracks}
+                  size="md"
+                />
                 <div className="min-w-0 self-center">
                   <p className="truncate font-semibold">
                     {formatYearMonthLabel(snapshot.yearMonth)}

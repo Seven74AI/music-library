@@ -12,6 +12,8 @@ type ToasterToast = ToastProps & {
   title?: React.ReactNode;
   description?: React.ReactNode;
   action?: ToastActionElement;
+  /** Add confirmation look: the toast rises into place and its check icon pops. */
+  check?: boolean;
 };
 
 const actionTypes = {

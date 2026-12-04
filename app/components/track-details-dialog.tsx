@@ -304,7 +304,13 @@ export function TrackDetailsDialog({
               <DialogHeader>
                 <DialogTitle className="text-left">
                   <div className="flex items-center gap-3">
-                    <TrackThumbnail coverImage={track.coverImage} alt={track.title} size="md" />
+                    <TrackThumbnail
+                      title={track.title}
+                      artist={track.artist.name}
+                      coverImage={track.coverImage}
+                      alt={track.title}
+                      size="md"
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium" title={track.title}>
                         {track.title}
