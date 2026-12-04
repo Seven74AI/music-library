@@ -100,19 +100,28 @@ describe("install prompt coordination", () => {
     expect(prompts()).toHaveLength(0);
   });
 
-  test("a prompt captured by one surface is installable from the other", async () => {
+  test("a prompt captured while the banner is mounted is installable from the Home card", async () => {
+    const user = userEvent.setup();
     const prompt = vi.fn(async () => {});
     const event = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), {
       prompt,
       userChoice: Promise.resolve({ outcome: "accepted" as const }),
     });
-    render(<InstallAppBanner playerVisible={false} />);
+    const { rerender } = render(<InstallAppBanner playerVisible={false} />);
 
     act(() => {
       window.dispatchEvent(event);
     });
+    rerender(
+      <>
+        <InstallAppBanner playerVisible={false} />
+        <InstallAppHomePrompt />
+      </>,
+    );
 
-    expect(screen.getByRole("button", { name: "Install app" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Install app" }));
+    expect(prompt).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(prompts()).toHaveLength(0));
   });
 
   test("standalone mode shows neither surface", () => {
