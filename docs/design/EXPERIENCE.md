@@ -32,7 +32,7 @@ Stacking rule: at most one sheet at a time, and it sits above the full player. A
 
 ## Voice and Tone
 
-UI microcopy only. [ASSUMPTION: wording proposed by Sally, not yet confirmed]
+UI microcopy only. [ASSUMPTION: wording proposed by Sally]
 
 | Do                                                | Don't                                            |
 | ------------------------------------------------- | ------------------------------------------------ |
