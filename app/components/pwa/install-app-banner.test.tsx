@@ -138,6 +138,8 @@ describe("roomChromeCollisionPadding", () => {
     window.matchMedia = originalMatchMedia;
     document.body.style.removeProperty("--install-banner-height");
     document.body.style.removeProperty("--bottom-bar-height");
+    document.body.style.removeProperty("--bottom-nav-height");
+    document.body.style.removeProperty("--mini-player-height");
     document.body.style.removeProperty("--player-error-height");
     document.body.style.removeProperty("--toast-bottom-offset");
   });
@@ -145,10 +147,11 @@ describe("roomChromeCollisionPadding", () => {
   test("keeps portaled menus above the banner and the mobile nav", () => {
     mockViewport(false);
     document.body.style.setProperty("--install-banner-height", "133px");
-    document.body.style.setProperty("--bottom-bar-height", "64px");
+    document.body.style.setProperty("--bottom-nav-height", "64px");
+    document.body.style.setProperty("--mini-player-height", "72px");
     document.body.style.setProperty("--player-error-height", "10px");
 
-    expect(roomChromeCollisionPadding().bottom).toBeGreaterThanOrEqual(133 + 64 + 10);
+    expect(roomChromeCollisionPadding().bottom).toBeGreaterThanOrEqual(133 + 64 + 72 + 10);
   });
 
   test("keeps portaled menus above the banner and the desktop player", () => {

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useAudioPlayer } from "#app/components/audio-player-context";
 import { AddToPlaylistMenu } from "#app/components/add-to-playlist-menu";
 import { MarqueeText } from "#app/components/marquee-text";
+import { NowPlayingBars } from "#app/components/now-playing-bars";
 import { TrackDetailsDialog } from "#app/components/track-details-dialog";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
 import { Button } from "#app/components/ui/button";
@@ -14,7 +15,7 @@ import {
   SheetTitle,
 } from "#app/components/ui/sheet";
 import { toast } from "#app/components/ui/use-toast.ts";
-import { useSwipeGesture } from "#app/hooks/use-swipe-gesture";
+import { useSwipeSkip } from "#app/hooks/use-swipe-skip";
 import { type FullTrack } from "#app/types/frontend/shared";
 import { nowPlayingCoverPixelSize } from "#app/utils/cover-image-url.ts";
 import { getPlaybackProgressPercent } from "./audio-player-format";
@@ -77,29 +78,70 @@ function PlayerMiniBar({
   onPrevious,
   onNext,
   onTogglePlayPause,
-  onClose,
   onOpenNowPlaying,
 }: PlayerMiniBarProps) {
   const progress = getPlaybackProgressPercent(currentTime, duration);
-  const miniBarRef = useRef<HTMLDivElement>(null);
-  const { offsetX, isSwiping } = useSwipeGesture(miniBarRef, {
-    onSwipeLeft: hasNext ? onNext : undefined,
-    onSwipeRight: hasPrevious ? onPrevious : undefined,
-    enabled: hasNext || hasPrevious,
-  });
+  const { cardProps, style } = useSwipeSkip({ hasNext, hasPrevious, onNext, onPrevious });
 
   return (
     <div
-      ref={miniBarRef}
-      className="md:hidden"
+      role="region"
+      aria-label="Now playing"
       data-testid="player-mini-bar"
-      style={{
-        transform: `translateX(${offsetX}px)`,
-        transition: isSwiping ? "none" : "transform 0.2s ease-out",
+      onClick={(event) => {
+        // Portaled children (the queue sheet) bubble through React; only our own DOM counts.
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        if ((event.target as Element).closest("[data-swipe-ignore]")) return;
+        onOpenNowPlaying();
       }}
+      {...cardProps}
+      style={style}
+      className="mini-player-card relative cursor-pointer touch-pan-y select-none overflow-hidden rounded-2xl bg-[#0F172A] text-white shadow-[0_10px_24px_rgba(15,23,42,0.2)] md:hidden dark:bg-[#1E293B]"
     >
+      <div className="flex items-center gap-2 px-3 pb-3 pt-2">
+        <button
+          type="button"
+          aria-label="Open full player"
+          aria-description={`${track.title} by ${track.artist.name}`}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none"
+        >
+          <TrackThumbnail
+            title={track.title}
+            artist={track.artist.name}
+            coverImage={track.coverImage}
+            alt=""
+            size="sm"
+            className="shrink-0"
+          />
+          <div className="min-w-0 flex-1">
+            <MarqueeText className="text-sm font-semibold text-white">{track.title}</MarqueeText>
+            <MarqueeText className="text-xs text-slate-400">{track.artist.name}</MarqueeText>
+          </div>
+          <NowPlayingBars playing={isPlaying} className="shrink-0" />
+        </button>
+        <div data-swipe-ignore className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="default"
+            size="lg"
+            onClick={onTogglePlayPause}
+            disabled={isAudioLoading}
+            aria-label={`${isPlaying ? "Pause" : "Play"} ${track.title}`}
+            className="h-11 w-11 shrink-0 rounded-full bg-[#4f46e5] p-0 text-white hover:bg-[#4338ca]"
+          >
+            <Icon
+              name={isPlaying ? "pause" : "play"}
+              className={`h-5 w-5 ${isPlaying ? "" : "ml-0.5"}`}
+            />
+          </Button>
+          <QueueSheet
+            triggerClassName="h-11 w-11 shrink-0 p-0 text-white hover:bg-white/10 hover:text-white"
+            isPlaying={isPlaying}
+            onTogglePlayPause={onTogglePlayPause}
+          />
+        </div>
+      </div>
       <div
-        className="h-0.5 w-full bg-muted"
+        className="absolute inset-x-0 bottom-0 h-1 bg-white/15"
         role="progressbar"
         aria-valuenow={Math.round(progress)}
         aria-valuemin={0}
@@ -107,57 +149,9 @@ function PlayerMiniBar({
         aria-label="Playback progress"
       >
         <div
-          className="h-full bg-primary transition-[width] duration-150"
+          className="h-full bg-[#818cf8] transition-[width] duration-150"
           style={{ width: `${progress}%` }}
         />
-      </div>
-      <div className="flex items-center gap-2 px-3 py-2">
-        <button
-          type="button"
-          onClick={onOpenNowPlaying}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-          aria-label="Open now playing"
-        >
-          <TrackThumbnail
-            title={track.title}
-            artist={track.artist.name}
-            coverImage={track.coverImage}
-            alt={track.title}
-            size="md"
-            className="shadow-md shrink-0"
-          />
-          <div className="min-w-0 flex-1">
-            <MarqueeText className="text-sm font-semibold">{track.title}</MarqueeText>
-            <MarqueeText className="text-xs text-muted-foreground">{track.artist.name}</MarqueeText>
-          </div>
-        </button>
-        <Button
-          variant="default"
-          size="lg"
-          onClick={onTogglePlayPause}
-          disabled={isAudioLoading}
-          aria-label={isPlaying ? "Pause" : "Play"}
-          className="h-11 w-11 shrink-0 rounded-full p-0"
-        >
-          <Icon
-            name={isPlaying ? "pause" : "play"}
-            className={`h-5 w-5 ${isPlaying ? "" : "ml-0.5"}`}
-          />
-        </Button>
-        <QueueSheet
-          triggerClassName="h-11 w-11 shrink-0 p-0"
-          isPlaying={isPlaying}
-          onTogglePlayPause={onTogglePlayPause}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onClose}
-          aria-label="Close player"
-          className="h-11 w-11 shrink-0 p-0"
-        >
-          <Icon name="x-mark" className="h-4 w-4" />
-        </Button>
       </div>
     </div>
   );

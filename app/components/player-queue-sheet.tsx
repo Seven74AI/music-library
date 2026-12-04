@@ -239,6 +239,7 @@ function QueueSheet({
     removeCurrentFromQueue,
     playQueueTrack,
     hydrateTracksForDisplay,
+    closePlayer,
   } = useAudioPlayer();
   const queueScrollRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -436,6 +437,23 @@ function QueueSheet({
               ) : null}
             </>
           )}
+        </div>
+        {/* The mobile mini player is a card with no close button (it is dismissed only from the
+            full player or the queue), so the queue is where a phone listener stops the player.
+            Desktop keeps the X in the bottom bar. */}
+        <div className="flex-shrink-0 border-t border-border pt-2 md:hidden">
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 w-full justify-center gap-2"
+            onClick={() => {
+              setIsOpen(false);
+              closePlayer();
+            }}
+          >
+            <Icon name="x-mark" className="h-4 w-4" />
+            Close player
+          </Button>
         </div>
       </SheetContent>
     </Sheet>
