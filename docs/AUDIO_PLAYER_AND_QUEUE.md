@@ -42,6 +42,16 @@ On a phone the player is a floating card (`PlayerMiniBar` in `app/components/pla
 - **Content is never hidden**: `AudioPlayer` measures the real height of the player chrome with a `ResizeObserver` and publishes it as `--mini-player-height`. `ShellLayout` in `app/root.tsx` sets `--bottom-nav-height` (64px) and `--bottom-bar-height` (nav plus player). `html` uses these for `scroll-padding-bottom`, and toasts, the install banner and the search page read `--bottom-bar-height`, so the last row and focused elements clear the card and the nav.
 - **Queue-only bar**: `QueueOnlyPlayerBar` (queue loaded, nothing playing) keeps its previous full-width look.
 
+##### Full player sheet (mobile)
+
+Tapping the mini player opens the full player (`FullPlayerSheet` in `app/components/full-player-sheet.tsx`, body in `PlayerNowPlayingSheet`, `app/components/player-chrome.tsx`). It is a modal dialog named "Now playing" with a focus trap that covers the screen.
+
+- **Open and close**: slides up over 380 ms (reduced motion: 150 ms cross-fade). It closes by swiping down on the grab handle or the cover (the sheet follows the finger; release past 96px or with a fast flick, `app/hooks/use-sheet-swipe-down.ts`), tapping the handle, Escape, or the system back gesture/button (`useBackToClose`, stack-aware: a track-actions sheet opened from the player closes first). Focus returns to the mini player's "Open full player" button. A sheet opened from here (track actions, add to playlist, queue) sits above it; only one is open at a time.
+- **Contents**: handle, "Now playing" title with the playback source indicator, the cover (16px radius) with the record disc behind it, the title in Bricolage 24px/800, the artist, the progress bar, then previous, a 64px indigo play/pause button and next, with the queue button at the right. Loop, shuffle, add to playlist, sleep timer and more actions sit below.
+- **Record peek** (`RecordDisc`): the vinyl disc (`#111111`, grooves `#2A2A2A`, indigo label) slides out to the right by 35% of the cover width over 450 ms the first time playback runs, then spins 360 deg per 2.6 s. Pausing stops the spin where it is and keeps the disc out; the page being hidden also stops it (`usePageVisible`). It resumes only when playing and visible. Closing the sheet unmounts it, so it resets. Reduced motion shows it already out, with no spin.
+- **Play/pause morph** (`PlayPauseMorphButton`): when playback flips, the new icon scales 0.5 to 1 with a slight overshoot (280 ms) and one indigo ring pulses outward (scale 1 to 1.8, fading over 600 ms). Nothing animates on first render; reduced motion swaps the icon at once with no ring.
+- **Progress bar** (`PlayerSeekSlider`, a `role="slider"`, value text "1:04 of 2:48"): drag the thumb (the seek is committed on release), tap a point on the track, or use the keys: arrows +-5 s, Page Up/Down +-30 s, Home/End. The track is 6 px on mobile (4 px at `md`), with an indigo fill, an always-visible 18px thumb on mobile (desktop: hover, focus or drag), a 44px-tall hit area, and elapsed and total time under it. Seeking goes through `seekToTime` in `audio-player.tsx`, the same guarded path as the desktop bar's native range input. Fill and thumb are at least 3:1 against `--progress-track` in both themes.
+
 #### 3. **Advanced Playback Modes**
 
 **Loop Modes** (3 states, cycles through):

@@ -69,7 +69,6 @@ interface PlayerTransportControlsProps {
   onPrevious: () => void;
   onNext: () => void;
   onTogglePlayPause: () => void;
-  size?: "default" | "large";
 }
 
 function PlayerTransportControls({
@@ -80,12 +79,10 @@ function PlayerTransportControls({
   onPrevious,
   onNext,
   onTogglePlayPause,
-  size = "default",
 }: PlayerTransportControlsProps) {
-  const playButtonClass =
-    size === "large" ? "h-14 w-14 rounded-full p-0" : "h-10 w-10 rounded-full p-0";
-  const playIconClass = size === "large" ? "h-6 w-6" : "h-5 w-5";
-  const navButtonClass = size === "large" ? "h-11 w-11 p-0" : "h-8 w-8 p-0";
+  const playButtonClass = "h-10 w-10 rounded-full p-0";
+  const playIconClass = "h-5 w-5";
+  const navButtonClass = "h-8 w-8 p-0";
 
   return (
     <div className="flex items-center gap-2">

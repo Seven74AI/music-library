@@ -258,6 +258,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
     track ? { id: track.id, title: track.title } : null,
   );
   const [isNowPlayingOpen, setIsNowPlayingOpen] = useState(false);
+  // The mini player's open button: the full player returns focus here on close.
+  const miniOpenButtonRef = useRef<HTMLButtonElement | null>(null);
   const user = useOptionalUser();
   const canSeePlaybackSource = isAdmin(user);
   const playbackStatusTrackId = canSeePlaybackSource && track ? track.id : null;
@@ -964,9 +966,12 @@ export function AudioPlayer(props: AudioPlayerProps) {
   ]);
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+    seekToTime(parseFloat(e.target.value));
+  };
+
+  const seekToTime = (newTime: number) => {
     if (!audioRef.current) return;
 
-    const newTime = parseFloat(e.target.value);
     const audio = audioRef.current;
 
     if (isNaN(newTime) || newTime < 0) return;
@@ -1062,6 +1067,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     onClose,
     onDownload: handleDownload,
     onSeek: handleSeek,
+    onSeekTo: seekToTime,
     onSeekStart: handleSeekStart,
     onSeekEnd: handleSeekEnd,
     onVolumeChange: handleVolumeChange,
@@ -1102,12 +1108,17 @@ export function AudioPlayer(props: AudioPlayerProps) {
       ) : null}
       {/* The slot (not the swipeable card) rises on mount, so a skip never replays the rise. */}
       <div className="mini-player-rise pointer-events-auto md:hidden">
-        <PlayerMiniBar {...chromeProps} onOpenNowPlaying={() => setIsNowPlayingOpen(true)} />
+        <PlayerMiniBar
+          {...chromeProps}
+          onOpenNowPlaying={() => setIsNowPlayingOpen(true)}
+          openButtonRef={miniOpenButtonRef}
+        />
       </div>
       <PlayerNowPlayingSheet
         {...chromeProps}
         open={isNowPlayingOpen}
         onOpenChange={setIsNowPlayingOpen}
+        returnFocusRef={miniOpenButtonRef}
       />
       <div className="container mx-auto hidden px-4 py-3 md:block">
         <PlayerDesktopBar {...chromeProps} />

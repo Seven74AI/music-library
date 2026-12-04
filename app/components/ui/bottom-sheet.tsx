@@ -153,38 +153,89 @@ export function BottomSheet({
   );
 }
 
+type BackLayer = { close: () => void; closing: boolean };
+
+/** Open back-to-close layers, oldest first. Only the top one answers a back press. */
+const backLayers: BackLayer[] = [];
+/** Popstates we caused ourselves (layers closed some other way popped their entries): swallowed. */
+let pendingPops = 0;
+/** Entries to drop, collected while layers unmount together and popped with one `history.go`. */
+let entriesToDrop = 0;
+let popListenerInstalled = false;
+
 /**
- * Lets the browser back button close the sheet: pushes one history entry while
- * open (keeping the router's own `idx` so its index bookkeeping stays right) and
- * swallows the matching popstate before the router sees it.
+ * One shared popstate listener, so there is no ordering between layers: a press closes the top
+ * layer; a pop we caused ourselves (a layer closed by tap) never reaches the layers below or
+ * the router.
  */
-function useBackToClose(open: boolean, onOpenChange: (open: boolean) => void) {
+function onBackPop(event: PopStateEvent) {
+  if (pendingPops > 0) {
+    pendingPops -= 1;
+    event.stopImmediatePropagation();
+  } else {
+    const top = [...backLayers].reverse().find((layer) => !layer.closing);
+    if (top) {
+      event.stopImmediatePropagation();
+      top.closing = true;
+      top.close();
+    }
+  }
+  if (backLayers.length === 0 && pendingPops === 0) removePopListener();
+}
+
+function installPopListener() {
+  if (popListenerInstalled) return;
+  popListenerInstalled = true;
+  window.addEventListener("popstate", onBackPop, { capture: true });
+}
+
+function removePopListener() {
+  popListenerInstalled = false;
+  window.removeEventListener("popstate", onBackPop, { capture: true });
+}
+
+/**
+ * Lets the browser back button close a sheet: pushes one history entry while
+ * open (keeping the router's own `idx` so its index bookkeeping stays right) and
+ * swallows the matching popstate before the router sees it. Layers stack: a sheet
+ * opened above the full player closes first, then the next back press closes the player.
+ */
+export function useBackToClose(open: boolean, onOpenChange: (open: boolean) => void) {
   const onOpenChangeRef = React.useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
 
   React.useEffect(() => {
     if (!open) return;
+    const layer: BackLayer = { close: () => onOpenChangeRef.current(false), closing: false };
+    backLayers.push(layer);
+    installPopListener();
     const marker = { ...(window.history.state as object | null), bottomSheet: true };
     window.history.pushState(marker, "");
-    let closedByBack = false;
-
-    const onPopState = (event: PopStateEvent) => {
-      closedByBack = true;
-      event.stopImmediatePropagation();
-      onOpenChangeRef.current(false);
-    };
-    window.addEventListener("popstate", onPopState, { capture: true, once: true });
+    const hrefAtOpen = window.location.href;
 
     return () => {
-      window.removeEventListener("popstate", onPopState, { capture: true });
-      if (closedByBack) return;
+      backLayers.splice(backLayers.indexOf(layer), 1);
+      if (layer.closing) return;
+      // The page navigated while we were open (a link inside the sheet): the new entry sits
+      // above ours, so popping would undo the navigation. Leave our entry behind.
+      if (window.location.href !== hrefAtOpen) {
+        if (backLayers.length === 0 && pendingPops === 0) removePopListener();
+        return;
+      }
       // Closed some other way: drop our entry without letting the router react.
-      const swallow = (event: PopStateEvent) => event.stopImmediatePropagation();
-      window.addEventListener("popstate", swallow, { capture: true, once: true });
       if ((window.history.state as { bottomSheet?: boolean } | null)?.bottomSheet) {
-        window.history.back();
-      } else {
-        window.removeEventListener("popstate", swallow, { capture: true });
+        // Layers that unmount together (the player and a sheet above it) drop their entries with
+        // one history.go(-n), which fires one popstate in every browser.
+        if (entriesToDrop++ === 0) {
+          queueMicrotask(() => {
+            const count = entriesToDrop;
+            entriesToDrop = 0;
+            pendingPops += 1;
+            window.history.go(-count);
+          });
+        }
+      } else if (backLayers.length === 0 && pendingPops === 0) {
+        removePopListener();
       }
     };
   }, [open]);

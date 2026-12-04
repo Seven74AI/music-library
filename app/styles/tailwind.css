@@ -656,3 +656,147 @@ html {
     animation: none;
   }
 }
+
+/* Full player (EXPERIENCE.md > Motion). Transform and opacity only. */
+@keyframes full-player-in {
+  from {
+    transform: translateY(105%);
+  }
+  to {
+    transform: translateY(var(--sheet-drag, 0px));
+  }
+}
+
+@keyframes full-player-out {
+  from {
+    transform: translateY(var(--sheet-drag, 0px));
+  }
+  to {
+    transform: translateY(105%);
+  }
+}
+
+@keyframes full-player-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes full-player-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* --sheet-drag is written while a finger drags the sheet down (use-sheet-swipe-down.ts). */
+.full-player-sheet {
+  transform: translateY(var(--sheet-drag, 0px));
+}
+
+.full-player-sheet[data-state="open"] {
+  animation: full-player-in 380ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.full-player-sheet[data-state="closed"] {
+  animation: full-player-out 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+/* Record peek: the disc slides out of the cover by 35% of its own width (the disc is as wide as
+   the cover), then the label spins. The spin only runs while data-spinning is true (playing and
+   the page visible); pausing keeps the angle, resuming continues from it. The 450 ms delay makes
+   the first spin start after the slide. */
+@keyframes record-peek {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(35%);
+  }
+}
+
+@keyframes record-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.record-disc[data-out="true"] {
+  animation: record-peek 450ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.record-disc-spin {
+  animation: record-spin 2.6s linear 450ms infinite;
+  animation-play-state: paused;
+}
+
+.record-disc[data-spinning="true"] .record-disc-spin {
+  animation-play-state: running;
+}
+
+/* Play/pause morph: the new icon scales 0.5 -> 1 with a slight overshoot (280 ms) and one indigo
+   ring pulses outward (scale 1 -> 1.8, fading over 600 ms). */
+@keyframes play-icon-morph {
+  from {
+    transform: scale(0.5);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes play-ring-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+.play-icon-morph {
+  animation: play-icon-morph 280ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.play-ring {
+  animation: play-ring-pulse 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Cross-fade in over 150 ms instead of sliding. */
+  .full-player-sheet[data-state="open"] {
+    animation: full-player-fade-in 150ms linear both;
+  }
+
+  .full-player-sheet[data-state="closed"] {
+    animation: full-player-fade-out 150ms linear both;
+  }
+
+  /* The disc is shown already out and never spins. */
+  .record-disc[data-out] {
+    animation: none;
+    transform: translateX(35%);
+  }
+
+  .record-disc-spin {
+    animation: none;
+  }
+
+  .play-icon-morph {
+    animation: none;
+  }
+
+  .play-ring {
+    display: none;
+  }
+}
