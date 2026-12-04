@@ -114,12 +114,15 @@ function usePublishToastBottomOffset(
     const node = chromeRef.current;
     if (!active || !node) {
       document.body.style.removeProperty("--toast-bottom-offset");
+      document.documentElement.style.removeProperty("--toast-bottom-offset");
       return;
     }
 
     const apply = () => {
       const offset = Math.max(0, Math.round(window.innerHeight - node.getBoundingClientRect().top));
       document.body.style.setProperty("--toast-bottom-offset", `${offset}px`);
+      // Mirrored on <html> so the desktop `scroll-padding-bottom` rule can read it.
+      document.documentElement.style.setProperty("--toast-bottom-offset", `${offset}px`);
     };
 
     apply();
@@ -130,8 +133,49 @@ function usePublishToastBottomOffset(
       observer?.disconnect();
       window.removeEventListener("resize", apply);
       document.body.style.removeProperty("--toast-bottom-offset");
+      document.documentElement.style.removeProperty("--toast-bottom-offset");
     };
   }, [active, chromeRef, layoutKey]);
+}
+
+/**
+ * Publishes the height of the fixed player chrome (without the autoplay-error banner, which
+ * `--player-error-height` covers) as `--mini-player-height` so page padding, toasts and scroll
+ * padding clear the real card instead of a guessed constant. Measured with a ResizeObserver
+ * because the card grows with text zoom and safe-area insets.
+ */
+function usePublishPlayerHeight(
+  chromeRef: React.RefObject<HTMLElement | null>,
+  errorRef: React.RefObject<HTMLElement | null>,
+  active: boolean,
+  layoutKey: string,
+) {
+  useLayoutEffect(() => {
+    const node = chromeRef.current;
+    const targets = [document.body, document.documentElement];
+    const clear = () => {
+      for (const target of targets) target.style.removeProperty("--mini-player-height");
+    };
+    if (!active || !node) {
+      clear();
+      return;
+    }
+
+    const apply = () => {
+      const height = Math.max(0, node.offsetHeight - (errorRef.current?.offsetHeight ?? 0));
+      for (const target of targets) target.style.setProperty("--mini-player-height", `${height}px`);
+    };
+
+    apply();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
+    observer?.observe(node);
+    window.addEventListener("resize", apply);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", apply);
+      clear();
+    };
+  }, [active, chromeRef, errorRef, layoutKey]);
 }
 
 export function AudioPlayer(props: AudioPlayerProps) {
@@ -217,8 +261,11 @@ export function AudioPlayer(props: AudioPlayerProps) {
   const user = useOptionalUser();
   const canSeePlaybackSource = isAdmin(user);
   const playbackStatusTrackId = canSeePlaybackSource && track ? track.id : null;
-  const { isDownloaded, isPinned, refresh: refreshOfflineTrackStatus } =
-    useOfflineTrackStatus(playbackStatusTrackId);
+  const {
+    isDownloaded,
+    isPinned,
+    refresh: refreshOfflineTrackStatus,
+  } = useOfflineTrackStatus(playbackStatusTrackId);
   const isOnline = useOnlineStatus();
 
   const requestRoomTransport = useAudioPlayerRequestRoomTransport(roomTransportRef);
@@ -418,11 +465,13 @@ export function AudioPlayer(props: AudioPlayerProps) {
     const node = playbackErrorRef.current;
     if (!node) {
       document.body.style.removeProperty("--player-error-height");
+      document.documentElement.style.removeProperty("--player-error-height");
       return;
     }
 
     const apply = () => {
       document.body.style.setProperty("--player-error-height", `${node.offsetHeight}px`);
+      document.documentElement.style.setProperty("--player-error-height", `${node.offsetHeight}px`);
     };
     apply();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
@@ -430,8 +479,10 @@ export function AudioPlayer(props: AudioPlayerProps) {
     return () => {
       observer?.disconnect();
       document.body.style.removeProperty("--player-error-height");
+      document.documentElement.style.removeProperty("--player-error-height");
     };
   }, [playbackError]);
+  usePublishPlayerHeight(chromeRef, playbackErrorRef, isVisible, track?.id ?? "queue");
 
   const trackId = track?.id;
 
@@ -1024,13 +1075,13 @@ export function AudioPlayer(props: AudioPlayerProps) {
     <div
       ref={chromeRef}
       data-testid="player-chrome"
-      className="fixed bottom-16 left-0 right-0 z-50 border-t border-border bg-background/95 shadow-lg backdrop-blur-sm pb-[env(safe-area-inset-bottom)] md:bottom-0"
+      className="pointer-events-none fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 right-0 z-50 px-[10px] pb-[10px] md:pointer-events-auto md:bottom-0 md:border-t md:border-border md:bg-background/95 md:p-0 md:pb-[env(safe-area-inset-bottom)] md:shadow-lg md:backdrop-blur-sm"
     >
       {playbackError ? (
         <div
           ref={playbackErrorRef}
           data-testid="player-playback-error"
-          className="px-4 py-3 text-sm text-destructive"
+          className="pointer-events-auto mb-2 rounded-2xl border border-border bg-background px-4 py-3 text-sm text-destructive shadow-lg md:mb-0 md:rounded-none md:border-0 md:bg-transparent md:shadow-none"
         >
           <p className="container">{playbackError}</p>
         </div>
@@ -1049,7 +1100,10 @@ export function AudioPlayer(props: AudioPlayerProps) {
           className="pointer-events-none absolute h-0 w-0 opacity-0"
         />
       ) : null}
-      <PlayerMiniBar {...chromeProps} onOpenNowPlaying={() => setIsNowPlayingOpen(true)} />
+      {/* The slot (not the swipeable card) rises on mount, so a skip never replays the rise. */}
+      <div className="mini-player-rise pointer-events-auto md:hidden">
+        <PlayerMiniBar {...chromeProps} onOpenNowPlaying={() => setIsNowPlayingOpen(true)} />
+      </div>
       <PlayerNowPlayingSheet
         {...chromeProps}
         open={isNowPlayingOpen}

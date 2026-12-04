@@ -605,6 +605,49 @@ html[data-page-hidden] .skeleton-shimmer::after {
   }
 }
 
+/* Mini player (mobile): rises when the queue starts (EXPERIENCE.md > Motion, 350 ms). Only
+   transform and opacity animate. The slot rises, not the swipeable card, so skips never replay it. */
+@keyframes mini-player-rise {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.mini-player-rise {
+  animation: mini-player-rise 350ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Inside the dark card the light indigo keeps bars and focus rings readable (6.7:1 on #0F172A);
+   the page indigo (#4f46e5) is only ~2.5:1 there. */
+.mini-player-card {
+  --primary: #818cf8;
+  --ring: #818cf8;
+}
+
+/* Fixed chrome never hides content: scroll targets and focused elements stop above the bottom
+   nav and the player. The vars are published on <html> by root.tsx and audio-player.tsx. */
+html {
+  scroll-padding-bottom: calc(
+    var(--bottom-nav-height, 0px) + var(--mini-player-height, 0px) +
+      var(--player-error-height, 0px) + env(safe-area-inset-bottom)
+  );
+}
+
+@media (min-width: 48rem) {
+  html {
+    scroll-padding-bottom: var(--toast-bottom-offset, 0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-player-rise {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bottom-sheet-content[data-state],
   .bottom-sheet-backdrop[data-state],

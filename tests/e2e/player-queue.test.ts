@@ -603,14 +603,107 @@ test.describe("Player / Queue", () => {
     const miniBar = page.getByTestId("player-mini-bar");
     await expect(miniBar).toBeVisible({ timeout: 10000 });
 
-    // Mini bar should have a play/pause button — use exact:true
-    // to avoid matching "Playback progress", "Open now playing", "Close player"
+    // The card is a labelled region with "Play {title}" / "Pause {title}" and an open-full-player button.
+    await expect(page.getByRole("region", { name: "Now playing" })).toBeVisible();
     await expect(
-      miniBar.getByLabel("Play", { exact: true }).or(miniBar.getByLabel("Pause")),
+      miniBar
+        .getByRole("button", { name: "Play Mobile Track" })
+        .or(miniBar.getByRole("button", { name: "Pause Mobile Track" })),
     ).toBeVisible();
+    await expect(miniBar.getByLabel("Open full player")).toBeVisible();
+  });
 
-    // Mini bar should have "Open now playing" button
-    await expect(miniBar.getByLabel("Open now playing")).toBeVisible();
+  // ─────────────────────────────────────────────────
+  // 14b. Floating card geometry, tap, reflow
+  // ─────────────────────────────────────────────────
+  test("mini player is a floating dark card above the bottom nav that opens the full player", async ({
+    page,
+    login,
+    insertNewTrack,
+  }) => {
+    const user = await login();
+    const track = await insertNewTrack({ title: "Card Track" }, user.id);
+    await testPrisma.trackAudioFile.create({
+      data: {
+        trackId: track.id,
+        serviceId: track.serviceId,
+        objectKey: "audio/test-card.mp3",
+        format: "mp3",
+        mimeType: "audio/mpeg",
+      },
+    });
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await playTrackFromLibrary(page, "Card Track");
+    await dismissOverlays(page);
+
+    const miniBar = page.getByTestId("player-mini-bar");
+    await expect(miniBar).toBeVisible({ timeout: 10000 });
+    // Let the 350 ms rise settle before measuring.
+    await page.waitForTimeout(500);
+
+    const box = await miniBar.boundingBox();
+    const navBox = await page.getByRole("navigation", { name: /main navigation/i }).boundingBox();
+    expect(box).not.toBeNull();
+    expect(navBox).not.toBeNull();
+    // 10 px inset from both screen edges, fully inside 320 px (nothing clips).
+    expect(box!.x).toBeCloseTo(10, 0);
+    expect(box!.x + box!.width).toBeCloseTo(310, 0);
+    // Sits above the bottom nav.
+    expect(box!.y + box!.height).toBeLessThanOrEqual(navBox!.y);
+    const style = await miniBar.evaluate((el) => {
+      const computed = getComputedStyle(el);
+      return { background: computed.backgroundColor, radius: computed.borderTopLeftRadius };
+    });
+    expect(style.radius).toBe("16px");
+    expect(["rgb(15, 23, 42)", "rgb(30, 41, 59)"]).toContain(style.background);
+
+    // Tapping the card (not the play button) opens the full player.
+    await miniBar.getByText("Card Track").click();
+    await expect(page.getByTestId("player-now-playing-sheet")).toBeVisible({ timeout: 5000 });
+  });
+
+  test("swiping the mini player left skips to the next track", async ({
+    page,
+    login,
+    insertNewTrack,
+  }) => {
+    const user = await login();
+    const first = await insertNewTrack({ title: "Swipe Track 1" }, user.id);
+    const second = await insertNewTrack({ title: "Swipe Track 2" }, user.id);
+    for (const track of [first, second]) {
+      await testPrisma.trackAudioFile.create({
+        data: {
+          trackId: track.id,
+          serviceId: track.serviceId,
+          objectKey: `audio/${track.id}.mp3`,
+          format: "mp3",
+          mimeType: "audio/mpeg",
+        },
+      });
+    }
+
+    await page.setViewportSize({ width: 390, height: 780 });
+    // Track 2 is newest, so Track 1 is the next track in the createdAt-desc spine.
+    await playTrackFromLibrary(page, "Swipe Track 2");
+    await dismissOverlays(page);
+
+    const miniBar = page.getByTestId("player-mini-bar");
+    await expect(miniBar.getByText("Swipe Track 2")).toBeVisible({ timeout: 10000 });
+    await page.waitForTimeout(500);
+
+    const box = (await miniBar.boundingBox())!;
+    const y = box.y + box.height / 2;
+    // Start over the title area: the play and queue buttons on the right never start a drag.
+    await page.mouse.move(box.x + box.width * 0.55, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.35, y, { steps: 5 });
+    await page.mouse.move(box.x + box.width * 0.05, y, { steps: 5 });
+    await page.mouse.up();
+
+    await expect(miniBar.getByText("Swipe Track 1")).toBeVisible({ timeout: 10000 });
+    // The swipe is not a tap: the full player stays closed.
+    await expect(page.getByTestId("player-now-playing-sheet")).toBeHidden();
   });
 
   // ─────────────────────────────────────────────────
@@ -651,7 +744,7 @@ test.describe("Player / Queue", () => {
     await expect(homeLink).toBeVisible();
 
     // Open the now-playing sheet
-    await miniBar.getByLabel("Open now playing").click();
+    await miniBar.getByLabel("Open full player").click();
 
     const sheet = page.getByTestId("player-now-playing-sheet");
     await expect(sheet).toBeVisible({ timeout: 5000 });

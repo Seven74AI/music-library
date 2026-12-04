@@ -22,13 +22,13 @@ beforeEach(() => {
     dispatchEvent: () => false,
   })) as typeof window.matchMedia;
   document.body.style.setProperty("--install-banner-height", "133px");
-  document.body.style.setProperty("--bottom-bar-height", "64px");
+  document.body.style.setProperty("--bottom-nav-height", "64px");
   document.body.style.setProperty("--player-error-height", "0px");
 });
 
 afterEach(() => {
   document.body.style.removeProperty("--install-banner-height");
-  document.body.style.removeProperty("--bottom-bar-height");
+  document.body.style.removeProperty("--bottom-nav-height");
   document.body.style.removeProperty("--player-error-height");
 });
 

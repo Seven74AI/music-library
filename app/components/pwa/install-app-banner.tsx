@@ -51,7 +51,10 @@ export function roomChromeCollisionPadding(): RoomChromeCollisionPadding {
     window.matchMedia("(min-width: 48rem)").matches;
   const bottom = desktop
     ? readCssPx("--toast-bottom-offset") + banner
-    : readCssPx("--bottom-bar-height") + readCssPx("--player-error-height") + banner;
+    : readCssPx("--bottom-nav-height") +
+      readCssPx("--mini-player-height") +
+      readCssPx("--player-error-height") +
+      banner;
   return { top: edge, right: edge, bottom: bottom + edge, left: edge };
 }
 

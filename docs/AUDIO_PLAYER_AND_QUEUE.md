@@ -27,7 +27,20 @@ The audio player is a persistent, bottom-fixed control bar that appears when a u
 - **Seek Bar**: Interactive progress bar showing current position and total duration
   - Users can click or drag to jump to any point in the track
   - Displays current time and total duration in MM:SS format
-- **Close Button**: Minimize the player (stops playback and clears queue)
+- **Close Player**: Stops playback and clears the queue. On desktop it is the X in the bottom bar. On mobile the mini player has no close button (it is dismissed only from the full player or the queue): use the "Close player" row at the foot of the queue sheet.
+
+##### Mobile mini player (< 768 px)
+
+On a phone the player is a floating card (`PlayerMiniBar` in `app/components/player-chrome.tsx`), not a full-width bar. Desktop (>= 768 px) keeps the full-width bottom bar (`PlayerDesktopBar`) with no swipe handling.
+
+- **Look**: `#0F172A` card (`#1E293B` in the dark theme), white text, 16px radius, one soft shadow, inset 10px from the screen edges and sitting above the 64px bottom nav. It holds a 40px cover, the title and artist, now-playing bars, a 44px indigo play/pause button and the queue button. Inside the card the bars, progress fill and focus ring use the light indigo `#818cf8` (the page indigo is about 2.5:1 on the dark card); muted text is `#94A3B8` (at least 4.5:1).
+- **Rise**: when a queue starts the card rises `translateY(100%)` to 0 over 350 ms (`.mini-player-rise` in `app/styles/tailwind.css`). Track changes do not replay it. With `prefers-reduced-motion: reduce` it appears at once.
+- **Tap**: tapping anywhere on the card except the play and queue buttons opens the full player sheet. The play button only toggles playback.
+- **Swipe to skip** (`app/hooks/use-swipe-skip.ts`): the card follows the finger horizontally (`touch-action: pan-y`, so vertical drags scroll the page). Releasing past 30% of the card width, or with a fast flick (over 0.5 px/ms after at least 24px), skips next (drag left) or previous (drag right): the card exits in the swipe direction, the skip fires once, and the next track enters from the other side (320 ms in total: 150 ms exit, 154 ms enter). A shorter release, a cancelled gesture (for example the system back gesture), or a swipe toward a side with no track snaps back and skips nothing. A swipe never opens the full player. With reduced motion the swap is instant and the gesture still works.
+- **Next/previous without swiping**: the full player sheet and the desktop bar have Next and Previous buttons; Next is disabled at the end of the queue.
+- **Accessibility**: the card is a region labelled "Now playing"; the play button is labelled "Play {title}" or "Pause {title}".
+- **Content is never hidden**: `AudioPlayer` measures the real height of the player chrome with a `ResizeObserver` and publishes it as `--mini-player-height`. `ShellLayout` in `app/root.tsx` sets `--bottom-nav-height` (64px) and `--bottom-bar-height` (nav plus player). `html` uses these for `scroll-padding-bottom`, and toasts, the install banner and the search page read `--bottom-bar-height`, so the last row and focused elements clear the card and the nav.
+- **Queue-only bar**: `QueueOnlyPlayerBar` (queue loaded, nothing playing) keeps its previous full-width look.
 
 #### 3. **Advanced Playback Modes**
 
