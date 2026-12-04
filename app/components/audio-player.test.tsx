@@ -1450,8 +1450,6 @@ test("now playing add-to-playlist sheet constrains the menu so New playlist stay
 
   await user.click(screen.getByLabelText("Open full player"));
   const nowPlaying = await screen.findByTestId("player-now-playing-sheet");
-  expect(nowPlaying.className).toContain("max-h-[85vh]");
-  expect(nowPlaying.className).not.toContain("overflow-y-auto");
 
   await user.click(within(nowPlaying).getByLabelText("Add to playlist"));
 
@@ -2817,4 +2815,102 @@ test("admin opening now playing refreshes offline track status", async () => {
   await waitFor(() => {
     expect(offlineTrackStatusState.refresh).toHaveBeenCalled();
   });
+});
+
+function setPageVisibility(state: "hidden" | "visible") {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+test("full player: modal dialog with record peek, morph ring and seeking, closed by every path with focus back on the mini player", async () => {
+  const user = userEvent.setup();
+  const { audioEl } = await renderPlayer();
+  setProgress(audioEl, 64, 168);
+  Object.defineProperty(audioEl, "readyState", {
+    configurable: true,
+    value: HTMLMediaElement.HAVE_METADATA,
+  });
+  audioEl.dispatchEvent(new Event("loadedmetadata"));
+  audioEl.dispatchEvent(new Event("timeupdate"));
+
+  const opener = screen.getByLabelText("Open full player");
+  await user.click(opener);
+  const sheet = await screen.findByRole("dialog", { name: "Now playing" });
+  expect(sheet).toHaveAttribute("aria-modal", "true");
+
+  // Paused: the disc is tucked behind the cover, nothing spins, no ring yet.
+  const disc = within(sheet).getByTestId("record-disc");
+  expect(disc).toHaveAttribute("data-out", "false");
+  expect(disc).toHaveAttribute("data-spinning", "false");
+  expect(within(sheet).queryByTestId("play-ring")).toBeNull();
+
+  // The progress bar is a slider with value text; arrows seek +-5 s, Page Down -30 s.
+  const slider = within(sheet).getByRole("slider", { name: "Seek" });
+  await waitFor(() => expect(slider).toHaveAttribute("aria-valuetext", "1:04 of 2:48"));
+  slider.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(audioEl.currentTime).toBe(69);
+  await user.keyboard("{PageDown}");
+  expect(audioEl.currentTime).toBe(39);
+
+  // Playback starts: the disc slides out and spins, and the play button rings once.
+  audioEl.dispatchEvent(new Event("play"));
+  setPaused(audioEl, false);
+  await waitFor(() => expect(disc).toHaveAttribute("data-spinning", "true"));
+  expect(disc).toHaveAttribute("data-out", "true");
+  expect(within(sheet).getAllByTestId("play-ring")).toHaveLength(1);
+
+  // A hidden page stops the spin; it resumes only when playing and visible.
+  act(() => setPageVisibility("hidden"));
+  expect(disc).toHaveAttribute("data-spinning", "false");
+  act(() => setPageVisibility("visible"));
+  expect(disc).toHaveAttribute("data-spinning", "true");
+
+  // Pausing stops the spin and keeps the disc out.
+  await user.click(within(sheet).getByRole("button", { name: "Pause" }));
+  setPaused(audioEl, true);
+  audioEl.dispatchEvent(new Event("pause"));
+  await waitFor(() => expect(disc).toHaveAttribute("data-spinning", "false"));
+  expect(disc).toHaveAttribute("data-out", "true");
+
+  // Every close path returns to the mini player, and reopening resets the disc.
+  const closers: Array<(open: HTMLElement) => Promise<void> | void> = [
+    () => user.keyboard("{Escape}"),
+    (open) => user.click(within(open).getByRole("button", { name: "Close" })),
+    (open) => {
+      const handle = within(open).getByRole("button", { name: "Close" }).parentElement!;
+      fireEvent.pointerDown(handle, { clientY: 100, isPrimary: true });
+      fireEvent.pointerMove(handle, { clientY: 260, isPrimary: true });
+      fireEvent.pointerUp(handle, { clientY: 260, isPrimary: true });
+    },
+    () => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    },
+  ];
+  for (const [i, close] of closers.entries()) {
+    if (i > 0) await user.click(opener);
+    const open = await screen.findByRole("dialog", { name: "Now playing" });
+    if (i > 0) {
+      expect(within(open).getByTestId("record-disc")).toHaveAttribute("data-out", "false");
+    }
+    await close(open);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Now playing" })).toBeNull());
+    expect(opener).toHaveFocus();
+  }
+});
+
+test("full player: a track-actions sheet opens above it and the back press closes that sheet first", async () => {
+  const user = userEvent.setup();
+  await renderPlayer();
+
+  await user.click(screen.getByLabelText("Open full player"));
+  const sheet = await screen.findByTestId("player-now-playing-sheet");
+  await user.click(within(sheet).getByLabelText("More actions"));
+  await screen.findByRole("dialog", { name: "Track actions" });
+
+  act(() => {
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Track actions" })).toBeNull());
+  expect(screen.getByTestId("player-now-playing-sheet")).toHaveAttribute("data-state", "open");
 });

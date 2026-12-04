@@ -777,4 +777,86 @@ test.describe("Player / Queue", () => {
     await expect(page.getByText("Add to Queue")).toBeVisible();
     await expect(page.getByText("Track Details")).toBeVisible();
   });
+
+  test("full player opens from the mini player, fits 320px, and closes by handle swipe and back", async ({
+    page,
+    login,
+    insertNewTrack,
+  }) => {
+    const user = await login();
+    const track = await insertNewTrack({ title: "Full Player Track" }, user.id);
+    await testPrisma.trackAudioFile.create({
+      data: {
+        trackId: track.id,
+        serviceId: track.serviceId,
+        objectKey: "audio/test-full-player.mp3",
+        format: "mp3",
+        mimeType: "audio/mpeg",
+      },
+    });
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await playTrackFromLibrary(page, "Full Player Track");
+    await dismissOverlays(page);
+
+    const miniBar = page.getByTestId("player-mini-bar");
+    await expect(miniBar).toBeVisible({ timeout: 10000 });
+    await miniBar.getByLabel("Open full player").click();
+
+    const sheet = page.getByRole("dialog", { name: "Now playing" });
+    await expect(sheet).toBeVisible({ timeout: 5000 });
+
+    // Contents: the record disc sits behind the cover, the progress bar is a slider, and the
+    // play button is 64px.
+    await expect(sheet.getByTestId("record-disc")).toBeAttached();
+    await expect(sheet.getByRole("slider", { name: "Seek" })).toBeVisible();
+    const playBox = await sheet.getByRole("button", { name: /^(Play|Pause)$/ }).boundingBox();
+    expect(Math.round(playBox!.width)).toBe(64);
+
+    // Nothing is clipped at 320px: every control and the cover sit inside the viewport, and the
+    // sheet does not scroll sideways (the spinning disc must not widen it).
+    const clipped = await sheet.evaluate(
+      (el) =>
+        [...el.querySelectorAll("button, a, [role=slider], img")]
+          .filter((node) => (node as HTMLElement).offsetParent !== null)
+          .map((node) => node.getBoundingClientRect())
+          .filter(
+            (rect) => rect.width > 0 && (rect.left < -0.5 || rect.right > window.innerWidth + 0.5),
+          ).length,
+    );
+    expect(clipped).toBe(0);
+    expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(0);
+
+    // Swipe down on the handle closes it and returns focus to the mini player.
+    const handle = sheet.getByRole("button", { name: "Close" });
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + 200, { steps: 8 });
+    await page.mouse.up();
+    await expect(sheet).toBeHidden({ timeout: 5000 });
+    await expect(miniBar.getByLabel("Open full player")).toBeFocused();
+
+    // A plain tap on the handle closes it as well.
+    await miniBar.getByLabel("Open full player").click();
+    await expect(sheet).toBeVisible({ timeout: 5000 });
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toBeHidden({ timeout: 5000 });
+
+    // The system back button closes it too.
+    await miniBar.getByLabel("Open full player").click();
+    await expect(sheet).toBeVisible({ timeout: 5000 });
+    await page.goBack();
+    await expect(sheet).toBeHidden({ timeout: 5000 });
+    await expect(miniBar).toBeVisible();
+
+    // Following the title link closes the player and navigates; back returns to the library.
+    await miniBar.getByLabel("Open full player").click();
+    await expect(sheet).toBeVisible({ timeout: 5000 });
+    await sheet.getByRole("link", { name: "Full Player Track" }).click();
+    await expect(page).toHaveURL(new RegExp(`/library/${track.id}$`), { timeout: 10000 });
+    await expect(sheet).toBeHidden({ timeout: 5000 });
+    await page.goBack();
+    await expect(page).toHaveURL(/\/library$/, { timeout: 10000 });
+  });
 });
