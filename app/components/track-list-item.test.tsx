@@ -253,15 +253,12 @@ beforeEach(() => {
   partyState.current = null;
 });
 
-test("shows Archiving when the track has no audio", () => {
-  renderTrackListItem();
-
+test("shows Archiving for missing audio, or the deleted-video label when deleted", () => {
+  const archiving = renderTrackListItem();
   expect(screen.getByText("Archiving")).toBeDefined();
-});
+  archiving.unmount();
 
-test("hides Archiving when the missing audio is a deleted video", () => {
   renderTrackListItem({ isDeleted: true });
-
   expect(screen.queryByText("Archiving")).toBeNull();
   expect(screen.getByText(/Deleted from YouTube/)).toBeDefined();
 });
@@ -306,8 +303,8 @@ test("hides add to library when the track is already saved", () => {
   expect(screen.queryByRole("button", { name: "Add to library" })).toBeNull();
 });
 
-test("renders itemActions render prop when provided", () => {
-  renderTrackListItem({
+test("renders itemActions when provided and omits them otherwise", () => {
+  const withActions = renderTrackListItem({
     itemActions: ({ trackId, isInLibrary, isDeleted }) => (
       <span data-testid="custom-action">
         {trackId}-{isInLibrary ? "lib" : "nolib"}-{isDeleted ? "del" : "ok"}
@@ -318,12 +315,17 @@ test("renders itemActions render prop when provided", () => {
   const el = screen.getByTestId("custom-action");
   expect(el).toBeDefined();
   expect(el.textContent).toBe("track-1-lib-ok");
+  withActions.unmount();
+
+  renderTrackListItem();
+  expect(screen.getByText("Test Song")).toBeDefined();
+  expect(screen.queryByTestId("custom-action")).toBeNull();
 });
 
-test("itemActions receives correct props when track is deleted", () => {
+test("itemActions receives the right props for deleted and undefined-library tracks", () => {
   let captured: { trackId: string; isInLibrary: boolean; isDeleted: boolean } | null = null;
 
-  renderTrackListItem({
+  const deleted = renderTrackListItem({
     track: { ...mockTrack, isInUserLibrary: false },
     index: 2,
     isDeleted: true,
@@ -332,18 +334,15 @@ test("itemActions receives correct props when track is deleted", () => {
       return <span data-testid="deleted-action">deleted</span>;
     },
   });
-
   expect(screen.getByTestId("deleted-action")).toBeDefined();
   expect(captured).toEqual({
     trackId: "track-1",
     isInLibrary: false,
     isDeleted: true,
   });
-});
+  deleted.unmount();
 
-test("itemActions receives correct props when isInUserLibrary is undefined", () => {
-  let captured: { trackId: string; isInLibrary: boolean; isDeleted: boolean } | null = null;
-
+  captured = null;
   renderTrackListItem({
     track: { ...mockTrack, isInUserLibrary: undefined },
     itemActions: (props) => {
@@ -351,19 +350,9 @@ test("itemActions receives correct props when isInUserLibrary is undefined", () 
       return <span data-testid="nolib-action">nolib</span>;
     },
   });
-
   expect(screen.getByTestId("nolib-action")).toBeDefined();
   expect(captured!.isInLibrary).toBe(false);
   expect(captured!.isDeleted).toBe(false);
-});
-
-test("does not render itemActions when not provided", () => {
-  renderTrackListItem();
-
-  // Track title should still render
-  expect(screen.getByText("Test Song")).toBeDefined();
-  // No data-testid elements from our render prop
-  expect(screen.queryByTestId("custom-action")).toBeNull();
 });
 
 test("shows Add to Playlist when playlists is an empty array", async () => {
@@ -953,19 +942,17 @@ test("listRole listitem exposes contextual row aria-label", () => {
   ).toBeDefined();
 });
 
-test('renders "Downloaded" badge when offlineStorageKind is downloaded', () => {
-  renderTrackListItem({ offlineStorageKind: "downloaded" });
+test("renders the matching storage badge for each offlineStorageKind", () => {
+  const downloaded = renderTrackListItem({ offlineStorageKind: "downloaded" });
   expect(screen.getByText("Downloaded")).toBeDefined();
   expect(screen.queryByText("Auto-cached")).toBeNull();
-});
+  downloaded.unmount();
 
-test('renders "Auto-cached" badge when offlineStorageKind is auto-cached', () => {
-  renderTrackListItem({ offlineStorageKind: "auto-cached" });
+  const cached = renderTrackListItem({ offlineStorageKind: "auto-cached" });
   expect(screen.getByText("Auto-cached")).toBeDefined();
   expect(screen.queryByText("Downloaded")).toBeNull();
-});
+  cached.unmount();
 
-test("renders no storage badge when offlineStorageKind is undefined", () => {
   renderTrackListItem();
   expect(screen.queryByText("Downloaded")).toBeNull();
   expect(screen.queryByText("Auto-cached")).toBeNull();
