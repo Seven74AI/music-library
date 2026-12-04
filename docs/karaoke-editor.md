@@ -1,6 +1,6 @@
 # Karaoke Editor
 
-How the karaoke editor behaves **today**. This is the source of truth for agents and humans working on the editor: tickets describe a change, this doc describes the result.
+How the karaoke editor behaves. This is the source of truth for agents and humans working on the editor: tickets describe a change, this doc describes the result.
 
 > **Keeping this doc current.** Any change that alters a behaviour described here updates this doc in the same pull request. Tickets point at sections of this doc instead of restating behaviour, so a ticket written before your change never overrides what this doc says. If code and doc disagree, treat it as a bug in one of them and say which.
 
