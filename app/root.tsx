@@ -30,7 +30,9 @@ import { BottomNav } from "./components/bottom-nav.tsx";
 import { DesktopNav } from "./components/desktop-nav.tsx";
 import { RootErrorBoundary } from "./components/root-error-boundary.tsx";
 import { OfflineStatusBanner } from "./components/offline/offline-status-banner.tsx";
+import { PageVisibilityAttribute } from "./components/page-visibility-attribute.tsx";
 import { PullToRefreshProvider } from "./components/pull-to-refresh.tsx";
+import { RevealProvider } from "./hooks/use-row-reveal.tsx";
 import { EpicProgress } from "./components/progress-bar.tsx";
 import { RouteHydrateFallback } from "./components/route-hydrate-fallback.tsx";
 import { href as iconsHref } from "./components/ui/icon.tsx";
@@ -371,8 +373,11 @@ function ShellLayout() {
 
       <div className={`flex flex-1 flex-col ${roomChromeScrollClearance}`} id="main-content">
         <div className="container">
+          <PageVisibilityAttribute />
           <PullToRefreshProvider>
-            <Outlet />
+            <RevealProvider>
+              <Outlet />
+            </RevealProvider>
           </PullToRefreshProvider>
         </div>
       </div>

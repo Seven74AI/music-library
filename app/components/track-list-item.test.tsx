@@ -1003,3 +1003,35 @@ test("calls onOfflineDownloadChange after a successful offline remove from the m
     expect(onOfflineDownloadChange).toHaveBeenCalledTimes(1);
   });
 });
+
+test("current track row shows brand-ink title, Now playing text and bars that follow playback", () => {
+  mockPlayerState = {
+    ...mockPlayerState,
+    currentTrack: playableTrack as FullTrack,
+    isPlaying: true,
+  };
+  const { unmount } = renderTrackListItem({ track: playableTrack });
+
+  expect(screen.getByText("Test Song").className).toContain("text-brand-ink");
+  expect(screen.getByText("Now playing")).toBeDefined();
+  const bars = screen.getByTestId("now-playing-bars");
+  expect(bars.getAttribute("aria-hidden")).toBe("true");
+  expect(bars.getAttribute("data-playing")).toBe("true");
+  unmount();
+
+  // Paused: the bars stay and freeze.
+  mockPlayerState = { ...mockPlayerState, isPlaying: false };
+  const paused = renderTrackListItem({ track: playableTrack });
+  expect(screen.getByTestId("now-playing-bars").getAttribute("data-playing")).toBe("false");
+  paused.unmount();
+
+  // Another track playing: no brand ink, no bars, no announcement.
+  mockPlayerState = {
+    ...mockPlayerState,
+    currentTrack: { ...playableTrack, id: "other" } as FullTrack,
+  };
+  renderTrackListItem({ track: playableTrack });
+  expect(screen.getByText("Test Song").className).not.toContain("text-brand-ink");
+  expect(screen.queryByTestId("now-playing-bars")).toBeNull();
+  expect(screen.queryByText("Now playing")).toBeNull();
+});
