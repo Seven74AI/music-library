@@ -10,6 +10,8 @@ import {
 } from "react";
 import { Link, useFetcher } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider";
+import { NowPlayingBars } from "#app/components/now-playing-bars";
+import { useRowReveal } from "#app/hooks/use-row-reveal";
 import { FlagForReviewDialog } from "#app/components/flag-for-review-dialog.tsx";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
 import { Button } from "#app/components/ui/button";
@@ -390,6 +392,7 @@ export const TrackListItem = memo(function TrackListItem({
     ? currentTrack?.id === track.id && currentIndex === index
     : currentTrack?.id === track.id;
   const showPauseIcon = isCurrentTrack && isPlaying;
+  const reveal = useRowReveal(index);
 
   const handlePlayTrack = useCallback(() => {
     if (!hasAudioFiles) {
@@ -488,9 +491,9 @@ export const TrackListItem = memo(function TrackListItem({
   return (
     <>
       <div
-        className={`${rowClassName} ${isCurrentTrack ? "bg-primary/5" : ""} ${
+        className={`${rowClassName} ${hasAudioFiles ? "press-feedback" : ""} ${isCurrentTrack ? "bg-primary/5" : ""} ${
           isDeleted ? "opacity-60" : ""
-        }`}
+        } ${reveal.className ?? ""}`}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={hasAudioFiles ? handlePlayTrack : undefined}
@@ -498,9 +501,9 @@ export const TrackListItem = memo(function TrackListItem({
         {...(listRole === "presentation"
           ? {}
           : {
-              "aria-label": `Track ${index + 1}: ${track.title} by ${track.artist.name}${isDeleted ? " (Deleted from YouTube)" : ""}`,
+              "aria-label": `Track ${index + 1}: ${track.title} by ${track.artist.name}${isDeleted ? " (Deleted from YouTube)" : ""}${isCurrentTrack ? ", Now playing" : ""}`,
             })}
-        style={hasAudioFiles ? { cursor: "pointer" } : undefined}
+        style={hasAudioFiles ? { cursor: "pointer", ...reveal.style } : reveal.style}
       >
         {/* Checkbox for bulk selection */}
         {showCheckbox && (
@@ -563,9 +566,14 @@ export const TrackListItem = memo(function TrackListItem({
             {/* Title and Artist */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <div className="min-w-0 truncate font-medium text-sm group-hover:text-foreground transition-colors">
+                <div
+                  className={`min-w-0 truncate font-medium text-sm transition-colors ${
+                    isCurrentTrack ? "text-brand-ink" : "group-hover:text-foreground"
+                  }`}
+                >
                   {track.title}
                 </div>
+                {isCurrentTrack ? <span className="sr-only">Now playing</span> : null}
                 <NotesBadge count={curatorNotesCount} onClick={() => setIsNotesOpen(true)} />
                 {showArchiving ? (
                   <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
@@ -923,6 +931,9 @@ export const TrackListItem = memo(function TrackListItem({
               isDeleted: !!isDeleted,
             })}
         </div>
+
+        {/* Current track: bars at the end of the row; they freeze while paused. */}
+        {isCurrentTrack ? <NowPlayingBars playing={isPlaying} className="mr-1 shrink-0" /> : null}
       </div>
 
       {/*

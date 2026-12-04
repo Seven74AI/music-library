@@ -12,7 +12,10 @@ interface AlbumCardProps {
 
 export function AlbumCard({ id, name, year, trackCount, coverObjectKey }: AlbumCardProps) {
   return (
-    <Link to={`/albums/${id}`} className="group rounded-lg p-3 transition-colors hover:bg-muted/50">
+    <Link
+      to={`/albums/${id}`}
+      className="press-feedback group rounded-lg p-3 transition-colors hover:bg-muted/50"
+    >
       <CoverArt
         seed={{ title: name }}
         src={coverObjectKey ? coverImageUrl(coverObjectKey, albumCardCoverPixelSize) : null}

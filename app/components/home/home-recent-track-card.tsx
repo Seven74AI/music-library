@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
+import { NowPlayingBars } from "#app/components/now-playing-bars.tsx";
 import { TrackThumbnail } from "#app/components/track-thumbnail.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 import { type FullTrack } from "#app/types/frontend/shared.ts";
+import { useRowReveal } from "#app/hooks/use-row-reveal.tsx";
 import { nowPlayingCoverPixelSize } from "#app/utils/cover-image-url.ts";
 import { cn } from "#app/utils/misc.tsx";
 
@@ -12,16 +14,13 @@ type HomeRecentTrackCardProps = {
   playableTracks: FullTrack[];
 };
 
-export function HomeRecentTrackCard({
-  track,
-  index: _index,
-  playableTracks,
-}: HomeRecentTrackCardProps) {
+export function HomeRecentTrackCard({ track, index, playableTracks }: HomeRecentTrackCardProps) {
   const [isHovered, setIsHovered] = useState(false);
   const { currentTrack, isPlaying, pauseTrack, resumeTrack, playPlaylist } = useAudioPlayer();
   const hasAudio = (track.audioFiles?.length ?? 0) > 0;
   const isCurrent = currentTrack?.id === track.id;
   const showPauseIcon = isCurrent && isPlaying;
+  const reveal = useRowReveal(index);
 
   const handlePlay = () => {
     if (!hasAudio) return;
@@ -42,12 +41,17 @@ export function HomeRecentTrackCard({
   return (
     <button
       type="button"
-      className={cn("group w-36 shrink-0 text-left sm:w-40", !hasAudio && "cursor-not-allowed")}
+      className={cn(
+        "press-feedback group w-36 shrink-0 text-left sm:w-40",
+        !hasAudio && "cursor-not-allowed",
+        reveal.className,
+      )}
+      style={reveal.style}
       onClick={handlePlay}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       disabled={!hasAudio}
-      aria-label={`${track.title} by ${track.artist.name}${hasAudio ? "" : " (archiving)"}`}
+      aria-label={`${track.title} by ${track.artist.name}${hasAudio ? "" : " (archiving)"}${isCurrent ? ", Now playing" : ""}`}
     >
       <div className="relative aspect-square overflow-hidden rounded-[10px] bg-muted">
         <TrackThumbnail
@@ -60,6 +64,10 @@ export function HomeRecentTrackCard({
           pixelSize={nowPlayingCoverPixelSize}
           className="h-full w-full"
         />
+
+        {isCurrent ? (
+          <NowPlayingBars playing={isPlaying} chip className="absolute right-1.5 top-1.5 z-10" />
+        ) : null}
 
         {hasAudio ? (
           <div
@@ -82,8 +90,14 @@ export function HomeRecentTrackCard({
       </div>
 
       <div className="mt-2 space-y-0.5">
-        <p className="line-clamp-2 text-sm font-medium leading-snug group-hover:text-primary">
+        <p
+          className={cn(
+            "line-clamp-2 text-sm font-medium leading-snug",
+            isCurrent ? "text-brand-ink" : "group-hover:text-primary",
+          )}
+        >
           {track.title}
+          {isCurrent ? <span className="sr-only"> (Now playing)</span> : null}
         </p>
         <p className="truncate text-xs text-muted-foreground">{track.artist.name}</p>
       </div>

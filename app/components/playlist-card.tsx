@@ -131,7 +131,7 @@ export function PlaylistCard({
       data-variant={variant}
       className={({ isActive }) =>
         cn(
-          "group block rounded-md transition-colors",
+          "press-feedback group block rounded-md transition-colors",
           variant === "list"
             ? "flex items-center gap-3 px-2 py-2 hover:bg-accent/60"
             : "space-y-2 p-1 hover:bg-accent/40",
