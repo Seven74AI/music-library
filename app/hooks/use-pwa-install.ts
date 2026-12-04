@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import {
   dismissInstallPrompt,
   isAndroidDevice,
@@ -13,47 +13,88 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 };
 
+type InstallState = {
+  visible: boolean;
+  deferredPrompt: BeforeInstallPromptEvent | null;
+  isIos: boolean;
+  isAndroid: boolean;
+};
+
+const initialState: InstallState = {
+  visible: false,
+  deferredPrompt: null,
+  isIos: false,
+  isAndroid: false,
+};
+
+// One shared store for every surface (global banner, Home card): dismissal and the
+// captured `beforeinstallprompt` event live here, so dismissing either hides both
+// with no reload. Browser listeners attach once, on first subscription.
+let state = initialState;
+let attached = false;
+const listeners = new Set<() => void>();
+
+function setState(patch: Partial<InstallState>) {
+  state = { ...state, ...patch };
+  for (const listener of listeners) listener();
+}
+
+function refreshVisibility() {
+  setState({
+    visible: shouldShowInstallPrompt({
+      isStandalone: isStandaloneDisplayMode(),
+      dismissed: readInstallPromptDismissed(),
+    }),
+  });
+}
+
+function onBeforeInstallPrompt(event: Event) {
+  event.preventDefault();
+  state = { ...state, deferredPrompt: event as BeforeInstallPromptEvent };
+  refreshVisibility();
+}
+
+function onAppInstalled() {
+  setState({ deferredPrompt: null, visible: false });
+}
+
+function attach() {
+  attached = true;
+  const ua = navigator.userAgent;
+  state = { ...state, isIos: isIosSafari(ua), isAndroid: isAndroidDevice(ua) };
+  refreshVisibility();
+  window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+  window.addEventListener("appinstalled", onAppInstalled);
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  if (!attached) attach();
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+const getSnapshot = () => state;
+const getServerSnapshot = () => initialState;
+
+/** Test-only: drop shared state and listeners so each test starts fresh. */
+export function resetPwaInstallStoreForTests() {
+  if (typeof window !== "undefined") {
+    window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    window.removeEventListener("appinstalled", onAppInstalled);
+  }
+  attached = false;
+  state = initialState;
+  listeners.clear();
+}
+
 export function usePwaInstall() {
-  const [visible, setVisible] = useState(false);
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isIos, setIsIos] = useState(false);
-  const [isAndroid, setIsAndroid] = useState(false);
-
-  useEffect(() => {
-    const ua = navigator.userAgent;
-    setIsIos(isIosSafari(ua));
-    setIsAndroid(isAndroidDevice(ua));
-
-    const updateVisibility = () => {
-      setVisible(
-        shouldShowInstallPrompt({
-          isStandalone: isStandaloneDisplayMode(),
-          dismissed: readInstallPromptDismissed(),
-        }),
-      );
-    };
-
-    updateVisibility();
-
-    const onBeforeInstallPrompt = (event: Event) => {
-      event.preventDefault();
-      setDeferredPrompt(event as BeforeInstallPromptEvent);
-      updateVisibility();
-    };
-
-    const onAppInstalled = () => {
-      setDeferredPrompt(null);
-      setVisible(false);
-    };
-
-    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-    window.addEventListener("appinstalled", onAppInstalled);
-
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-      window.removeEventListener("appinstalled", onAppInstalled);
-    };
-  }, []);
+  const { visible, deferredPrompt, isIos, isAndroid } = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot,
+  );
 
   const dismiss = useCallback(() => {
     try {
@@ -61,7 +102,7 @@ export function usePwaInstall() {
     } catch (error) {
       console.error("Failed to persist PWA install dismiss:", error);
     }
-    setVisible(false);
+    setState({ visible: false });
   }, []);
 
   const install = useCallback(async () => {
@@ -70,18 +111,17 @@ export function usePwaInstall() {
     try {
       await deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
-      setDeferredPrompt(null);
+      setState({ deferredPrompt: null });
 
       if (outcome === "accepted") {
-        setVisible(false);
+        setState({ visible: false });
         return true;
       }
 
       return false;
     } catch (error) {
       console.error("PWA install prompt failed:", error);
-      setDeferredPrompt(null);
-      setVisible(false);
+      setState({ deferredPrompt: null, visible: false });
       return false;
     }
   }, [deferredPrompt]);
