@@ -56,6 +56,11 @@ If the dev server is down, start `npm run dev:youtube-mocks` after loading Node 
 
 ### Pull requests
 
+Two kinds of run open pull requests here. Check which kind this run is before following the rules below.
+
+- **Agent-harness build** (the agent harness started the run): follow the harness prompt instead of the rules below. Open the pull request ready for review, not as a draft, because the harness ignores drafts. Review feedback comes from an automated reviewer. Act on a review comment whose last line is `harness-verdict: request_changes` by pushing a new commit to the same branch.
+- **Cursor's own automation** (a scheduled or daily Cursor run the agent harness did not start): follow the rules below.
+
 Open at most one pull request per run. Leave it as a draft. Do not merge.
 
 If the task says not to open a pull request, stop after the report. The scheduled application-security review is one of those tasks. It stores findings in automation memory and does not open a pull request.
