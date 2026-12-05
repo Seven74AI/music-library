@@ -1,15 +1,17 @@
 import * as setCookieParser from "set-cookie-parser";
-import * as jestDomMatchers from "@testing-library/jest-dom/matchers";
 import { expect } from "vitest";
-import { sessionKey } from "#app/utils/auth.server.ts";
-import { prisma } from "#app/utils/db.server.ts";
-import { authSessionStorage } from "#app/utils/session.server.ts";
-import { type ToastInput, toastSessionStorage, toastKey } from "#app/utils/toast.server.ts";
-import { convertSetCookieToCookie } from "#tests/utils.ts";
+import { type ToastInput } from "#app/utils/toast.server.ts";
 
-// Register jest-dom matchers manually
-// @testing-library/jest-dom v7's vitest types aren't compatible with vitest 5 yet
-expect.extend(jestDomMatchers as any);
+// This file runs before every test file, so it must stay cheap to import.
+// jest-dom is only registered where there is a DOM, and the server modules the
+// session/toast matchers need (auth, Prisma, session storage) are imported
+// inside those matchers, so only the tests that call them pay for loading them.
+if (typeof document !== "undefined") {
+  // Register jest-dom matchers manually
+  // @testing-library/jest-dom v7's vitest types aren't compatible with vitest 5 yet
+  const jestDomMatchers = await import("@testing-library/jest-dom/matchers");
+  expect.extend(jestDomMatchers as any);
+}
 
 expect.extend({
   toHaveRedirect(response: unknown, redirectTo?: string) {
@@ -90,6 +92,11 @@ expect.extend({
       };
     }
 
+    const { sessionKey } = await import("#app/utils/auth.server.ts");
+    const { prisma } = await import("#app/utils/db.server.ts");
+    const { authSessionStorage } = await import("#app/utils/session.server.ts");
+    const { convertSetCookieToCookie } = await import("#tests/utils.ts");
+
     const authSession = await authSessionStorage.getSession(
       convertSetCookieToCookie(sessionSetCookie),
     );
@@ -125,6 +132,9 @@ expect.extend({
         message: () => `en_toast set-cookie header was${this.isNot ? "" : " not"} defined`,
       };
     }
+
+    const { toastSessionStorage, toastKey } = await import("#app/utils/toast.server.ts");
+    const { convertSetCookieToCookie } = await import("#tests/utils.ts");
 
     const toastSession = await toastSessionStorage.getSession(
       convertSetCookieToCookie(toastSetCookie),

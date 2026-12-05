@@ -1,4 +1,4 @@
-import { faker } from "@faker-js/faker";
+import { randomUUID } from "node:crypto";
 import { HttpResponse, http, type HttpHandler } from "msw/http";
 import { requireHeader, writeEmail } from "./utils.ts";
 
@@ -12,7 +12,7 @@ export const handlers: Array<HttpHandler> = [
     const email = await writeEmail(body);
 
     return json({
-      id: faker.string.uuid(),
+      id: randomUUID(),
       from: email.from,
       to: email.to,
       created_at: new Date().toISOString(),
