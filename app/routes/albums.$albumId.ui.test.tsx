@@ -23,6 +23,35 @@ const dialogAlbum = vi.hoisted(() => ({
   current: null as { coverImageId?: string | null } | null,
 }));
 
+const player = vi.hoisted(() => ({
+  currentTrack: null,
+  currentIndex: -1,
+  isPlaying: false,
+  isBuffering: false,
+  playTrack: vi.fn(),
+  pauseTrack: vi.fn(),
+  resumeTrack: vi.fn(),
+  playNextTrack: vi.fn(),
+  addToUpNext: vi.fn(),
+  addToQueue: vi.fn(),
+}));
+
+const toastMock = vi.hoisted(() => vi.fn());
+
+vi.mock("#app/components/audio-player-provider.tsx", () => ({
+  useAudioPlayer: () => player,
+}));
+
+vi.mock("#app/components/ui/use-toast.ts", () => ({
+  toast: toastMock,
+}));
+
+vi.mock("#app/components/track-list-item.tsx", () => ({
+  TrackListItem: ({ track }: { track: { title: string } }) => (
+    <div role="listitem">{track.title}</div>
+  ),
+}));
+
 vi.mock("#app/utils/user.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/utils/user.ts")>();
   return {
@@ -63,10 +92,48 @@ const loaderData = {
     artist: { id: "artist-1", name: "Album Artist" },
     coverImageId: null as string | null,
     coverImage: null as { objectKey: string } | null,
-    tracks: [],
+    tracks: [] as AlbumTrack[],
   },
   playlists: [],
 };
+
+type AlbumTrack = {
+  id: string;
+  title: string;
+  duration: number | null;
+  createdAt: Date;
+  serviceUrl: string | null;
+  artist: { id: string; name: string };
+  coverImage: { objectKey: string } | null;
+  service: null;
+  audioFiles: Array<{ id: string; format: string | null; objectKey: string }>;
+  isInUserLibrary: boolean;
+  userTrackCreatedAt: string;
+};
+
+function albumTrack(id: string, playable = true): AlbumTrack {
+  return {
+    id,
+    title: `Song ${id}`,
+    duration: 180,
+    createdAt: new Date("2024-01-01"),
+    serviceUrl: null,
+    artist: { id: "artist-1", name: "Album Artist" },
+    coverImage: null,
+    service: null,
+    audioFiles: playable ? [{ id: `af-${id}`, format: "mp3", objectKey: `audio/${id}.mp3` }] : [],
+    isInUserLibrary: false,
+    userTrackCreatedAt: "2024-01-01T00:00:00.000Z",
+  };
+}
+
+function withTracks(tracks: AlbumTrack[]): typeof loaderData {
+  return { ...loaderData, album: { ...loaderData.album, tracks } };
+}
+
+function queuedIds(spy: ReturnType<typeof vi.fn>) {
+  return spy.mock.calls.map(([track]) => (track as { id: string }).id);
+}
 
 function userWith(role: string, canEdit: boolean): MockUser {
   return {
@@ -106,6 +173,10 @@ function renderAlbum(data: typeof loaderData = loaderData) {
 beforeEach(() => {
   userState.current = undefined;
   dialogAlbum.current = null;
+  player.playNextTrack.mockClear();
+  player.addToUpNext.mockClear();
+  player.addToQueue.mockClear();
+  toastMock.mockClear();
 });
 
 test("passes the CoverImage id into the editor, not the object key", () => {
@@ -194,4 +265,75 @@ test("hides Flag for review from listeners", () => {
 
   expect(screen.queryByRole("button", { name: /edit album/i })).toBeNull();
   expect(screen.queryByRole("button", { name: /flag for review/i })).toBeNull();
+});
+
+test("shows bulk queue actions to any viewer only when the album has tracks", async () => {
+  const user = userEvent.setup();
+  const { unmount } = renderAlbum();
+
+  expect(screen.queryByRole("button", { name: "Add to up next" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "More queue actions" })).toBeNull();
+  unmount();
+
+  renderAlbum(withTracks([albumTrack("t1")]));
+
+  expect(screen.getByRole("button", { name: "Add to up next" })).toBeDefined();
+  await user.click(screen.getByRole("button", { name: "More queue actions" }));
+  const menu = await screen.findByRole("menu");
+  expect(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Play next", "Add to up next", "Add to queue"]);
+});
+
+test("queues the album's playable tracks in order after confirming, skipping tracks without audio", async () => {
+  const user = userEvent.setup();
+  renderAlbum(withTracks([albumTrack("t1"), albumTrack("t2", false), albumTrack("t3")]));
+
+  await user.click(screen.getByRole("button", { name: "Add to up next" }));
+  let dialog = await screen.findByRole("alertdialog");
+  expect(
+    within(dialog).getByText(/add to up next all playable tracks from "Flagged Album"\?/),
+  ).toBeDefined();
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(player.addToUpNext).not.toHaveBeenCalled();
+  expect(toastMock).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "Add to up next" }));
+  dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Add to up next" }));
+
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(queuedIds(player.addToUpNext)).toEqual(["t1", "t3"]);
+  expect(toastMock).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      description: "2 track(s) add to up next (1 skipped — no audio)",
+      variant: "success",
+    }),
+  );
+
+  await user.click(screen.getByRole("button", { name: "More queue actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Add to queue" }));
+  dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Add to queue" }));
+
+  expect(queuedIds(player.addToQueue)).toEqual(["t1", "t3"]);
+  expect(toastMock).toHaveBeenLastCalledWith(
+    expect.objectContaining({ description: "2 track(s) add to queue (1 skipped — no audio)" }),
+  );
+  expect(player.playNextTrack).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "More queue actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Play next" }));
+  dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Play next" }));
+
+  // Play next front-inserts, so the album is fed in reverse to land in order.
+  expect(queuedIds(player.playNextTrack)).toEqual(["t3", "t1"]);
+  expect(toastMock).toHaveBeenLastCalledWith(
+    expect.objectContaining({ description: "2 track(s) play next (1 skipped — no audio)" }),
+  );
 });
