@@ -231,9 +231,9 @@ shadcn components (`Button`, `Card`, `Dialog`, `Sheet`, `DropdownMenu`, `Toast`,
   - A `{components.mini-player-mobile.background}` card floating above the bottom nav.
   - It holds a cover (40 px), the title, now-playing bars and a 44 px play/pause button.
   - On desktop (`md` and up), it stays the full-width bottom bar with an indigo play button and progress bar.
-- **Full player sheet.** Opens from the mini player.
+- **Full player sheet.** Opens from the mini player. It is anchored to the bottom with `{rounded.sheet}` top corners and is as tall as its content, capped at 85% of the viewport height.
   - Contents: a grab handle, the cover at `{rounded.cover-lg}` with the record disc behind it, the title in `{typography.player-title}`, the artist, the progress bar, and a 64 px play button with previous and next on either side.
-- **Record disc.** A vinyl disc in `{colors.vinyl}` with grooves in `{colors.vinyl-groove}` and an indigo centre label. It sits behind the full-player cover and slides out to the right by about 35% of the cover width while playing.
+- **Record disc.** A vinyl disc in `{colors.vinyl}` with grooves in `{colors.vinyl-groove}` and an indigo centre label. It sits behind the cover in the full player and on the desktop bar, slides out to the right by about 35% of the cover width while playing, and slides back behind the cover when paused.
 - **Progress bar.**
   - The track is `{components.progress-bar.height-mobile}` on mobile and `{components.progress-bar.height-desktop}` on desktop, with an indigo fill.
   - On mobile the 18 px thumb is always visible.

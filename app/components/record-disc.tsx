@@ -3,25 +3,53 @@ import { cn } from "#app/utils/misc.tsx";
 import { useEffect, useState } from "react";
 
 type RecordDiscProps = {
-  /** Audio is playing. The disc slides out on the first play and spins while this stays true. */
+  /** Audio is playing. The disc is out and spins while true; it slides back when false. */
   playing: boolean;
+  /** Slid out from behind the cover (from the stage). */
+  out: boolean;
   className?: string;
 };
 
-/**
- * Vinyl disc behind the full-player cover (DESIGN.md > Record disc, EXPERIENCE.md > Motion >
- * Record peek). Size it like the cover: it slides out to the right by 35% of its own width over
- * 450 ms when playback starts, then spins 360° per 2.6 s. Pausing stops the spin where it is and
- * keeps the disc out; the page being hidden stops it too. The component unmounts with the sheet,
- * so closing resets it. Reduced motion (CSS) shows it already out, without spin.
- */
-export function RecordDisc({ playing, className }: RecordDiscProps) {
-  const pageVisible = usePageVisible();
-  const [out, setOut] = useState(playing);
+/** Out while playing, but tucked in for the first frame so a disc that mounts mid-playback slides. */
+function useRecordOut(playing: boolean) {
+  const [mounted, setMounted] = useState(false);
   useEffect(() => {
-    if (playing) setOut(true);
-  }, [playing]);
+    const frame = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return playing && mounted;
+}
 
+type RecordStageProps = Omit<React.HTMLAttributes<HTMLDivElement>, "children"> & {
+  playing: boolean;
+  /** The cover; it sits above the disc. */
+  children: React.ReactNode;
+};
+
+/**
+ * A cover with its record disc. The stage carries `data-record-out` with the disc, so callers make
+ * room for the peek only while the disc is out (e.g. `data-[record-out=true]:…` classes): a tucked
+ * disc reserves no space and the cover stays where it would be without one.
+ */
+export function RecordStage({ playing, className, children, ...props }: RecordStageProps) {
+  const out = useRecordOut(playing);
+  return (
+    <div {...props} data-record-out={out ? "true" : "false"} className={cn("relative", className)}>
+      <RecordDisc playing={playing} out={out} />
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Vinyl disc behind a player cover (full player and desktop bar; DESIGN.md > Record disc,
+ * EXPERIENCE.md > Motion > Record peek). Size it like the cover: while playing it slides out to
+ * the right by 35% of its own width over 450 ms and spins 360° per 2.6 s. Pausing stops the spin
+ * where it is and slides the disc back behind the cover; the page being hidden stops the spin
+ * too. Reduced motion (CSS) moves it without a transition and never spins it.
+ */
+function RecordDisc({ playing, out, className }: RecordDiscProps) {
+  const pageVisible = usePageVisible();
   return (
     <div
       aria-hidden="true"
