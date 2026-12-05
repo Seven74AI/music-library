@@ -59,6 +59,7 @@ import {
   getUnreadNotificationCount,
 } from "./utils/notifications.server.ts";
 import { type Theme, getTheme } from "./utils/theme.server.ts";
+import { getThemeRootStyle } from "./utils/theme.ts";
 import { makeTimings, time } from "./utils/timing.server.ts";
 import { getToast } from "./utils/toast.server.ts";
 import { useOptionalUser } from "./utils/user.ts";
@@ -217,8 +218,14 @@ function Document({
 }) {
   const allowIndexing = ENV.ALLOW_INDEXING !== "false";
   return (
-    <html lang="en" className={`${theme} h-full overflow-x-hidden`}>
+    <html
+      lang="en"
+      className={`${theme} h-full overflow-x-hidden`}
+      style={getThemeRootStyle(theme)}
+    >
       <head>
+        {/* In <head>, ahead of the stylesheet, so the canvas is themed from the first paint (#601). */}
+        <meta name="color-scheme" content={theme} />
         <ClientHintCheck nonce={nonce} />
         <Meta />
         <meta charSet="utf-8" />

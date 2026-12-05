@@ -18,7 +18,10 @@
  * `'unsafe-inline'` grant is removed from the element context:
  * - `style-src-elem 'self'` allows only external same-origin stylesheets (Tailwind
  *   output via `<Links>`). Injected `<style>` blocks — the vector for CSS-based
- *   data exfiltration through attribute selectors — are blocked outright.
+ *   data exfiltration through attribute selectors — are blocked outright, except
+ *   the one fixed rule `@epic-web/client-hints` injects to hide the page while it
+ *   reloads with corrected hints, allowed by its exact sha256 hash. Without it the
+ *   wrong-theme page flashes before that reload (issue #601).
  * - `style-src-attr 'unsafe-inline'` keeps React's dynamic inline `style={}`
  *   attributes working (progress-bar widths, CSS custom properties, sticky
  *   offsets). Style *attributes* cannot execute JavaScript, so the residual
@@ -28,11 +31,14 @@
  * `<base>`-tag injection vectors, neither of which the app uses.
  */
 
+/** `html { visibility: hidden !important; }`, injected by the client-hint check script. */
+const CLIENT_HINT_HIDE_STYLE_HASH = "'sha256-+2qS6XQ82OamTCX66U6CMBz661xUEBJSTOZkMkbpB8s='";
+
 const DIRECTIVES = {
   "default-src": "'none'",
   "script-src": "'strict-dynamic'",
   "worker-src": "'self'",
-  "style-src-elem": "'self'",
+  "style-src-elem": `'self' ${CLIENT_HINT_HIDE_STYLE_HASH}`,
   "style-src-attr": "'unsafe-inline'",
   "img-src": "'self' data: blob: https://i.ytimg.com https://img.youtube.com",
   "connect-src": "'self' https://*.ingest.sentry.io https://*.ingest.us.sentry.io",
