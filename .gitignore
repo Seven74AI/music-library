@@ -19,6 +19,7 @@ data.db*
 !/tests/fixtures/uploaded/audio/
 /tests/fixtures/openimg/
 /coverage
+/.vitest
 
 /other/cache.db
 
