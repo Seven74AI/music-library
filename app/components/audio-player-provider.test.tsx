@@ -983,6 +983,64 @@ test("playNextTrack on cold start cues track as current without autoplay", async
   expect(screen.getByTestId("wants-autoplay").textContent).toBe("false");
 });
 
+function batchTrack(id: string, playable = true): FullTrack {
+  return {
+    ...playableTrack,
+    id,
+    title: id,
+    audioFiles: playable ? [{ id: `af-${id}`, format: "mp3", objectKey: `audio/${id}.mp3` }] : [],
+  };
+}
+
+const idleBatch = [
+  batchTrack("batch-a"),
+  batchTrack("batch-silent", false),
+  batchTrack("batch-b"),
+  batchTrack("batch-c"),
+];
+const warmBatch = [batchTrack("batch-d"), batchTrack("batch-e")];
+
+function BatchPlayNextProbe() {
+  const { playNextTracks, currentTrack, isPlayerVisible, upNext } = useAudioPlayer();
+
+  return (
+    <>
+      <button type="button" onClick={() => playNextTracks(idleBatch)}>
+        Play first batch next
+      </button>
+      <button type="button" onClick={() => playNextTracks(warmBatch)}>
+        Play second batch next
+      </button>
+      <span data-testid="current-track-id">{currentTrack?.id ?? ""}</span>
+      <span data-testid="player-visible">{String(isPlayerVisible)}</span>
+      <span data-testid="up-next-ids">{upNext.map((track) => track.id).join(",")}</span>
+    </>
+  );
+}
+
+test("batch play next cues the first track from an idle player, then lands later batches in order at the head of Up Next", async () => {
+  const user = userEvent.setup();
+
+  render(
+    <AudioPlayerProvider>
+      <BatchPlayNextProbe />
+    </AudioPlayerProvider>,
+  );
+
+  // Idle: the first playable track is cued (paused) and the rest follow in order;
+  // tracks without audio are skipped. Before #604 only one track survived.
+  await user.click(screen.getByRole("button", { name: "Play first batch next" }));
+  expect(screen.getByTestId("current-track-id").textContent).toBe("batch-a");
+  expect(screen.getByTestId("player-visible").textContent).toBe("true");
+  expect(screen.getByTestId("wants-autoplay").textContent).toBe("false");
+  expect(screen.getByTestId("up-next-ids").textContent).toBe("batch-b,batch-c");
+
+  // Active session: the current track stays and the batch lands, in order, ahead of Up Next.
+  await user.click(screen.getByRole("button", { name: "Play second batch next" }));
+  expect(screen.getByTestId("current-track-id").textContent).toBe("batch-a");
+  expect(screen.getByTestId("up-next-ids").textContent).toBe("batch-d,batch-e,batch-b,batch-c");
+});
+
 test("addToUpNext opens queue-only playback without autoplay when idle", async () => {
   const user = userEvent.setup();
 

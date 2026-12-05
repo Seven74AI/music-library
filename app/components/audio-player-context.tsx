@@ -59,6 +59,12 @@ export interface AudioPlayerContextType {
   removeTrackFromPlaylist: (target: QueueTarget) => void;
   removeCurrentFromQueue: () => void;
   playNextTrack: (track: Track) => void;
+  /**
+   * Play a batch next, keeping its order. From an idle player the first track is
+   * cued as current and the rest follow in Up Next; otherwise the batch lands at
+   * the head of Up Next.
+   */
+  playNextTracks: (tracks: readonly Track[]) => void;
   addToUpNext: (track: Track) => void;
   addToQueue: (track: Track) => void;
   playQueueTrack: (target: QueueTarget) => void;
