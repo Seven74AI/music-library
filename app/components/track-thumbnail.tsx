@@ -1,4 +1,6 @@
+import { useCallback } from "react";
 import { CoverArt } from "#app/components/cover-art.tsx";
+import { cacheCoverInBackground } from "#app/features/offline-storage/cover-cache.client.ts";
 import { useOfflineCoverUrl } from "#app/hooks/use-offline-cover-url.ts";
 import { trackThumbnailPixelSizes } from "#app/utils/cover-image-url.ts";
 import { type CoverRadius } from "#app/utils/generated-cover.ts";
@@ -50,7 +52,19 @@ export function TrackThumbnail({
   className,
 }: TrackThumbnailProps) {
   const requestedPixels = pixelSize ?? trackThumbnailPixelSizes[size];
-  const offlineCoverUrl = useOfflineCoverUrl(coverImage?.objectKey, requestedPixels);
+  const objectKey = coverImage?.objectKey;
+  const offlineCoverUrl = useOfflineCoverUrl(objectKey, requestedPixels);
+
+  // Cache the real artwork for offline once it loads from the network (not the
+  // YouTube thumbnail fallback, and not a blob URL already served from the cache).
+  // Triggered on load so lazy, off-screen rows do not fetch.
+  const isNetworkCover = Boolean(
+    objectKey && offlineCoverUrl && !offlineCoverUrl.startsWith("blob:"),
+  );
+  const cacheLoadedCover = useCallback(() => {
+    if (objectKey) void cacheCoverInBackground(objectKey);
+  }, [objectKey]);
+  const handleLoad = isNetworkCover ? cacheLoadedCover : undefined;
 
   return (
     <CoverArt
@@ -59,6 +73,7 @@ export function TrackThumbnail({
       alt={alt}
       radius={radius}
       loading={loading}
+      onLoad={handleLoad}
       className={cn(sizeClasses[size], className)}
     />
   );

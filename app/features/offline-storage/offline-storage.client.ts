@@ -11,13 +11,12 @@ import {
 } from "./opfs-audio-store.client.ts";
 import { isQueueOnlyOfflineTrack, selectQueueCacheEvictionCandidates } from "./pin-policy.ts";
 import {
+  DEFAULT_QUOTA_HEADROOM_BYTES,
   mergeOfflineTrackRecord,
   toOfflineTrackRecord,
   type OfflineTrackRecord,
   type OfflineTrackSummary,
 } from "./types.ts";
-
-const DEFAULT_QUOTA_HEADROOM_BYTES = 50 * 1024 * 1024;
 
 export class OfflineStorageQuotaError extends Error {
   constructor(message = "Not enough storage space to save this track offline") {
