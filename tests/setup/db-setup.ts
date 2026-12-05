@@ -35,6 +35,24 @@ export function copyBaseDatabaseToWorker() {
   process.env.CACHE_DATABASE_PATH = getWorkerCacheDatabasePath();
 }
 
+/** Global the `@epic-web/remember` singleton store lives under. */
+const REMEMBER_STORE_KEY = "__remember_epic_web";
+
+/**
+ * Disconnect the Prisma client if this test file created one. Reads the
+ * `@epic-web/remember` store directly instead of importing db.server.ts, which
+ * would load the Prisma client into every test file just to close it.
+ */
+export async function disconnectRememberedPrisma() {
+  const store = (globalThis as Record<string, unknown>)[REMEMBER_STORE_KEY] as
+    | Map<string, unknown>
+    | undefined;
+  const remembered = store?.get("prisma") as { $disconnect?: () => Promise<void> } | undefined;
+  if (typeof remembered?.$disconnect === "function") {
+    await remembered.$disconnect();
+  }
+}
+
 // First import: ensure env is set before any app module reads DATABASE_URL.
 copyBaseDatabaseToWorker();
 
@@ -43,8 +61,5 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  const { prisma } = await import("#app/utils/db.server.ts");
-  if (typeof prisma.$disconnect === "function") {
-    await prisma.$disconnect();
-  }
+  await disconnectRememberedPrisma();
 });

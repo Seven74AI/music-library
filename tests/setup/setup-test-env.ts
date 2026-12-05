@@ -4,7 +4,6 @@ import "./db-setup.ts";
 import "#app/utils/env.server.ts";
 // we need these to be imported first 👆
 
-import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi, type MockInstance } from "vitest";
 import { server } from "#tests/mocks/index.ts";
 import "./custom-matchers.ts";
@@ -31,7 +30,13 @@ beforeEach(() => {
 });
 
 afterEach(() => server.resetHandlers());
-afterEach(() => cleanup());
+afterEach(async () => {
+  // Node-environment tests render nothing, so they skip loading React Testing
+  // Library; DOM tests have already imported it, making this import free.
+  if (typeof document === "undefined") return;
+  const { cleanup } = await import("@testing-library/react");
+  cleanup();
+});
 
 export let consoleError: MockInstance<(typeof console)["error"]>;
 export let consoleWarn: MockInstance<(typeof console)["warn"]>;
