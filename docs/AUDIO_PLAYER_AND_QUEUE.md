@@ -178,6 +178,7 @@ Three per-track and bulk actions. Behavior depends on whether the player is alre
 
 - All three actions appear on library and user-playlist track row menus (playable tracks only)
 - Bulk UI on the user-playlist page and the album page (`/albums/:albumId`) exposes all three behind a confirmation dialog; default / primary for "add whole playlist" or "add whole album" is **Add to up next**. Tracks without audio are skipped and counted in the toast
+- Bulk **Play next** keeps the selection's order. Warm: the selection lands at the front of Up Next, in order. Cold: the first track is cued as current (paused) and the rest follow it in Up Next, in order (`playNextTracks` in the provider)
 - Success toasts confirm the action; menu clicks do not trigger row click-to-play
 
 #### 6. **Queue Management**
