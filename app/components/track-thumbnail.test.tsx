@@ -2,8 +2,26 @@
  * @vitest-environment jsdom
  */
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+
+const mockCacheCoverInBackground = vi.fn();
+const mockResolveCachedCoverUrl = vi.fn();
+let mockIsOnline = true;
+vi.mock("#app/features/offline-storage/cover-cache.client.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#app/features/offline-storage/cover-cache.client.ts")>()),
+  cacheCoverInBackground: (...args: unknown[]) => mockCacheCoverInBackground(...args),
+  resolveCachedCoverUrl: (...args: unknown[]) => mockResolveCachedCoverUrl(...args),
+  probeNetworkCover: () => Promise.resolve(false),
+}));
+vi.mock("#app/hooks/use-online-status.ts", () => ({ useOnlineStatus: () => mockIsOnline }));
+
 import { TrackThumbnail } from "./track-thumbnail.tsx";
+
+afterEach(() => {
+  mockCacheCoverInBackground.mockReset();
+  mockResolveCachedCoverUrl.mockReset();
+  mockIsOnline = true;
+});
 
 const base = { title: "Midnight City", artist: "M83" };
 const objectKey = "images/tracks/track-1/cover.jpg";
@@ -112,6 +130,41 @@ test("keeps the generated cover when the real artwork fails to load", () => {
   const real = screen.getByRole("img", { name: "Midnight City" });
   fireEvent.error(real);
   expect(real.className).toContain("opacity-0");
+});
+
+// ── Render-time cover caching for offline ──
+
+test("caches the real cover once it loads, but never the YouTube thumbnail fallback", () => {
+  const { unmount } = render(
+    <TrackThumbnail {...base} coverImage={{ objectKey }} alt="Midnight City" />,
+  );
+  expect(mockCacheCoverInBackground).not.toHaveBeenCalled();
+  fireEvent.load(screen.getByRole("img", { name: "Midnight City" }));
+  expect(mockCacheCoverInBackground).toHaveBeenCalledWith(objectKey);
+  unmount();
+
+  mockCacheCoverInBackground.mockReset();
+  render(
+    <TrackThumbnail
+      {...base}
+      coverImage={null}
+      thumbnailUrl="https://img.youtube.com/vi/x/default.jpg"
+      alt="Thumb"
+    />,
+  );
+  fireEvent.load(screen.getByRole("img", { name: "Thumb" }));
+  expect(mockCacheCoverInBackground).not.toHaveBeenCalled();
+});
+
+test("does not re-cache a cover already served from the offline cache", async () => {
+  mockIsOnline = false;
+  mockResolveCachedCoverUrl.mockResolvedValue("blob:cached-cover");
+  render(<TrackThumbnail {...base} coverImage={{ objectKey }} alt="Midnight City" />);
+
+  const real = await screen.findByRole("img", { name: "Midnight City" });
+  expect(real).toHaveAttribute("src", "blob:cached-cover");
+  fireEvent.load(real);
+  expect(mockCacheCoverInBackground).not.toHaveBeenCalled();
 });
 
 // ── Size and radius ──
