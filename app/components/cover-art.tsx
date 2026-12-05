@@ -47,11 +47,17 @@ export function FadeInImage({
   alt,
   className,
   loading = "lazy",
+  onLoad,
 }: {
   src: string;
   alt: string;
   className?: string;
   loading?: "lazy" | "eager";
+  /**
+   * Called once the artwork has loaded (including an image that was already complete).
+   * Keep it referentially stable: a new identity re-runs the already-complete check.
+   */
+  onLoad?: () => void;
 }) {
   const [state, setState] = useState<{ src: string; status: "loaded" | "failed" } | null>(null);
   const status = state?.src === src ? state.status : "pending";
@@ -60,9 +66,12 @@ export function FadeInImage({
   // so its `load` event may have fired before React attached `onLoad`.
   const imageRef = useCallback(
     (node: HTMLImageElement | null) => {
-      if (node?.complete && node.naturalWidth > 0) setState({ src, status: "loaded" });
+      if (node?.complete && node.naturalWidth > 0) {
+        setState({ src, status: "loaded" });
+        onLoad?.();
+      }
     },
-    [src],
+    [src, onLoad],
   );
 
   return (
@@ -71,7 +80,10 @@ export function FadeInImage({
       src={src}
       alt={alt}
       loading={loading}
-      onLoad={() => setState({ src, status: "loaded" })}
+      onLoad={() => {
+        setState({ src, status: "loaded" });
+        onLoad?.();
+      }}
       onError={() => setState({ src, status: "failed" })}
       className={cn(
         "absolute inset-0 size-full object-cover transition-opacity duration-200 ease-out motion-reduce:transition-none",
@@ -91,6 +103,8 @@ interface CoverArtProps {
   /** Radius by size: list 8px, grid 10px, player 16px. */
   radius?: CoverRadius;
   loading?: "lazy" | "eager";
+  /** Called once the real artwork has loaded. */
+  onLoad?: () => void;
   className?: string;
   children?: ReactNode;
 }
@@ -105,6 +119,7 @@ export function CoverArt({
   alt = "",
   radius = "list",
   loading,
+  onLoad,
   className,
   children,
 }: CoverArtProps) {
@@ -117,7 +132,7 @@ export function CoverArt({
       )}
     >
       <GeneratedCoverImage seed={seed} />
-      {src ? <FadeInImage src={src} alt={alt} loading={loading} /> : null}
+      {src ? <FadeInImage src={src} alt={alt} loading={loading} onLoad={onLoad} /> : null}
       {children}
     </div>
   );

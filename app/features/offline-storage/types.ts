@@ -5,6 +5,9 @@ export const OFFLINE_DB_VERSION = 2;
 export const OFFLINE_TRACKS_STORE = "tracks";
 export const OFFLINE_COVERS_STORE = "covers";
 
+/** Free space kept in reserve before any offline write (audio or cover), per ADR 013. */
+export const DEFAULT_QUOTA_HEADROOM_BYTES = 50 * 1024 * 1024;
+
 export type OfflineTrackRecord = {
   trackId: string;
   title: string;
