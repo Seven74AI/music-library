@@ -2858,6 +2858,16 @@ test("full player: modal dialog with record peek, morph ring and seeking, closed
   const desktopDisc = within(screen.getByTestId("desktop-cover-stage")).getByTestId("record-disc");
   expect(desktopDisc).toHaveAttribute("data-out", "false");
   expect(within(sheet).queryByTestId("play-ring")).toBeNull();
+  // A tucked disc reserves no room: the cover stays centred and the desktop title sits close.
+  // Room for the peek (a half-peek shift, a right margin) applies only while the stage is out.
+  const coverStage = within(sheet).getByTestId("full-player-cover");
+  const desktopStage = screen.getByTestId("desktop-cover-stage");
+  for (const stage of [coverStage, desktopStage]) {
+    expect(stage).toHaveAttribute("data-record-out", "false");
+    expect(stage.style.marginRight).toBe("");
+  }
+  expect(coverStage).toHaveClass("data-[record-out=true]:-translate-x-[17.5%]");
+  expect(desktopStage).toHaveClass("data-[record-out=true]:mr-[calc(3.5rem*0.35)]");
 
   // The progress bar is a slider with value text; arrows seek +-5 s, Page Down -30 s.
   const slider = within(sheet).getByRole("slider", { name: "Seek" });
@@ -2876,6 +2886,8 @@ test("full player: modal dialog with record peek, morph ring and seeking, closed
   expect(within(sheet).getAllByTestId("play-ring")).toHaveLength(1);
   expect(desktopDisc).toHaveAttribute("data-out", "true");
   expect(desktopDisc).toHaveAttribute("data-spinning", "true");
+  expect(coverStage).toHaveAttribute("data-record-out", "true");
+  expect(desktopStage).toHaveAttribute("data-record-out", "true");
 
   // A hidden page stops the spin; it resumes only when playing and visible.
   act(() => setPageVisibility("hidden"));
@@ -2892,6 +2904,8 @@ test("full player: modal dialog with record peek, morph ring and seeking, closed
   expect(disc).toHaveAttribute("data-out", "false");
   expect(desktopDisc).toHaveAttribute("data-out", "false");
   expect(desktopDisc).toHaveAttribute("data-spinning", "false");
+  expect(coverStage).toHaveAttribute("data-record-out", "false");
+  expect(desktopStage).toHaveAttribute("data-record-out", "false");
 
   // Every close path returns to the mini player; reopened while paused, the disc stays tucked in.
   const closers: Array<(open: HTMLElement) => Promise<void> | void> = [
