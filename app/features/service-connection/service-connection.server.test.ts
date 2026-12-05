@@ -1,9 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { YOUTUBE_SERVICE } from "#app/constants/services";
+import { prisma } from "#app/utils/db.server";
 import {
   decryptConnectionTokens,
   encryptConnectionTokens,
 } from "#app/utils/token-cipher.server.ts";
+import { shouldMockYouTube } from "#app/utils/youtube-mock-utils";
+import { consoleError } from "#tests/setup/setup-test-env.ts";
+// Static imports (vi.mock is hoisted, so these receive the mocks). Loading the
+// module graph here — including googleapis via the youtube-oauth importOriginal —
+// happens once at collection time, outside any single test's 5s timeout (#528).
+import {
+  disconnectServiceConnection,
+  hasServiceConnection,
+  resolveServiceAccessToken,
+} from "./service-connection.server.ts";
 
 const mockRefreshAccessToken = vi.fn();
 
@@ -32,17 +43,13 @@ vi.mock("#app/utils/youtube-mock-utils", () => ({
 }));
 
 describe("resolveServiceAccessToken", () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.clearAllMocks();
-    const { shouldMockYouTube } = await import("#app/utils/youtube-mock-utils");
     vi.mocked(shouldMockYouTube).mockReturnValue(false);
   });
 
   it("returns null when no connection exists", async () => {
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue(null);
-
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
 
     const result = await resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
 
@@ -50,7 +57,6 @@ describe("resolveServiceAccessToken", () => {
   });
 
   it("returns null when connection has no tokens", async () => {
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -61,15 +67,12 @@ describe("resolveServiceAccessToken", () => {
       updatedAt: new Date(),
     });
 
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
-
     const result = await resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
 
     expect(result).toBeNull();
   });
 
   it("returns access_token for a valid non-expired token", async () => {
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -83,8 +86,6 @@ describe("resolveServiceAccessToken", () => {
       updatedAt: new Date(),
     });
 
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
-
     const result = await resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
 
     expect(result).toEqual({ access_token: "valid-token" });
@@ -92,7 +93,6 @@ describe("resolveServiceAccessToken", () => {
   });
 
   it("refreshes expired tokens when a refresh token is available", async () => {
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -111,8 +111,6 @@ describe("resolveServiceAccessToken", () => {
       expiry_date: Date.now() + 3600_000,
     });
     vi.mocked(prisma.connection.update).mockResolvedValue({} as never);
-
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
 
     const result = await resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
 
@@ -137,7 +135,6 @@ describe("resolveServiceAccessToken", () => {
   });
 
   it("coalesces concurrent refreshes for the same connection into one refresh + one write", async () => {
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -158,8 +155,6 @@ describe("resolveServiceAccessToken", () => {
     });
     mockRefreshAccessToken.mockReturnValue(refreshGate);
     vi.mocked(prisma.connection.update).mockResolvedValue({} as never);
-
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
 
     const first = resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
     const second = resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
@@ -182,7 +177,6 @@ describe("resolveServiceAccessToken", () => {
       refresh_token: "legacy-plaintext-refresh-token",
       expiry_date: Date.now() + 3600_000,
     });
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -192,8 +186,6 @@ describe("resolveServiceAccessToken", () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
 
     const result = await resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
 
@@ -212,7 +204,6 @@ describe("resolveServiceAccessToken", () => {
     expect(stored).not.toContain("fake-access-token");
     expect(stored).not.toContain("fake-refresh-token");
 
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -223,8 +214,6 @@ describe("resolveServiceAccessToken", () => {
       updatedAt: new Date(),
     });
 
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
-
     const result = await resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
 
     expect(result).toEqual({ access_token: "fake-access-token" });
@@ -233,7 +222,6 @@ describe("resolveServiceAccessToken", () => {
   });
 
   it("does not log token material when stored ciphertext cannot be decrypted", async () => {
-    const { consoleError } = await import("#tests/setup/setup-test-env.ts");
     consoleError.mockImplementation(() => {});
 
     const stored = encryptConnectionTokens(
@@ -249,7 +237,6 @@ describe("resolveServiceAccessToken", () => {
       (stored[tamperAt] === "A" ? "B" : "A") +
       stored.slice(tamperAt + 1);
 
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -260,8 +247,6 @@ describe("resolveServiceAccessToken", () => {
       updatedAt: new Date(),
     });
 
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
-
     const result = await resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
 
     expect(result).toBeNull();
@@ -271,7 +256,6 @@ describe("resolveServiceAccessToken", () => {
   });
 
   it("returns null when token is expired and no refresh token exists", async () => {
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -285,8 +269,6 @@ describe("resolveServiceAccessToken", () => {
       updatedAt: new Date(),
     });
 
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
-
     const result = await resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
 
     expect(result).toBeNull();
@@ -294,10 +276,8 @@ describe("resolveServiceAccessToken", () => {
   });
 
   it("returns null when token refresh fails", async () => {
-    const { consoleError } = await import("#tests/setup/setup-test-env.ts");
     consoleError.mockImplementation(() => {});
 
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -313,18 +293,14 @@ describe("resolveServiceAccessToken", () => {
     });
     mockRefreshAccessToken.mockRejectedValue(new Error("OAuth refresh failed"));
 
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
-
     const result = await resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
 
     expect(result).toBeNull();
   });
 
   it("returns mock token without refresh when YouTube mocks are enabled", async () => {
-    const { shouldMockYouTube } = await import("#app/utils/youtube-mock-utils");
     vi.mocked(shouldMockYouTube).mockReturnValue(true);
 
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -338,8 +314,6 @@ describe("resolveServiceAccessToken", () => {
       updatedAt: new Date(),
     });
 
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
-
     const result = await resolveServiceAccessToken(YOUTUBE_SERVICE.NAME, "user-1");
 
     expect(result).toEqual({ access_token: "mock-access-token" });
@@ -347,8 +321,6 @@ describe("resolveServiceAccessToken", () => {
   });
 
   it("returns null for unsupported services", async () => {
-    const { resolveServiceAccessToken } = await import("./service-connection.server.ts");
-
     const result = await resolveServiceAccessToken("spotify", "user-1");
 
     expect(result).toBeNull();
@@ -361,7 +333,6 @@ describe("hasServiceConnection", () => {
   });
 
   it("returns true when resolveServiceAccessToken succeeds", async () => {
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue({
       id: "conn-1",
       providerName: YOUTUBE_SERVICE.NAME,
@@ -375,16 +346,11 @@ describe("hasServiceConnection", () => {
       updatedAt: new Date(),
     });
 
-    const { hasServiceConnection } = await import("./service-connection.server.ts");
-
     expect(await hasServiceConnection(YOUTUBE_SERVICE.NAME, "user-1")).toBe(true);
   });
 
   it("returns false when resolveServiceAccessToken returns null", async () => {
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.findFirst).mockResolvedValue(null);
-
-    const { hasServiceConnection } = await import("./service-connection.server.ts");
 
     expect(await hasServiceConnection(YOUTUBE_SERVICE.NAME, "user-1")).toBe(false);
   });
@@ -396,10 +362,7 @@ describe("disconnectServiceConnection", () => {
   });
 
   it("returns true when a connection is deleted", async () => {
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.deleteMany).mockResolvedValue({ count: 1 });
-
-    const { disconnectServiceConnection } = await import("./service-connection.server.ts");
 
     const result = await disconnectServiceConnection(YOUTUBE_SERVICE.NAME, "user-1");
 
@@ -413,10 +376,7 @@ describe("disconnectServiceConnection", () => {
   });
 
   it("returns false when no connection existed", async () => {
-    const { prisma } = await import("#app/utils/db.server");
     vi.mocked(prisma.connection.deleteMany).mockResolvedValue({ count: 0 });
-
-    const { disconnectServiceConnection } = await import("./service-connection.server.ts");
 
     const result = await disconnectServiceConnection(YOUTUBE_SERVICE.NAME, "user-1");
 
