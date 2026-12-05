@@ -37,18 +37,83 @@ type Track = FullTrack;
 const UP_NEXT_VIRTUAL_THRESHOLD = 20;
 const SPINE_VIRTUAL_THRESHOLD = 20;
 
+type QueueRow = { id: string; key: string };
+
 /**
- * Stable React keys for queue rows: `${id}:${n}`, where n counts earlier rows with the same id.
- * Index-based keys remount every remaining row when the head is promoted (covers flash); these
- * keep each row's DOM node, and duplicates of one track still get distinct keys.
+ * Stable React keys for queue rows. Index-based keys remount every remaining row when the head is
+ * promoted (covers flash); these keep each row's DOM node, and copies of one track get distinct
+ * keys.
+ *
+ * With no previous rows a key is `${id}:${n}`, n counting earlier copies of the id. Otherwise the
+ * previous keys carry over to the rows that remain: rows are matched in order first (so dropping
+ * any rows, including one copy of a duplicated track, keeps every surviving row's key), then any
+ * unused previous key of the same id (reordering such as shuffle), and only new rows get new keys.
  */
-function queueRowKeys(tracks: ReadonlyArray<Pick<Track, "id">>): string[] {
-  const seen = new Map<string, number>();
-  return tracks.map(({ id }) => {
-    const n = seen.get(id) ?? 0;
-    seen.set(id, n + 1);
-    return `${id}:${n}`;
+function queueRowKeys(
+  tracks: ReadonlyArray<Pick<Track, "id">>,
+  previous: ReadonlyArray<QueueRow> | null = null,
+): string[] {
+  const keys: Array<string | undefined> = Array.from({ length: tracks.length });
+  const used = new Set<string>();
+
+  if (previous && previous.length > 0) {
+    // Previous row positions per id, for an in-order match that skips removed rows.
+    const positions = new Map<string, number[]>();
+    previous.forEach(({ id }, index) => {
+      const list = positions.get(id);
+      if (list) list.push(index);
+      else positions.set(id, [index]);
+    });
+    const taken = new Set<number>();
+    const nextUnseen = new Map<string, number>();
+    let cursor = 0;
+    tracks.forEach(({ id }, index) => {
+      const list = positions.get(id);
+      if (!list) return;
+      let i = nextUnseen.get(id) ?? 0;
+      while (i < list.length && list[i]! < cursor) i++;
+      nextUnseen.set(id, i);
+      if (i < list.length) {
+        const at = list[i]!;
+        keys[index] = previous[at]!.key;
+        taken.add(at);
+        used.add(previous[at]!.key);
+        cursor = at + 1;
+        nextUnseen.set(id, i + 1);
+      }
+    });
+    // Rows that moved backwards past the match (reordering) reuse any unused key of their id.
+    tracks.forEach(({ id }, index) => {
+      if (keys[index] !== undefined) return;
+      const at = positions.get(id)?.find((p) => !taken.has(p));
+      if (at === undefined) return;
+      keys[index] = previous[at]!.key;
+      taken.add(at);
+      used.add(previous[at]!.key);
+    });
+  }
+
+  const nextCopy = new Map<string, number>();
+  return tracks.map(({ id }, index) => {
+    const kept = keys[index];
+    if (kept !== undefined) return kept;
+    let n = nextCopy.get(id) ?? 0;
+    while (used.has(`${id}:${n}`)) n++;
+    nextCopy.set(id, n + 1);
+    const key = `${id}:${n}`;
+    used.add(key);
+    return key;
   });
+}
+
+/** `queueRowKeys` remembered across renders, so surviving rows keep their keys. */
+function useQueueRowKeys(tracks: ReadonlyArray<Pick<Track, "id">>): string[] {
+  const previousRef = useRef<QueueRow[] | null>(null);
+  return useMemo(() => {
+    const keys = queueRowKeys(tracks, previousRef.current);
+    previousRef.current = tracks.map(({ id }, index) => ({ id, key: keys[index]! }));
+    return keys;
+  }, [tracks, previousRef]);
 }
 
 function QueueSectionHeading({ children }: { children: ReactNode }) {
@@ -153,7 +218,7 @@ function VirtualQueueTrackList({
   void scrollReadyEpoch;
 
   const virtualItems = virtualizer.getVirtualItems();
-  const rowKeys = useMemo(() => queueRowKeys(tracks), [tracks]);
+  const rowKeys = useQueueRowKeys(tracks);
 
   const visibleTrackKey = useMemo(() => {
     if (virtualItems.length > 0) {
@@ -285,8 +350,8 @@ function QueueSheet({
     hydrateTracksForDisplay(shortListHydrationKey.split(","));
   }, [isOpen, shortListHydrationKey, hydrateTracksForDisplay]);
 
-  const upNextKeys = useMemo(() => queueRowKeys(upNext), [upNext]);
-  const spineKeys = useMemo(() => queueRowKeys(spine), [spine]);
+  const upNextKeys = useQueueRowKeys(upNext);
+  const spineKeys = useQueueRowKeys(spine);
 
   const spineLabel = getSpineSectionLabel(playContext);
   const sheetTitle = formatQueueSheetTitle(upNext.length, spineTotal, spineLabel);
