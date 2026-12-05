@@ -1012,6 +1012,27 @@ describe("queue sheet integration", () => {
     expect(within(sheet).getByText("No more tracks in this queue.")).toBeTruthy();
   });
 
+  test("playing a queue row keeps the remaining rows mounted, so their covers do not reload", async () => {
+    const user = userEvent.setup();
+    mockSpineAndHydration(vi.mocked(fetch));
+
+    renderQueueApp(<WarmPlaybackControls />);
+    await startWarmLibraryPlayback(user);
+
+    const sheet = await openQueueSheet(user);
+    expect(spineTitlesInSheet(sheet)).toEqual(["Spine-Bravo-Upcoming", "Spine-Charlie-Upcoming"]);
+    const charlieRow = within(sheet).getByRole("button", { name: "Play Spine-Charlie-Upcoming" });
+
+    // Playing Bravo moves Charlie from the second row to the first; its row is the same DOM node.
+    await user.click(within(sheet).getByRole("button", { name: "Play Spine-Bravo-Upcoming" }));
+    await waitFor(() => {
+      expect(nowPlayingTitleInSheet(sheet)).toBe("Spine-Bravo-Upcoming");
+    });
+    expect(within(sheet).getByRole("button", { name: "Play Spine-Charlie-Upcoming" })).toBe(
+      charlieRow,
+    );
+  });
+
   test("skipping unplayable play-next rows decrements play-next count by each skipped row", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.mocked(fetch);

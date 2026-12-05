@@ -21,7 +21,7 @@ import {
   PlayerTransportControls,
 } from "./player-controls";
 import { PlayerSeekSlider } from "./player-seek-slider";
-import { RecordDisc } from "./record-disc";
+import { RecordStage } from "./record-disc";
 import { PlayButtonSlot, PlayButtonSpinner } from "./play-button-states";
 import { BottomSheet } from "./ui/bottom-sheet";
 import { QueueSheet } from "./player-queue-sheet";
@@ -270,15 +270,15 @@ function PlayerNowPlayingSheet({
           if (isSleepTimerMenuTarget(event.target)) event.preventDefault();
         }}
         renderCover={(gestureProps) => (
-          // The disc is as wide as the cover and slides out 35% of that width, so the stage is
-          // 1.35 covers wide and the cover sits at its left edge.
-          <div
-            className="relative aspect-[1/1] w-[min(62vw,18rem)] max-w-full shrink-0 touch-none"
-            style={{ marginRight: "calc(min(62vw, 18rem) * 0.35)" }}
+          // The disc is as wide as the cover and slides out 35% of that width. Paused, the cover
+          // is centred; while the disc is out the stage shifts left by half the peek, so cover
+          // and disc together stay centred (half a peek fits in the side gutter).
+          <RecordStage
+            playing={isPlaying}
+            className="aspect-[1/1] w-[min(62vw,18rem)] max-w-full shrink-0 touch-none transition-transform duration-450 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-[record-out=true]:-translate-x-[17.5%] motion-reduce:transition-none"
             data-testid="full-player-cover"
             {...gestureProps}
           >
-            <RecordDisc playing={isPlaying} />
             <TrackThumbnail
               title={track.title}
               artist={track.artist.name}
@@ -290,7 +290,7 @@ function PlayerNowPlayingSheet({
               loading="eager"
               className="relative h-full w-full shadow-lg"
             />
-          </div>
+          </RecordStage>
         )}
       >
         <div className="w-full min-w-0 text-center">
@@ -513,14 +513,22 @@ function PlayerDesktopBar({
   return (
     <div className="hidden min-w-0 items-center gap-4 md:flex" data-testid="player-desktop-bar">
       <div className="flex min-w-0 flex-1 max-w-xs items-center gap-3 lg:max-w-sm">
-        <TrackThumbnail
-          title={track.title}
-          artist={track.artist.name}
-          coverImage={track.coverImage}
-          alt={track.title}
-          size="lg"
-          className="shadow-md shrink-0"
-        />
+        {/* The disc is as wide as the cover (3.5rem) and slides out 35% of that width; the
+            stage makes room for it only while it is out, so the title closes up on pause. */}
+        <RecordStage
+          playing={isPlaying}
+          className="size-14 shrink-0 transition-[margin] duration-450 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-[record-out=true]:mr-[calc(3.5rem*0.35)] motion-reduce:transition-none"
+          data-testid="desktop-cover-stage"
+        >
+          <TrackThumbnail
+            title={track.title}
+            artist={track.artist.name}
+            coverImage={track.coverImage}
+            alt={track.title}
+            size="lg"
+            className="relative shadow-md"
+          />
+        </RecordStage>
         <PlayerTrackIdentity
           track={track}
           titleClassName="text-sm font-semibold"
