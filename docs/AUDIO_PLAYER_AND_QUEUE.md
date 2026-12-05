@@ -177,7 +177,7 @@ Three per-track and bulk actions. Behavior depends on whether the player is alre
 | **Add to queue**   | Append to **true end** (after entire spine)                                             | Queue at true end; open player; **no auto-play**                 |
 
 - All three actions appear on library and user-playlist track row menus (playable tracks only)
-- Bulk playlist UI exposes all three; default / primary for "add whole playlist" is **Add to up next**
+- Bulk UI on the user-playlist page and the album page (`/albums/:albumId`) exposes all three behind a confirmation dialog; default / primary for "add whole playlist" or "add whole album" is **Add to up next**. Tracks without audio are skipped and counted in the toast
 - Success toasts confirm the action; menu clicks do not trigger row click-to-play
 
 #### 6. **Queue Management**

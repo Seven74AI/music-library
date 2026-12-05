@@ -2,14 +2,36 @@ import { type Prisma } from "#prisma/client.js";
 import { data, Link, redirect } from "react-router";
 import { useState } from "react";
 import { AlbumEditDialog } from "#app/components/album-edit-dialog.tsx";
+import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
 import { CuratorNotes } from "#app/components/curator-notes.tsx";
 import { FlagForReviewDialog } from "#app/components/flag-for-review-dialog.tsx";
 import { Breadcrumbs, type BreadcrumbHandle } from "#app/components/breadcrumbs.tsx";
 import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
 import { OfflineRouteBlocker } from "#app/components/offline/offline-route-blocker.tsx";
 import { TrackListItem } from "#app/components/track-list-item.tsx";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "#app/components/ui/alert-dialog.tsx";
 import { Button } from "#app/components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#app/components/ui/dropdown-menu.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
+import { toast } from "#app/components/ui/use-toast.ts";
+import {
+  applyBulkQueueAction,
+  type BulkQueueAction,
+} from "#app/features/queue/bulk-queue-action.ts";
 import { LIBRARY_TRACKS_PAGE_SIZE } from "#app/utils/library-tracks-pagination.ts";
 import {
   mergedEntityNotFoundResponse,
@@ -20,12 +42,19 @@ import { getStaleAuthSessionDestroyCookie, getUserIdOrNull } from "#app/utils/au
 import { getAlbumTitle } from "#app/utils/breadcrumb-utils.ts";
 import { coverImageUrl, entityHeaderCoverPixelSize } from "#app/utils/cover-image-url.ts";
 import { prisma } from "#app/utils/db.server.ts";
+import { filterPlayableTracks } from "#app/utils/playable-track.ts";
 import {
   loadLibraryStatusByTrackId,
   loadUserPlaylists,
 } from "#app/utils/track-list-loader.server.ts";
 import { useOptionalUser, userHasPermission, userIsCuratorOrAdmin } from "#app/utils/user.ts";
 import { type Route } from "./+types/albums.$albumId.ts";
+
+const bulkQueueActionLabels = {
+  playNext: "Play next",
+  addToUpNext: "Add to up next",
+  addToQueue: "Add to queue",
+} as const satisfies Record<BulkQueueAction, string>;
 
 export const handle: BreadcrumbHandle = {
   breadcrumb: ({ loaderData }) => getAlbumTitle(loaderData),
@@ -147,6 +176,32 @@ export default function AlbumRoute({ loaderData }: Route.ComponentProps) {
   const canFlagForReview = userIsCuratorOrAdmin(user);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [flagDialogOpen, setFlagDialogOpen] = useState(false);
+  const { playNextTrack, addToUpNext, addToQueue } = useAudioPlayer();
+  const [bulkQueueDialogAction, setBulkQueueDialogAction] = useState<BulkQueueAction | null>(null);
+  const hasTracks = album.tracks.length > 0;
+
+  const confirmBulkQueueAction = () => {
+    if (!bulkQueueDialogAction) return;
+
+    const playable = filterPlayableTracks(album.tracks);
+    applyBulkQueueAction(playable, bulkQueueDialogAction, {
+      playNextTrack,
+      addToUpNext,
+      addToQueue,
+    });
+
+    const skippedCount = album.tracks.length - playable.length;
+    const actionLabel = bulkQueueActionLabels[bulkQueueDialogAction].toLowerCase();
+    toast({
+      title: "Success",
+      description:
+        skippedCount > 0
+          ? `${playable.length} track(s) ${actionLabel} (${skippedCount} skipped — no audio)`
+          : `${playable.length} track(s) ${actionLabel}`,
+      variant: "success",
+    });
+    setBulkQueueDialogAction(null);
+  };
   const headerCoverUrl =
     coverImageUrl(album.coverImage?.objectKey, entityHeaderCoverPixelSize) || null;
 
@@ -173,8 +228,47 @@ export default function AlbumRoute({ loaderData }: Route.ComponentProps) {
               <span>
                 {album.tracks.length} track{album.tracks.length !== 1 ? "s" : ""}
               </span>
-              {(canEdit || canFlagForReview) && (
-                <div className="ml-auto flex items-center gap-2">
+              {(hasTracks || canEdit || canFlagForReview) && (
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  {hasTracks && (
+                    <div className="flex">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="rounded-r-none"
+                        onClick={() => setBulkQueueDialogAction("addToUpNext")}
+                      >
+                        <Icon name="list-bullet" className="mr-2 h-4 w-4" />
+                        Add to up next
+                      </Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="rounded-l-none border-l-0 px-2"
+                            aria-label="More queue actions"
+                          >
+                            <Icon name="chevron-down" className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => setBulkQueueDialogAction("playNext")}>
+                            <Icon name="arrow-right" className="mr-2 h-4 w-4" />
+                            Play next
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setBulkQueueDialogAction("addToUpNext")}>
+                            <Icon name="list-bullet" className="mr-2 h-4 w-4" />
+                            Add to up next
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setBulkQueueDialogAction("addToQueue")}>
+                            <Icon name="plus" className="mr-2 h-4 w-4" />
+                            Add to queue
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  )}
                   {canEdit && (
                     <Button variant="outline" size="sm" onClick={() => setEditDialogOpen(true)}>
                       <Icon name="pencil-1" className="mr-2 h-4 w-4" />
@@ -250,6 +344,36 @@ export default function AlbumRoute({ loaderData }: Route.ComponentProps) {
             currentUserId={user?.id}
           />
         )}
+        <AlertDialog
+          open={bulkQueueDialogAction !== null}
+          onOpenChange={(open) => {
+            if (!open) setBulkQueueDialogAction(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {bulkQueueDialogAction
+                  ? bulkQueueActionLabels[bulkQueueDialogAction]
+                  : "Queue album"}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Are you sure you want to{" "}
+                {bulkQueueDialogAction
+                  ? bulkQueueActionLabels[bulkQueueDialogAction].toLowerCase()
+                  : "queue"}{" "}
+                all playable tracks from "{album.name}"?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={confirmBulkQueueAction}>
+                {bulkQueueDialogAction ? bulkQueueActionLabels[bulkQueueDialogAction] : "Confirm"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         {canFlagForReview && (
           <FlagForReviewDialog
             entityType="album"
