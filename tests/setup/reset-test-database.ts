@@ -1,7 +1,11 @@
 import { forget } from "@epic-web/remember";
 import fsExtra from "fs-extra";
 import { BASE_DATABASE_PATH } from "./base-database-path.ts";
-import { copyBaseDatabaseToWorker, getWorkerDatabasePath } from "./db-setup.ts";
+import {
+  copyBaseDatabaseToWorker,
+  disconnectRememberedPrisma,
+  getWorkerDatabasePath,
+} from "./db-setup.ts";
 
 /**
  * Restore this worker's SQLite files from the seeded base snapshot and drop
@@ -17,14 +21,7 @@ export async function resetTestDatabase(): Promise<void> {
     );
   }
 
-  try {
-    const { prisma } = await import("#app/utils/db.server.ts");
-    if (typeof prisma.$disconnect === "function") {
-      await prisma.$disconnect();
-    }
-  } catch {
-    // Prisma may not be initialized yet on the first file in a worker.
-  }
+  await disconnectRememberedPrisma();
 
   forget("prisma");
   forget("cacheDb");
