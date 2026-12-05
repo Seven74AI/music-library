@@ -812,7 +812,7 @@ function OnlinePlaylistRoute({ loaderData }: { loaderData: OnlinePlaylistLoaderD
   };
 
   // Audio player context (audio playback disabled)
-  const { playNextTrack, addToUpNext, addToQueue } = useAudioPlayer();
+  const { playNextTracks, addToUpNext, addToQueue } = useAudioPlayer();
 
   // Fetchers for progressive enhancement
   const reorderFetcher = useFetcher();
@@ -883,7 +883,7 @@ function OnlinePlaylistRoute({ loaderData }: { loaderData: OnlinePlaylistLoaderD
 
   const applyBulkQueueAction = (tracks: FullTrack[], queueAction: BulkQueueAction) => {
     applyBulkQueueActionToQueue(tracks, queueAction, {
-      playNextTrack,
+      playNextTracks,
       addToUpNext,
       addToQueue,
     });

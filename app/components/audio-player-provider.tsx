@@ -1262,18 +1262,18 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     upNext,
   ]);
 
+  const activeQueueSession =
+    isPlayerVisible &&
+    (currentTrack !== null ||
+      upNext.length > 0 ||
+      getTrackAtTarget(navigationState, { zone: "spine", index: spinePosition }) !== null);
+
   const playNextTrack = useCallback(
     (track: Track) => {
       if (roomSpeakerRef.current) return;
       if (!isPlayableTrack(track)) return;
 
       noteUserQueueMutation();
-
-      const activeQueueSession =
-        isPlayerVisible &&
-        (currentTrack !== null ||
-          upNext.length > 0 ||
-          getTrackAtTarget(navigationState, { zone: "spine", index: spinePosition }) !== null);
 
       if (activeQueueSession) {
         addTrackToPlaylist(track, "next");
@@ -1287,16 +1287,33 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       setCurrentTrack(track);
       setIsPlayerVisible(true);
     },
-    [
-      addTrackToPlaylist,
-      currentTrack,
-      isPlayerVisible,
-      navigationState,
-      noteUserQueueMutation,
-      rememberTrack,
-      spinePosition,
-      upNext.length,
-    ],
+    [activeQueueSession, addTrackToPlaylist, noteUserQueueMutation, rememberTrack],
+  );
+
+  const playNextTracks = useCallback(
+    (tracks: readonly Track[]) => {
+      if (roomSpeakerRef.current) return;
+      const playable = tracks.filter(isPlayableTrack);
+      const [first, ...rest] = playable;
+      if (!first) return;
+
+      if (activeQueueSession) {
+        for (const track of [...playable].reverse()) {
+          addTrackToPlaylist(track, "next");
+        }
+        return;
+      }
+
+      // Idle: cue the first track as current (like single-track Play next), then
+      // front-insert the rest in reverse so Up Next keeps the batch's order.
+      // Calling playNextTrack again here would replace the current track, since
+      // its closure still sees the idle state.
+      playNextTrack(first);
+      for (const track of rest.reverse()) {
+        addTrackToPlaylist(track, "next");
+      }
+    },
+    [activeQueueSession, addTrackToPlaylist, playNextTrack],
   );
 
   const addToUpNext = useCallback(
@@ -1895,6 +1912,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       removeTrackFromPlaylist,
       removeCurrentFromQueue,
       playNextTrack,
+      playNextTracks,
       addToUpNext,
       addToQueue,
       playQueueTrack,
@@ -1949,6 +1967,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       removeTrackFromPlaylist,
       removeCurrentFromQueue,
       playNextTrack,
+      playNextTracks,
       addToUpNext,
       addToQueue,
       playQueueTrack,

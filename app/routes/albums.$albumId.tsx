@@ -176,7 +176,7 @@ export default function AlbumRoute({ loaderData }: Route.ComponentProps) {
   const canFlagForReview = userIsCuratorOrAdmin(user);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [flagDialogOpen, setFlagDialogOpen] = useState(false);
-  const { playNextTrack, addToUpNext, addToQueue } = useAudioPlayer();
+  const { playNextTracks, addToUpNext, addToQueue } = useAudioPlayer();
   const [bulkQueueDialogAction, setBulkQueueDialogAction] = useState<BulkQueueAction | null>(null);
   const hasTracks = album.tracks.length > 0;
 
@@ -185,7 +185,7 @@ export default function AlbumRoute({ loaderData }: Route.ComponentProps) {
 
     const playable = filterPlayableTracks(album.tracks);
     applyBulkQueueAction(playable, bulkQueueDialogAction, {
-      playNextTrack,
+      playNextTracks,
       addToUpNext,
       addToQueue,
     });

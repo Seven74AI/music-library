@@ -32,6 +32,7 @@ const player = vi.hoisted(() => ({
   pauseTrack: vi.fn(),
   resumeTrack: vi.fn(),
   playNextTrack: vi.fn(),
+  playNextTracks: vi.fn(),
   addToUpNext: vi.fn(),
   addToQueue: vi.fn(),
 }));
@@ -174,6 +175,7 @@ beforeEach(() => {
   userState.current = undefined;
   dialogAlbum.current = null;
   player.playNextTrack.mockClear();
+  player.playNextTracks.mockClear();
   player.addToUpNext.mockClear();
   player.addToQueue.mockClear();
   toastMock.mockClear();
@@ -324,15 +326,19 @@ test("queues the album's playable tracks in order after confirming, skipping tra
   expect(toastMock).toHaveBeenLastCalledWith(
     expect.objectContaining({ description: "2 track(s) add to queue (1 skipped — no audio)" }),
   );
-  expect(player.playNextTrack).not.toHaveBeenCalled();
+  expect(player.playNextTracks).not.toHaveBeenCalled();
 
   await user.click(screen.getByRole("button", { name: "More queue actions" }));
   await user.click(await screen.findByRole("menuitem", { name: "Play next" }));
   dialog = await screen.findByRole("alertdialog");
   await user.click(within(dialog).getByRole("button", { name: "Play next" }));
 
-  // Play next front-inserts, so the album is fed in reverse to land in order.
-  expect(queuedIds(player.playNextTrack)).toEqual(["t3", "t1"]);
+  // One batch call in album order: from an idle player the provider cues t1
+  // as current and queues t3 after it, instead of keeping only one track (#604).
+  expect(player.playNextTracks).toHaveBeenCalledTimes(1);
+  const [batch] = player.playNextTracks.mock.calls[0] as [Array<{ id: string }>];
+  expect(batch.map((track) => track.id)).toEqual(["t1", "t3"]);
+  expect(player.playNextTrack).not.toHaveBeenCalled();
   expect(toastMock).toHaveBeenLastCalledWith(
     expect.objectContaining({ description: "2 track(s) play next (1 skipped — no audio)" }),
   );

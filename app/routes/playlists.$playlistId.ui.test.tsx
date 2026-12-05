@@ -1,24 +1,28 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createRoutesStub } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PlaylistCard } from "#app/components/playlist-card.tsx";
 import PlaylistRoute from "./playlists.$playlistId.tsx";
 
+const player = vi.hoisted(() => ({
+  currentTrack: null,
+  isPlaying: false,
+  playTrack: vi.fn(),
+  pauseTrack: vi.fn(),
+  resumeTrack: vi.fn(),
+  playNextTrack: vi.fn(),
+  playNextTracks: vi.fn(),
+  addToUpNext: vi.fn(),
+  addToQueue: vi.fn(),
+  playUserPlaylist: vi.fn(),
+}));
+
 vi.mock("#app/components/audio-player-provider.tsx", () => ({
-  useAudioPlayer: () => ({
-    currentTrack: null,
-    isPlaying: false,
-    playTrack: vi.fn(),
-    pauseTrack: vi.fn(),
-    resumeTrack: vi.fn(),
-    playNextTrack: vi.fn(),
-    addToUpNext: vi.fn(),
-    addToQueue: vi.fn(),
-    playUserPlaylist: vi.fn(),
-  }),
+  useAudioPlayer: () => player,
 }));
 
 beforeEach(() => {
@@ -38,7 +42,10 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
 
 const now = new Date("2026-01-01T00:00:00Z");
 const readOnlyTrack = {
@@ -163,6 +170,63 @@ describe("owner visibility controls", () => {
     expect(
       screen.queryByRole("button", { name: /make public\/unlisted/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("owner bulk Play next", () => {
+  function ownerTrack(id: string, position: number, playable: boolean) {
+    return {
+      ...readOnlyTrack,
+      id: `pt-${id}`,
+      position,
+      track: {
+        ...readOnlyTrack.track,
+        id,
+        title: `Song ${id}`,
+        audioFiles: playable ? [{ id: `af-${id}`, format: "mp3" }] : [],
+      },
+    };
+  }
+
+  test("hands every playable track, in playlist order, to the batch Play next in one call", async () => {
+    const user = userEvent.setup();
+    const App = createRoutesStub([
+      {
+        path: "/playlists/:playlistId",
+        Component: PlaylistRoute as never,
+        loader: () => ({
+          isOwner: true,
+          isLoggedIn: true,
+          playlist: {
+            id: "pl-1",
+            title: "Mine",
+            description: null,
+            createdAt: now,
+            updatedAt: now,
+            visibility: "PRIVATE",
+            tracks: [
+              ownerTrack("t1", 0, true),
+              ownerTrack("t2", 1, false),
+              ownerTrack("t3", 2, true),
+            ],
+          },
+          playlists: [],
+        }),
+        HydrateFallback: () => <div>Loading...</div>,
+      },
+    ]);
+    render(<App initialEntries={["/playlists/pl-1"]} />);
+
+    await user.click(await screen.findByRole("button", { name: "More queue actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Play next" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Play next" }));
+
+    // One batch call: from an idle player the provider cues t1 and queues t3 after it.
+    expect(player.playNextTracks).toHaveBeenCalledTimes(1);
+    const [batch] = player.playNextTracks.mock.calls[0] as [Array<{ id: string }>];
+    expect(batch.map((track) => track.id)).toEqual(["t1", "t3"]);
+    expect(player.playNextTrack).not.toHaveBeenCalled();
   });
 });
 
