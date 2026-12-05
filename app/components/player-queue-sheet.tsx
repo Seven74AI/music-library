@@ -37,6 +37,20 @@ type Track = FullTrack;
 const UP_NEXT_VIRTUAL_THRESHOLD = 20;
 const SPINE_VIRTUAL_THRESHOLD = 20;
 
+/**
+ * Stable React keys for queue rows: `${id}:${n}`, where n counts earlier rows with the same id.
+ * Index-based keys remount every remaining row when the head is promoted (covers flash); these
+ * keep each row's DOM node, and duplicates of one track still get distinct keys.
+ */
+function queueRowKeys(tracks: ReadonlyArray<Pick<Track, "id">>): string[] {
+  const seen = new Map<string, number>();
+  return tracks.map(({ id }) => {
+    const n = seen.get(id) ?? 0;
+    seen.set(id, n + 1);
+    return `${id}:${n}`;
+  });
+}
+
 function QueueSectionHeading({ children }: { children: ReactNode }) {
   return (
     <h3 className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -139,6 +153,7 @@ function VirtualQueueTrackList({
   void scrollReadyEpoch;
 
   const virtualItems = virtualizer.getVirtualItems();
+  const rowKeys = useMemo(() => queueRowKeys(tracks), [tracks]);
 
   const visibleTrackKey = useMemo(() => {
     if (virtualItems.length > 0) {
@@ -168,7 +183,7 @@ function VirtualQueueTrackList({
       <div ref={setListRef}>
         {tracks.slice(0, 30).map((track, index) => (
           <QueueTrackItem
-            key={`${track.id}-${index}`}
+            key={rowKeys[index]}
             track={track}
             isCurrentlyPlaying={false}
             onRemove={() => onRemoveTrack(index)}
@@ -194,7 +209,7 @@ function VirtualQueueTrackList({
 
         return (
           <div
-            key={`${track.id}-${virtualItem.index}`}
+            key={rowKeys[virtualItem.index]}
             style={{
               position: "absolute",
               top: 0,
@@ -269,6 +284,9 @@ function QueueSheet({
     if (!isOpen || shortListHydrationKey.length === 0) return;
     hydrateTracksForDisplay(shortListHydrationKey.split(","));
   }, [isOpen, shortListHydrationKey, hydrateTracksForDisplay]);
+
+  const upNextKeys = useMemo(() => queueRowKeys(upNext), [upNext]);
+  const spineKeys = useMemo(() => queueRowKeys(spine), [spine]);
 
   const spineLabel = getSpineSectionLabel(playContext);
   const sheetTitle = formatQueueSheetTitle(upNext.length, spineTotal, spineLabel);
@@ -390,7 +408,7 @@ function QueueSheet({
                       ) : (
                         upNext.map((track, index) => (
                           <QueueTrackItem
-                            key={`${track.id}-${index}`}
+                            key={upNextKeys[index]}
                             track={track}
                             isCurrentlyPlaying={false}
                             onRemove={() => removeUpNextTrack(index)}
@@ -418,7 +436,7 @@ function QueueSheet({
                         ) : (
                           spine.map((track, index) => (
                             <QueueTrackItem
-                              key={`${track.id}-${index}`}
+                              key={spineKeys[index]}
                               track={track}
                               isCurrentlyPlaying={false}
                               onRemove={() => removeSpineTrack(index)}
@@ -549,4 +567,4 @@ function QueueTrackItem({
   );
 }
 
-export { QueueSheet };
+export { QueueSheet, queueRowKeys };

@@ -166,7 +166,7 @@ function PlayerLoopShuffleDownload({
           "relative",
           loopMode === "off"
             ? "text-muted-foreground hover:text-foreground hover:bg-muted"
-            : "text-primary bg-primary/10 hover:bg-primary/20",
+            : "text-primary bg-primary/10 hover:bg-primary/20 dark:bg-primary/30 dark:hover:bg-primary/40",
         )}
         title={`Loop: ${loopMode === "off" ? "Off" : loopMode === "all" ? "All tracks" : "One track"}`}
       >
@@ -188,7 +188,7 @@ function PlayerLoopShuffleDownload({
         className={cn(
           buttonClassName,
           isShuffleEnabled
-            ? "text-primary bg-primary/10 hover:bg-primary/20"
+            ? "text-primary bg-primary/10 hover:bg-primary/20 dark:bg-primary/30 dark:hover:bg-primary/40"
             : "text-muted-foreground hover:text-foreground hover:bg-muted",
         )}
         title={`Shuffle: ${isShuffleEnabled ? "On" : "Off"}`}

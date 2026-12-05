@@ -707,19 +707,10 @@ html {
   animation: full-player-out 380ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
-/* Record peek: the disc slides out of the cover by 35% of its own width (the disc is as wide as
-   the cover), then the label spins. The spin only runs while data-spinning is true (playing and
-   the page visible); pausing keeps the angle, resuming continues from it. The 450 ms delay makes
-   the first spin start after the slide. */
-@keyframes record-peek {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(35%);
-  }
-}
-
+/* Record peek: while playing the disc slides out of the cover by 35% of its own width (the disc is
+   as wide as the cover) and the label spins; on pause it slides back. A transition (not a
+   keyframe) animates both directions. The spin only runs while data-spinning is true (playing and
+   the page visible); pausing keeps the angle, resuming continues from it. */
 @keyframes record-spin {
   from {
     transform: rotate(0deg);
@@ -729,12 +720,17 @@ html {
   }
 }
 
+.record-disc {
+  transform: translateX(0);
+  transition: transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 .record-disc[data-out="true"] {
-  animation: record-peek 450ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform: translateX(35%);
 }
 
 .record-disc-spin {
-  animation: record-spin 2.6s linear 450ms infinite;
+  animation: record-spin 2.6s linear infinite;
   animation-play-state: paused;
 }
 
@@ -798,10 +794,9 @@ html[data-page-hidden] .play-spinner {
     animation: full-player-fade-out 150ms linear both;
   }
 
-  /* The disc is shown already out and never spins. */
-  .record-disc[data-out] {
-    animation: none;
-    transform: translateX(35%);
+  /* The disc moves without a slide and never spins. */
+  .record-disc {
+    transition: none;
   }
 
   .record-disc-spin {

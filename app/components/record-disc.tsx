@@ -3,25 +3,27 @@ import { cn } from "#app/utils/misc.tsx";
 import { useEffect, useState } from "react";
 
 type RecordDiscProps = {
-  /** Audio is playing. The disc slides out on the first play and spins while this stays true. */
+  /** Audio is playing. The disc is out and spins while true; it slides back when false. */
   playing: boolean;
   className?: string;
 };
 
 /**
- * Vinyl disc behind the full-player cover (DESIGN.md > Record disc, EXPERIENCE.md > Motion >
- * Record peek). Size it like the cover: it slides out to the right by 35% of its own width over
- * 450 ms when playback starts, then spins 360° per 2.6 s. Pausing stops the spin where it is and
- * keeps the disc out; the page being hidden stops it too. The component unmounts with the sheet,
- * so closing resets it. Reduced motion (CSS) shows it already out, without spin.
+ * Vinyl disc behind a player cover (full player and desktop bar; DESIGN.md > Record disc,
+ * EXPERIENCE.md > Motion > Record peek). Size it like the cover: while playing it slides out to
+ * the right by 35% of its own width over 450 ms and spins 360° per 2.6 s. Pausing stops the spin
+ * where it is and slides the disc back behind the cover; the page being hidden stops the spin
+ * too. Reduced motion (CSS) moves it without a transition and never spins it.
  */
 export function RecordDisc({ playing, className }: RecordDiscProps) {
   const pageVisible = usePageVisible();
-  const [out, setOut] = useState(playing);
+  // Start tucked in for one frame so a disc that mounts during playback still slides out.
+  const [mounted, setMounted] = useState(false);
   useEffect(() => {
-    if (playing) setOut(true);
-  }, [playing]);
-
+    const frame = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  const out = playing && mounted;
   return (
     <div
       aria-hidden="true"

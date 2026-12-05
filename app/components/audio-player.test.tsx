@@ -1556,13 +1556,23 @@ test("overflow sheet Add to Queue calls addToQueue with toast", async () => {
   );
 });
 
-test("renders desktop bar with volume and transport controls", async () => {
-  await renderPlayer();
+test("renders desktop bar with volume and transport controls; loop and shuffle get a dark-mode tint only when on", async () => {
+  const { rerender } = await renderPlayer();
 
   const desktopBar = screen.getByTestId("player-desktop-bar");
   expect(within(desktopBar).getByLabelText("Volume")).toBeTruthy();
   expect(within(desktopBar).getByLabelText("Next track")).toBeTruthy();
-  expect(within(desktopBar).getByLabelText("Shuffle: off")).toBeTruthy();
+  for (const label of ["Shuffle: off", "Loop: off"]) {
+    expect(within(desktopBar).getByLabelText(label)).not.toHaveClass("dark:bg-primary/30");
+  }
+
+  rerender(playerUi({ loopMode: "all", isShuffleEnabled: true }));
+  for (const label of ["Shuffle: on", "Loop: all"]) {
+    expect(within(desktopBar).getByLabelText(label)).toHaveClass(
+      "dark:bg-primary/30",
+      "dark:hover:bg-primary/40",
+    );
+  }
 });
 
 test("links the track title and artist from the desktop player", async () => {
@@ -2836,11 +2846,17 @@ test("full player: modal dialog with record peek, morph ring and seeking, closed
   await user.click(opener);
   const sheet = await screen.findByRole("dialog", { name: "Now playing" });
   expect(sheet).toHaveAttribute("aria-modal", "true");
+  // A bottom sheet sized to its content, not a full-screen panel.
+  expect(sheet).toHaveClass("bottom-0", "max-h-[85dvh]");
+  expect(sheet).not.toHaveClass("inset-0");
 
-  // Paused: the disc is tucked behind the cover, nothing spins, no ring yet.
+  // Paused: the disc is tucked behind the cover, nothing spins, no ring yet. The desktop bar's
+  // cover has its own disc that follows play/pause the same way.
   const disc = within(sheet).getByTestId("record-disc");
   expect(disc).toHaveAttribute("data-out", "false");
   expect(disc).toHaveAttribute("data-spinning", "false");
+  const desktopDisc = within(screen.getByTestId("desktop-cover-stage")).getByTestId("record-disc");
+  expect(desktopDisc).toHaveAttribute("data-out", "false");
   expect(within(sheet).queryByTestId("play-ring")).toBeNull();
 
   // The progress bar is a slider with value text; arrows seek +-5 s, Page Down -30 s.
@@ -2858,6 +2874,8 @@ test("full player: modal dialog with record peek, morph ring and seeking, closed
   await waitFor(() => expect(disc).toHaveAttribute("data-spinning", "true"));
   expect(disc).toHaveAttribute("data-out", "true");
   expect(within(sheet).getAllByTestId("play-ring")).toHaveLength(1);
+  expect(desktopDisc).toHaveAttribute("data-out", "true");
+  expect(desktopDisc).toHaveAttribute("data-spinning", "true");
 
   // A hidden page stops the spin; it resumes only when playing and visible.
   act(() => setPageVisibility("hidden"));
@@ -2865,14 +2883,17 @@ test("full player: modal dialog with record peek, morph ring and seeking, closed
   act(() => setPageVisibility("visible"));
   expect(disc).toHaveAttribute("data-spinning", "true");
 
-  // Pausing stops the spin and keeps the disc out.
+  // Pausing stops the spin and slides the disc back behind the cover, in the sheet and the
+  // desktop bar alike.
   await user.click(within(sheet).getByRole("button", { name: "Pause" }));
   setPaused(audioEl, true);
   audioEl.dispatchEvent(new Event("pause"));
   await waitFor(() => expect(disc).toHaveAttribute("data-spinning", "false"));
-  expect(disc).toHaveAttribute("data-out", "true");
+  expect(disc).toHaveAttribute("data-out", "false");
+  expect(desktopDisc).toHaveAttribute("data-out", "false");
+  expect(desktopDisc).toHaveAttribute("data-spinning", "false");
 
-  // Every close path returns to the mini player, and reopening resets the disc.
+  // Every close path returns to the mini player; reopened while paused, the disc stays tucked in.
   const closers: Array<(open: HTMLElement) => Promise<void> | void> = [
     () => user.keyboard("{Escape}"),
     (open) => user.click(within(open).getByRole("button", { name: "Close" })),

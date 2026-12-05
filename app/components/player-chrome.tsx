@@ -513,14 +513,23 @@ function PlayerDesktopBar({
   return (
     <div className="hidden min-w-0 items-center gap-4 md:flex" data-testid="player-desktop-bar">
       <div className="flex min-w-0 flex-1 max-w-xs items-center gap-3 lg:max-w-sm">
-        <TrackThumbnail
-          title={track.title}
-          artist={track.artist.name}
-          coverImage={track.coverImage}
-          alt={track.title}
-          size="lg"
-          className="shadow-md shrink-0"
-        />
+        {/* The disc is as wide as the cover (3.5rem) and slides out 35% of that width while
+            playing, so the stage reserves that much room on its right. */}
+        <div
+          className="relative size-14 shrink-0"
+          style={{ marginRight: "calc(3.5rem * 0.35)" }}
+          data-testid="desktop-cover-stage"
+        >
+          <RecordDisc playing={isPlaying} />
+          <TrackThumbnail
+            title={track.title}
+            artist={track.artist.name}
+            coverImage={track.coverImage}
+            alt={track.title}
+            size="lg"
+            className="relative shadow-md"
+          />
+        </div>
         <PlayerTrackIdentity
           track={track}
           titleClassName="text-sm font-semibold"
