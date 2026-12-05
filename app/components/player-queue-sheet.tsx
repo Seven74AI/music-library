@@ -13,6 +13,7 @@ import {
   formatQueueSheetTitle,
   getSpineSectionHeading,
   getSpineSectionLabel,
+  getStableRowKeys,
 } from "#app/components/queue-sheet-ui";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
 import { Button } from "#app/components/ui/button";
@@ -139,6 +140,7 @@ function VirtualQueueTrackList({
   void scrollReadyEpoch;
 
   const virtualItems = virtualizer.getVirtualItems();
+  const rowKeys = useMemo(() => getStableRowKeys(tracks), [tracks]);
 
   const visibleTrackKey = useMemo(() => {
     if (virtualItems.length > 0) {
@@ -168,7 +170,7 @@ function VirtualQueueTrackList({
       <div ref={setListRef}>
         {tracks.slice(0, 30).map((track, index) => (
           <QueueTrackItem
-            key={`${track.id}-${index}`}
+            key={rowKeys[index]}
             track={track}
             isCurrentlyPlaying={false}
             onRemove={() => onRemoveTrack(index)}
@@ -194,7 +196,7 @@ function VirtualQueueTrackList({
 
         return (
           <div
-            key={`${track.id}-${virtualItem.index}`}
+            key={rowKeys[virtualItem.index]}
             style={{
               position: "absolute",
               top: 0,
@@ -271,6 +273,8 @@ function QueueSheet({
   }, [isOpen, shortListHydrationKey, hydrateTracksForDisplay]);
 
   const spineLabel = getSpineSectionLabel(playContext);
+  const upNextRowKeys = useMemo(() => getStableRowKeys(upNext), [upNext]);
+  const spineRowKeys = useMemo(() => getStableRowKeys(spine), [spine]);
   const sheetTitle = formatQueueSheetTitle(upNext.length, spineTotal, spineLabel);
   const spineHeading = getSpineSectionHeading(playContext);
   const isEmpty = !currentTrack && upNext.length === 0 && spine.length === 0 && spineTotal === 0;
@@ -390,7 +394,7 @@ function QueueSheet({
                       ) : (
                         upNext.map((track, index) => (
                           <QueueTrackItem
-                            key={`${track.id}-${index}`}
+                            key={upNextRowKeys[index]}
                             track={track}
                             isCurrentlyPlaying={false}
                             onRemove={() => removeUpNextTrack(index)}
@@ -418,7 +422,7 @@ function QueueSheet({
                         ) : (
                           spine.map((track, index) => (
                             <QueueTrackItem
-                              key={`${track.id}-${index}`}
+                              key={spineRowKeys[index]}
                               track={track}
                               isCurrentlyPlaying={false}
                               onRemove={() => removeSpineTrack(index)}

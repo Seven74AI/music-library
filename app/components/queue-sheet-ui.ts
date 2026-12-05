@@ -42,3 +42,17 @@ export function getSpineSectionHeading(playContext: PlaylistContext | null): str
   if (playContext?.type === "downloads") return "From Downloads";
   return "From Queue";
 }
+
+/**
+ * React keys for queue rows that survive the list shifting. A key is the track id plus how many
+ * earlier rows hold the same track, so a track moving from index N to N-1 keeps its row (and its
+ * rendered cover) while a track queued twice still gets two distinct rows.
+ */
+export function getStableRowKeys(tracks: ReadonlyArray<{ id: string }>): string[] {
+  const seen = new Map<string, number>();
+  return tracks.map((track) => {
+    const occurrence = seen.get(track.id) ?? 0;
+    seen.set(track.id, occurrence + 1);
+    return `${track.id}#${occurrence}`;
+  });
+}
