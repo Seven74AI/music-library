@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { getHintUtils } from "@epic-web/client-hints";
+import { clientHint as colorSchemeHint } from "@epic-web/client-hints/color-scheme";
 import { expect, test } from "vitest";
 import { createCSP } from "./csp.server.ts";
 
@@ -7,7 +10,7 @@ test("createCSP generates header with default directives", () => {
 
   expect(result).toContain("default-src 'none'");
   expect(result).toContain("frame-ancestors 'none'");
-  expect(result).toContain("style-src-elem 'self'");
+  expect(result).toContain("style-src-elem 'self' 'sha256-");
   expect(result).toContain("style-src-attr 'unsafe-inline'");
   expect(result).toContain("object-src 'none'");
   expect(result).toContain("base-uri 'none'");
@@ -74,6 +77,16 @@ test("createCSP joins directives with semicolon and space", () => {
   const result = createCSP("test");
 
   expect(result).toBe(
-    "default-src 'none'; script-src 'nonce-test' 'strict-dynamic'; worker-src 'self'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob: https://i.ytimg.com https://img.youtube.com; connect-src 'self' https://*.ingest.sentry.io https://*.ingest.us.sentry.io; font-src 'self'; media-src 'self' blob: https://fly.storage.tigris.dev https://*.fly.storage.tigris.dev; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'nonce-test' 'strict-dynamic'; worker-src 'self'; style-src-elem 'self' 'sha256-+2qS6XQ82OamTCX66U6CMBz661xUEBJSTOZkMkbpB8s='; style-src-attr 'unsafe-inline'; img-src 'self' data: blob: https://i.ytimg.com https://img.youtube.com; connect-src 'self' https://*.ingest.sentry.io https://*.ingest.us.sentry.io; font-src 'self'; media-src 'self' blob: https://fly.storage.tigris.dev https://*.fly.storage.tigris.dev; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
   );
+});
+
+test("style-src-elem allows the client-hint hide style by hash, so its reload does not flash", () => {
+  // Read the <style> text the library injects, so a library change that alters it fails here.
+  const script = getHintUtils({ theme: colorSchemeHint }).getClientHintCheckScript();
+  const styleText = script.match(/style\.textContent = '([^']+)'/)?.[1];
+  expect(styleText).toBeDefined();
+  const hash = createHash("sha256").update(styleText!).digest("base64");
+
+  expect(createCSP("abc123")).toContain(`style-src-elem 'self' 'sha256-${hash}'`);
 });

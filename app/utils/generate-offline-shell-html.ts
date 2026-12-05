@@ -1,3 +1,5 @@
+import { THEME_BACKGROUND } from "./theme.ts";
+
 /**
  * Build a static HTML shell for PWA offline cold start.
  *
@@ -53,8 +55,14 @@ export const OFFLINE_SHELL_THEME_SCRIPT = `(function(){
         }
       }
     }
+    if (!theme && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      theme = 'dark';
+    }
     if (theme === 'light' || theme === 'dark') {
-      document.documentElement.className = theme + ' h-full overflow-x-hidden';
+      var root = document.documentElement;
+      root.className = theme + ' h-full overflow-x-hidden';
+      root.style.colorScheme = theme;
+      root.style.backgroundColor = theme === 'dark' ? '${THEME_BACKGROUND.dark}' : '${THEME_BACKGROUND.light}';
     }
   } catch (e) {}
 })();`;
@@ -97,9 +105,10 @@ export async function generateOfflineShellHtml(assets: OfflineShellAssets): Prom
   const routerBootstrap = buildOfflineRouterBootstrap(serializeEmptyRouterPayload());
   const lines = [
     "<!DOCTYPE html>",
-    '<html lang="en" class="light h-full overflow-x-hidden" data-offline-shell="true">',
+    `<html lang="en" class="light h-full overflow-x-hidden" style="color-scheme:light;background-color:${THEME_BACKGROUND.light}" data-offline-shell="true">`,
     "<head>",
     '  <meta charset="utf-8" />',
+    '  <meta name="color-scheme" content="light dark" />',
     '  <meta name="viewport" content="width=device-width,initial-scale=1" />',
     `  <script>${OFFLINE_SHELL_THEME_SCRIPT}</script>`,
     "  <title>Music Library</title>",
