@@ -15,8 +15,20 @@ The clone has two remotes (`origin`, `upstream`) and no `gh` default, so `gh` ca
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue.
+A single story or bug: create one GitHub issue. Several related stories: publish them as an epic, following the agent harness contract below. BMad's ticket store is already set to GitHub in [`_bmad/custom/ticketing-store-config.toml`](../../_bmad/custom/ticketing-store-config.toml) (it needs `gh` 2.94 or later for sub-issues and "blocked by").
 
 ## When a skill says "fetch the relevant ticket"
 
 Run `gh issue view <number> --repo Seven74AI/music-library --comments`.
+
+## Agent harness contract
+
+The [agent harness](https://github.com/Seven74AI/agent-harness) builds issues labelled `ready-for-agent` unattended, with `bmad = true` for this repo (see its README, "BMad epics and stories"). Every agent that creates, edits or labels issues here follows these rules.
+
+- **Epic and stories.** An epic is an issue labelled `epic`; each story is a sub-issue of it, in build order. The harness never builds the epic itself.
+- **Order.** Stories with no open "blocked by" relation run in parallel, up to the harness's concurrency limit. Set a "blocked by" relation (BMad `after`) on every story that needs another one first. Stories that edit the same files are always chained, never left to run in parallel.
+- **Who starts a build.** Only a person adds `ready-for-agent`, and on the epic once they have reviewed its stories. Agents never add it, to an epic or a story. On a single story outside an epic, it builds that story only.
+- **Status labels belong to the harness.** `in-progress` and `review` are set and removed by the harness; agents never touch them. `backlog` is the resting status for an unstarted ticket.
+- **Human work.** `hitl` (a person does part of the work) or `needs-human` parks a story; the harness skips it and tells the epic. Use them only when a person really has to act.
+- **Self-contained stories.** A build agent sees the issue, its epic and the repo, nothing else. `_bmad-output/` is gitignored, so a story must carry its own fix and verification in full, or point only to committed files.
+- **Closing.** The harness comments on the epic when every story has merged; a person closes the epic after the closure check (BMad `bmad-retrospective`).
