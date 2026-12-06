@@ -827,7 +827,10 @@ test.describe("Player / Queue", () => {
     expect(clipped).toBe(0);
     expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(0);
 
-    // Swipe down on the handle closes it and returns focus to the mini player.
+    // Swipe down on the handle closes it and returns focus to the mini player. Measure the handle
+    // only once the 380 ms slide-up has finished: mid-animation it is still moving up, and the
+    // press would land below it.
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const handle = sheet.getByRole("button", { name: "Close" });
     const box = (await handle.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
