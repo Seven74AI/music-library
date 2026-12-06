@@ -60,10 +60,22 @@ test.describe("Track detail actions", () => {
     const user = await login();
     const track = await insertNewTrack({ title: "Mobile Row Track" }, user.id);
     await addAudio(track);
+    // Worst case for the row: not in the library (Add to library exists) but downloadable
+    // through a playlist (Download exists, hidden on mobile).
+    await testPrisma.userTrack.deleteMany({ where: { trackId: track.id, userId: user.id } });
+    await testPrisma.userPlaylist.create({
+      data: {
+        title: "Row Worst Case",
+        ownerId: user.id,
+        tracks: { create: { trackId: track.id, position: 0 } },
+      },
+    });
 
     await openTrackPage(page, track.id, "Mobile Row Track");
 
     const row = page.getByTestId("track-detail-actions");
+    // Not in the library: the old row would have shown Add to library here.
+    await expect(row.locator("button:visible")).toHaveCount(3);
     const controls = [
       row.getByRole("button", { name: "Play", exact: true }),
       row.getByRole("button", { name: "Add to playlist" }),
@@ -81,10 +93,14 @@ test.describe("Track detail actions", () => {
       expect(box.width).toBeGreaterThanOrEqual(44);
       expect(Math.abs(box.y - boxes[0]!.y)).toBeLessThan(1);
     }
+    await expect(row.getByRole("button", { name: /download/i, includeHidden: true })).toHaveCount(
+      1,
+    );
     await expect(row.getByRole("button", { name: /download/i })).toBeHidden();
     await expect(row.getByRole("button", { name: "Add to library" })).toHaveCount(0);
 
     await page.setViewportSize({ width: 320, height: 640 });
+    await expect(row.locator("button:visible")).toHaveCount(3);
     for (const control of controls) {
       const box = await control.boundingBox();
       expect(box).not.toBeNull();

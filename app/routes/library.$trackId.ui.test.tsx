@@ -577,6 +577,12 @@ test("desktop More actions offers New karaoke version, not New version", async (
     "href",
     "/library/track-1/karaoke/new",
   );
+  expect(
+    screen
+      .getByRole("menuitem", { name: "New karaoke version" })
+      .querySelector("use")
+      ?.getAttribute("href"),
+  ).toContain("#microphone");
   expect(screen.getByRole("menuitem", { name: "Edit karaoke" })).toHaveAttribute(
     "href",
     "/library/track-1/karaoke/kv-1",
@@ -603,10 +609,9 @@ test("mobile More actions opens a sheet grouped as Queue, Save, Karaoke and Help
     "Karaoke",
     "Help",
   ]);
+  // Buttons and links in document order.
   const names = (group: HTMLElement) =>
-    [...within(group).queryAllByRole("button"), ...within(group).queryAllByRole("link")].map(
-      (node) => node.textContent,
-    );
+    [...group.querySelectorAll("button, a")].map((node) => node.textContent);
   expect(names(within(sheet).getByRole("group", { name: "Queue" }))).toEqual([
     "Play next",
     "Add to up next",
@@ -621,10 +626,16 @@ test("mobile More actions opens a sheet grouped as Queue, Save, Karaoke and Help
     "New karaoke version",
   ]);
   expect(names(within(sheet).getByRole("group", { name: "Help" }))).toEqual([
-    "Report issue",
     "Open on YouTube",
+    "Report issue",
   ]);
   expect(within(sheet).queryByText("New version")).not.toBeInTheDocument();
+  expect(
+    within(sheet)
+      .getByRole("link", { name: "New karaoke version" })
+      .querySelector("use")
+      ?.getAttribute("href"),
+  ).toContain("#microphone");
 
   await user.click(within(sheet).getByRole("button", { name: "Play next" }));
   expect(player.playNextTrack).toHaveBeenCalledWith(expect.objectContaining({ id: "track-1" }));
@@ -690,6 +701,18 @@ test("mobile curators find Edit track and Flag for review in the curator block",
   const sheet = await screen.findByRole("dialog", { name: "Track actions" });
   expect(within(sheet).queryByRole("button", { name: /edit track/i })).not.toBeInTheDocument();
   expect(within(sheet).queryByRole("button", { name: /flag for review/i })).not.toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Track actions" })).not.toBeInTheDocument(),
+  );
+
+  const curatorBlock = screen.getByRole("heading", { name: "Curator notes" }).closest("section");
+  expect(curatorBlock).not.toBeNull();
+  await user.click(within(curatorBlock!).getByRole("button", { name: /edit track/i }));
+  expect(screen.getByText("Edit track-1")).toBeInTheDocument();
+
+  await user.click(within(curatorBlock!).getByRole("button", { name: /flag for review/i }));
+  expect(await screen.findByRole("heading", { name: "Flag for Review" })).toBeInTheDocument();
 });
 
 test("Report issue from the mobile sheet closes the sheet before the dialog opens", async () => {
