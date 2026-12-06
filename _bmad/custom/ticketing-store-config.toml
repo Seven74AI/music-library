@@ -1,0 +1,8 @@
+# BMad ticket store for this project: GitHub Issues. Layered over the product owner skill's
+# `github-ticketing.toml` starter; only the store name and its address fields live here.
+# Needs the gh CLI 2.94 or later (sub-issues and blocked-by).
+
+[tickets]
+store = "github"
+key = ""   # ids are the repo's issue numbers
+repo = "Seven74AI/music-library"   # the fork; set explicitly because the checkout also has an `upstream` remote
