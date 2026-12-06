@@ -1,10 +1,10 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import TrackRoute, {
   chooseRelatedTracks,
   orderedGenreNames,
@@ -30,6 +30,9 @@ const player = vi.hoisted(() => ({
   addToQueue: vi.fn(),
   isLoadingNext: false,
 }));
+
+/** Viewport for `useIsMobile` (matchMedia "(max-width: 767px)"). */
+const viewport = vi.hoisted(() => ({ mobile: false }));
 
 const download = vi.hoisted(() => ({
   downloadAudioFile: vi.fn(),
@@ -90,7 +93,7 @@ beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     value: (query: string) => ({
-      matches: false,
+      matches: viewport.mobile && query.includes("max-width"),
       media: query,
       onchange: null,
       addListener: () => {},
@@ -135,6 +138,7 @@ type LoaderData = {
   };
   isInUserLibrary: boolean;
   canDownload?: boolean;
+  karaokeVersionId?: string | null;
   playlists: Array<{
     id: string;
     title: string;
@@ -269,6 +273,7 @@ function renderTrack(data: LoaderData = makeData()) {
       { path: "/playlists/:playlistId", element: <div>Playlist page</div> },
       { path: "/resources/track-library", action: () => ({ status: "success" }) },
       { path: "/api/curator/notes", loader: () => ({ notes: [] }) },
+      { path: "/library/:trackId/karaoke/:versionId", element: <div>Karaoke page</div> },
     ],
     { initialEntries: [`/library/${data.track.id}`] },
   );
@@ -276,6 +281,7 @@ function renderTrack(data: LoaderData = makeData()) {
 }
 
 beforeEach(() => {
+  viewport.mobile = false;
   userState.current = userWith("user");
   player.playTrack.mockReset();
   player.playNextTrack.mockReset();
@@ -485,19 +491,26 @@ test("shows audio quality, details, lyrics, playlists, and album neighbors", asy
   expect(player.playNextTrack).toHaveBeenCalledWith(expect.objectContaining({ id: "track-1" }));
 });
 
-test("hides library actions when the track is already saved", () => {
+test("hides library actions when the track is already saved", async () => {
+  const user = userEvent.setup();
   renderTrack(makeData({ isInUserLibrary: true }));
 
   expect(screen.queryByRole("button", { name: "Add to library" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Remove from library" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  expect(screen.queryByRole("menuitem", { name: "Add to library" })).not.toBeInTheDocument();
 });
 
-test("offers add to library when the track is not saved", () => {
+test("offers add to library in More actions when the track is not saved", async () => {
+  const user = userEvent.setup();
   renderTrack(makeData({ isInUserLibrary: false, containingPlaylists: [], canDownload: false }));
 
-  expect(screen.getByRole("button", { name: "Add to library" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add to library" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Download" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "In your playlists" })).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  expect(screen.getByRole("menuitem", { name: "Add to library" })).toBeInTheDocument();
 });
 
 test("shows curator tools on the track page", async () => {
@@ -507,6 +520,16 @@ test("shows curator tools on the track page", async () => {
 
   expect(screen.getByRole("heading", { name: "Curator notes" })).toBeInTheDocument();
   expect(screen.getByLabelText("Add a note")).toBeInTheDocument();
+
+  const row = screen.getByTestId("track-detail-actions");
+  expect(within(row).queryByRole("button", { name: /edit track/i })).not.toBeInTheDocument();
+  expect(within(row).queryByRole("button", { name: /flag for review/i })).not.toBeInTheDocument();
+  const curatorBlock = screen.getByRole("heading", { name: "Curator notes" }).closest("section");
+  expect(curatorBlock).not.toBeNull();
+  expect(within(curatorBlock!).getByRole("button", { name: /edit track/i })).toBeInTheDocument();
+  expect(
+    within(curatorBlock!).getByRole("button", { name: /flag for review/i }),
+  ).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: /edit track/i }));
   expect(screen.getByText("Edit track-1")).toBeInTheDocument();
@@ -522,4 +545,191 @@ test("hides curator tools from listeners", () => {
   expect(screen.queryByRole("button", { name: /edit track/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /flag for review/i })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Add a note")).not.toBeInTheDocument();
+});
+
+test("desktop row holds Play, Add to playlist, Download and More actions in order", async () => {
+  const user = userEvent.setup();
+  renderTrack(makeData({ isInUserLibrary: false, canDownload: true }));
+
+  const row = screen.getByTestId("track-detail-actions");
+  expect(
+    within(row)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent),
+  ).toEqual(["Play", "Add to playlist", "Download", "More actions"]);
+
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const menu = screen.getByRole("menu");
+  expect(within(menu).getByRole("menuitem", { name: "Add to library" })).toBeInTheDocument();
+  expect(within(menu).queryByRole("menuitem", { name: "Download" })).not.toBeInTheDocument();
+  expect(within(menu).getByText("Queue")).toBeInTheDocument();
+  expect(within(menu).getByText("Save")).toBeInTheDocument();
+  expect(within(menu).getByText("Karaoke")).toBeInTheDocument();
+  expect(within(menu).getByText("Help")).toBeInTheDocument();
+});
+
+test("desktop More actions offers New karaoke version, not New version", async () => {
+  const user = userEvent.setup();
+  renderTrack(makeData({ karaokeVersionId: "kv-1" }));
+
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  expect(screen.getByRole("menuitem", { name: "New karaoke version" })).toHaveAttribute(
+    "href",
+    "/library/track-1/karaoke/new",
+  );
+  expect(
+    screen
+      .getByRole("menuitem", { name: "New karaoke version" })
+      .querySelector("use")
+      ?.getAttribute("href"),
+  ).toContain("#microphone");
+  expect(screen.getByRole("menuitem", { name: "Edit karaoke" })).toHaveAttribute(
+    "href",
+    "/library/track-1/karaoke/kv-1",
+  );
+  expect(screen.queryByRole("menuitem", { name: "New version" })).not.toBeInTheDocument();
+});
+
+test("mobile More actions opens a sheet grouped as Queue, Save, Karaoke and Help", async () => {
+  viewport.mobile = true;
+  const user = userEvent.setup();
+  renderTrack(makeData({ isInUserLibrary: false, canDownload: true, karaokeVersionId: "kv-1" }));
+
+  const row = screen.getByTestId("track-detail-actions");
+  expect(within(row).getByRole("button", { name: "Add to playlist" })).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const sheet = await screen.findByRole("dialog", { name: "Track actions" });
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+  const groups = within(sheet).getAllByRole("group");
+  expect(groups.map((group) => within(group).getByRole("heading").textContent)).toEqual([
+    "Queue",
+    "Save",
+    "Karaoke",
+    "Help",
+  ]);
+  // Buttons and links in document order.
+  const names = (group: HTMLElement) =>
+    [...group.querySelectorAll("button, a")].map((node) => node.textContent);
+  expect(names(within(sheet).getByRole("group", { name: "Queue" }))).toEqual([
+    "Play next",
+    "Add to up next",
+    "Add to queue",
+  ]);
+  expect(names(within(sheet).getByRole("group", { name: "Save" }))).toEqual([
+    "Add to library",
+    "Download",
+  ]);
+  expect(names(within(sheet).getByRole("group", { name: "Karaoke" }))).toEqual([
+    "Edit karaoke",
+    "New karaoke version",
+  ]);
+  expect(names(within(sheet).getByRole("group", { name: "Help" }))).toEqual([
+    "Open on YouTube",
+    "Report issue",
+  ]);
+  expect(within(sheet).queryByText("New version")).not.toBeInTheDocument();
+  expect(
+    within(sheet)
+      .getByRole("link", { name: "New karaoke version" })
+      .querySelector("use")
+      ?.getAttribute("href"),
+  ).toContain("#microphone");
+
+  await user.click(within(sheet).getByRole("button", { name: "Play next" }));
+  expect(player.playNextTrack).toHaveBeenCalledWith(expect.objectContaining({ id: "track-1" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Track actions" })).not.toBeInTheDocument(),
+  );
+});
+
+test("mobile sheet hides groups with no actions", async () => {
+  viewport.mobile = true;
+  const user = userEvent.setup();
+  renderTrack(
+    makeData({
+      isInUserLibrary: true,
+      track: { ...makeData().track, audioFiles: [] },
+    }),
+  );
+
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const sheet = await screen.findByRole("dialog", { name: "Track actions" });
+  expect(within(sheet).queryByRole("group", { name: "Queue" })).not.toBeInTheDocument();
+  expect(within(sheet).queryByRole("group", { name: "Save" })).not.toBeInTheDocument();
+  expect(within(sheet).queryByRole("heading", { name: "Queue" })).not.toBeInTheDocument();
+  expect(within(sheet).queryByRole("heading", { name: "Save" })).not.toBeInTheDocument();
+  expect(within(sheet).getByRole("group", { name: "Karaoke" })).toBeInTheDocument();
+  expect(within(sheet).getByRole("group", { name: "Help" })).toBeInTheDocument();
+});
+
+test("mobile Add to playlist opens a bottom sheet dialog", async () => {
+  viewport.mobile = true;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ playlists: makeData().playlists }), {
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    ),
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const user = userEvent.setup();
+  renderTrack();
+
+  await user.click(screen.getByRole("button", { name: "Add to playlist" }));
+  const sheet = await screen.findByRole("dialog", { name: "Add to playlist" });
+  expect(sheet).toHaveAttribute("aria-modal", "true");
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  expect(await within(sheet).findByRole("listitem", { name: /Night Drive/ })).toBeInTheDocument();
+});
+
+test("mobile curators find Edit track and Flag for review in the curator block", async () => {
+  viewport.mobile = true;
+  userState.current = userWith("curator");
+  const user = userEvent.setup();
+  renderTrack();
+
+  const row = screen.getByTestId("track-detail-actions");
+  expect(within(row).queryByRole("button", { name: /edit track/i })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const sheet = await screen.findByRole("dialog", { name: "Track actions" });
+  expect(within(sheet).queryByRole("button", { name: /edit track/i })).not.toBeInTheDocument();
+  expect(within(sheet).queryByRole("button", { name: /flag for review/i })).not.toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Track actions" })).not.toBeInTheDocument(),
+  );
+
+  const curatorBlock = screen.getByRole("heading", { name: "Curator notes" }).closest("section");
+  expect(curatorBlock).not.toBeNull();
+  await user.click(within(curatorBlock!).getByRole("button", { name: /edit track/i }));
+  expect(screen.getByText("Edit track-1")).toBeInTheDocument();
+
+  await user.click(within(curatorBlock!).getByRole("button", { name: /flag for review/i }));
+  expect(await screen.findByRole("heading", { name: "Flag for Review" })).toBeInTheDocument();
+});
+
+test("Report issue from the mobile sheet closes the sheet before the dialog opens", async () => {
+  viewport.mobile = true;
+  const user = userEvent.setup();
+  renderTrack();
+
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const sheet = await screen.findByRole("dialog", { name: "Track actions" });
+  await user.click(within(sheet).getByRole("button", { name: "Report issue" }));
+
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Track actions" })).not.toBeInTheDocument(),
+  );
+  expect(screen.queryByRole("heading", { name: "Report Issue" })).not.toBeInTheDocument();
+  expect(
+    await screen.findByRole("heading", { name: "Report Issue" }, { timeout: 2000 }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Track actions" })).not.toBeInTheDocument();
 });
