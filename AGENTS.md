@@ -3,7 +3,7 @@
 Operating guide for agents in this repository. The managed block is shared by every harness: Cursor Cloud (this file), Claude Code (`CLAUDE.md` imports this file), Hermes kanban workers (`CONTRIBUTING.md`). Cursor Cloud-only rules sit below the block.
 
 <!-- bmad:context -->
-<!-- Verified 2026-12-06 against f688c8fd. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-12-06 against 433245df. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## music-library
 
@@ -15,7 +15,7 @@ Music library web app: React Router, Prisma + SQLite, Vitest + Playwright, oxlin
 - Never put secrets in context. Never ship without a risk gate.
 - Read the ADRs in `docs/decisions/` for the area you change before proposing a new primitive or surface; they are the steering veto list. If an output contradicts an ADR, say so.
 - Track work in GitHub Issues and the "Development" board. `ready-for-agent`: implement unattended. `needs-info`, `ready-for-human`, `wontfix`: stop. Label roles: `docs/agents/triage-labels.md`.
-- Creating, editing or labelling issues: follow the agent harness contract in `docs/agents/issue-tracker.md` (epics, sub-issues, "blocked by" order). Agents never add `ready-for-agent` or the harness's status labels; a person labels the epic.
+- Creating, editing or labelling issues: follow the agent harness contract in `docs/agents/issue-tracker.md` (epics, sub-issues, "blocked by" order). Agents add `ready-for-agent` only when a person explicitly asks in the conversation, never on their own initiative, and never touch the harness's status labels.
 - Getting the required approval: do nothing. Do not add review labels and do not request reviewers. Once CI is green, the agent harness starts an independent review and, if it passes, approves and merges the PR. Fix CI failures and review comments by pushing to the same branch.
 - Never delete `pnpm-lock.yaml` or `pnpm-workspace.yaml`; npm is canonical (`package-lock.json`) but dependency and override changes update all three files together.
 
