@@ -1,23 +1,17 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { data, Link, useFetcher } from "react-router";
-import { AddToPlaylistMenu } from "#app/components/add-to-playlist-menu.tsx";
 import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
 import { type BreadcrumbHandle } from "#app/components/breadcrumbs.tsx";
 import { CuratorNotes } from "#app/components/curator-notes.tsx";
 import { FlagForReviewDialog } from "#app/components/flag-for-review-dialog.tsx";
 import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
 import { OfflineRouteBlocker } from "#app/components/offline/offline-route-blocker.tsx";
-import { AddToRoomQueueAction } from "#app/components/party-room/add-to-room-queue-action.tsx";
 import { ReportIssueDialog } from "#app/components/report-issue-dialog.tsx";
 import { TrackDetailsDialog } from "#app/components/track-details-dialog.tsx";
 import { TrackListItem } from "#app/components/track-list-item.tsx";
+import { TrackDetailActions } from "#app/components/track-detail-actions.tsx";
+import { SHEET_CLOSE_MS } from "#app/components/ui/bottom-sheet.tsx";
 import { Button } from "#app/components/ui/button.tsx";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "#app/components/ui/dropdown-menu.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { selectBestAudioFile } from "#app/domain/audio-format.ts";
@@ -387,7 +381,11 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const sourceLabel = track.service?.displayName
     ? `Open on ${track.service.displayName}`
     : "Open source";
-  const showMore = hasAudio || Boolean(track.serviceUrl) || Boolean(user);
+  // Opening a dialog in the same turn as a menu close loops Radix focus restoration; from a
+  // mobile sheet, also wait for its close animation so its overlay does not cover the dialog.
+  const openReportDialog = (fromSheet: boolean) => {
+    window.setTimeout(() => setReportOpen(true), fromSheet ? SHEET_CLOSE_MS : 0);
+  };
   const relatedHref = related
     ? related.source === "album"
       ? `/albums/${related.id}`
@@ -456,141 +454,29 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
                     : null,
                 ]}
               />
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" onClick={handlePlay} disabled={!hasAudio || isLoadingNext}>
-                  <Icon
-                    name={isLoadingNext ? "update" : "play"}
-                    className={`mr-2 h-4 w-4 ${isLoadingNext ? "animate-spin" : ""}`}
-                  />
-                  {isLoadingNext ? "Preparing..." : "Play"}
-                </Button>
-                {hasAudio && canDownload ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => void downloadAudioFile()}
-                    disabled={isDownloading}
-                  >
-                    <Icon
-                      name={isDownloading ? "update" : "download"}
-                      className={`mr-2 h-4 w-4 ${isDownloading ? "animate-spin" : ""}`}
-                    />
-                    {downloadLabel}
-                  </Button>
-                ) : null}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="outline">
-                      <Icon name="plus" className="mr-2 h-4 w-4" />
-                      Add to playlist
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-72">
-                    <AddToPlaylistMenu
-                      trackId={track.id}
-                      trackTitle={track.title}
-                      playlists={playlists}
-                    />
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                {inLibrary ? null : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={addToLibrary}
-                    disabled={libraryPending}
-                  >
-                    <Icon name="plus" className="mr-2 h-4 w-4" />
-                    {libraryPending ? "Adding..." : "Add to library"}
-                  </Button>
-                )}
-                {showMore ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="outline" aria-label="More actions">
-                        <Icon name="dots-horizontal" className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {hasAudio ? (
-                        <>
-                          <DropdownMenuItem
-                            onClick={() =>
-                              queueAndToast(playNextTrack, `"${track.title}" will play next`)
-                            }
-                          >
-                            <Icon name="arrow-right" className="mr-2 h-4 w-4" />
-                            Play next
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() =>
-                              queueAndToast(addToUpNext, `"${track.title}" added to up next`)
-                            }
-                          >
-                            <Icon name="list-bullet" className="mr-2 h-4 w-4" />
-                            Add to up next
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() =>
-                              queueAndToast(addToQueue, `"${track.title}" added to queue`)
-                            }
-                          >
-                            <Icon name="plus" className="mr-2 h-4 w-4" />
-                            Add to queue
-                          </DropdownMenuItem>
-                          <AddToRoomQueueAction trackId={track.id} variant="dropdown" />
-                        </>
-                      ) : null}
-                      {track.serviceUrl ? (
-                        <DropdownMenuItem asChild>
-                          <a href={track.serviceUrl} target="_blank" rel="noopener noreferrer">
-                            <Icon name="link-2" className="mr-2 h-4 w-4" />
-                            {sourceLabel}
-                          </a>
-                        </DropdownMenuItem>
-                      ) : null}
-                      {user && loaderData.karaokeVersionId ? (
-                        <DropdownMenuItem asChild>
-                          <Link to={`/library/${track.id}/karaoke/${loaderData.karaokeVersionId}`}>
-                            <Icon name="pencil-1" className="mr-2 h-4 w-4" />
-                            Edit karaoke
-                          </Link>
-                        </DropdownMenuItem>
-                      ) : null}
-                      {user ? (
-                        <DropdownMenuItem asChild>
-                          <Link to={`/library/${track.id}/karaoke/new`}>
-                            <Icon name="play" className="mr-2 h-4 w-4" />
-                            New version
-                          </Link>
-                        </DropdownMenuItem>
-                      ) : null}
-                      {user ? (
-                        <DropdownMenuItem
-                          onClick={() => {
-                            window.setTimeout(() => setReportOpen(true), 0);
-                          }}
-                        >
-                          <Icon name="question-mark-circled" className="mr-2 h-4 w-4" />
-                          Report issue
-                        </DropdownMenuItem>
-                      ) : null}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : null}
-                {canCurate ? (
-                  <>
-                    <Button type="button" variant="outline" onClick={() => setEditOpen(true)}>
-                      <Icon name="pencil-1" className="mr-2 h-4 w-4" />
-                      Edit track
-                    </Button>
-                    <Button type="button" variant="outline" onClick={() => setFlagOpen(true)}>
-                      <Icon name="file-text" className="mr-2 h-4 w-4" />
-                      Flag for review
-                    </Button>
-                  </>
-                ) : null}
-              </div>
+              <TrackDetailActions
+                track={{ id: track.id, title: track.title, serviceUrl: track.serviceUrl ?? null }}
+                playlists={playlists}
+                sourceLabel={sourceLabel}
+                hasAudio={hasAudio}
+                canDownload={canDownload}
+                inLibrary={inLibrary}
+                libraryPending={libraryPending}
+                isLoadingNext={isLoadingNext}
+                isDownloading={isDownloading}
+                downloadLabel={downloadLabel}
+                signedIn={Boolean(user)}
+                karaokeVersionId={loaderData.karaokeVersionId ?? null}
+                onPlay={handlePlay}
+                onPlayNext={() => queueAndToast(playNextTrack, `"${track.title}" will play next`)}
+                onAddToUpNext={() =>
+                  queueAndToast(addToUpNext, `"${track.title}" added to up next`)
+                }
+                onAddToQueue={() => queueAndToast(addToQueue, `"${track.title}" added to queue`)}
+                onAddToLibrary={addToLibrary}
+                onDownload={downloadAudioFile}
+                onReportIssue={openReportDialog}
+              />
             </div>
           }
         />
@@ -694,6 +580,16 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
           {canCurate && user ? (
             <section>
               <h2 className="heading-section mb-4">Curator notes</h2>
+              <div className="mb-4 flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={() => setEditOpen(true)}>
+                  <Icon name="pencil-1" className="mr-2 h-4 w-4" />
+                  Edit track
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setFlagOpen(true)}>
+                  <Icon name="file-text" className="mr-2 h-4 w-4" />
+                  Flag for review
+                </Button>
+              </div>
               <CuratorNotes entityType="track" entityId={track.id} currentUserId={user.id} />
             </section>
           ) : null}
