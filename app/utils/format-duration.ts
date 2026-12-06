@@ -4,7 +4,7 @@
  */
 export function formatDuration(seconds: number | null): string {
   // Handle null or invalid input
-  if (seconds === null || typeof seconds !== "number" || isNaN(seconds) || seconds < 0) {
+  if (seconds === null || typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
     return "--:--";
   }
 
