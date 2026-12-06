@@ -8,7 +8,7 @@ match = ["bmad-agent-po", "bmad-agent-pm", "bmad-agent-dev"]
 [rules.agent]
 persistent_facts = [
   "file:docs/agents/issue-tracker.md",
-  "Tickets on Seven74AI/music-library follow the agent harness contract in docs/agents/issue-tracker.md: epics labelled `epic` with stories as sub-issues, order set with \"blocked by\", stories that touch the same files always chained. Never add `ready-for-agent`, `in-progress` or `review`: a person labels the epic, the harness owns the status labels.",
+  "Tickets on Seven74AI/music-library follow the agent harness contract in docs/agents/issue-tracker.md: epics labelled `epic` with stories as sub-issues, order set with \"blocked by\", stories that touch the same files always chained. Add `ready-for-agent` only when the user explicitly asks for it, never on your own initiative; never add `in-progress` or `review`: the harness owns the status labels.",
 ]
 
 [[rules]]
@@ -18,5 +18,5 @@ match = ["bmad-build", "bmad-build-auto"]
 [rules.workflow]
 persistent_facts = [
   "file:docs/agents/issue-tracker.md",
-  "Tickets on Seven74AI/music-library follow the agent harness contract in docs/agents/issue-tracker.md: never add `ready-for-agent`, `in-progress` or `review` to an issue; the harness owns those labels.",
+  "Tickets on Seven74AI/music-library follow the agent harness contract in docs/agents/issue-tracker.md: add `ready-for-agent` only when the user explicitly asks for it, and never add `in-progress` or `review`; the harness owns those labels.",
 ]
