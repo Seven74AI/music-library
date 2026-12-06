@@ -9,7 +9,14 @@ const MIN_FLICK_DISTANCE = 24;
 const TAP_SLOP = 8;
 const SNAP_MS = 200;
 
-type Drag = { pointerId: number; startY: number; lastY: number; lastT: number; velocity: number };
+type Drag = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  lastY: number;
+  lastT: number;
+  velocity: number;
+};
 
 /**
  * Swipe-down-to-close for the full player (EXPERIENCE.md > Interaction Primitives). The sheet
@@ -18,6 +25,13 @@ type Drag = { pointerId: number; startY: number; lastY: number; lastT: number; v
  *
  * Spread `gestureProps` on the handle and the cover. `consumeDrag()` is true once after a
  * drag, so the click that follows a drag ending on the handle does not count as a tap.
+ *
+ * Pointer capture starts on pointerdown, on the node that was hit (the handle button, its pill,
+ * or the cover), not on the wrapper that owns the listeners. The handle is only 44px tall, so a
+ * fast swipe's first move can leave it before any move reaches the wrapper; without capture the
+ * drag never starts and the sheet stays open. Captured events still bubble through the wrapper,
+ * and a tap's click still targets the hit node, so the Close button keeps its click (capturing
+ * the wrapper would retarget that click to the wrapper).
  */
 export function useSheetSwipeDown(
   sheetRef: React.RefObject<HTMLElement | null>,
@@ -54,12 +68,15 @@ export function useSheetSwipeDown(
     didDragRef.current = false;
     dragRef.current = {
       pointerId: event.pointerId,
+      startX: event.clientX,
       startY: event.clientY,
       lastY: event.clientY,
       lastT: event.timeStamp,
       velocity: 0,
     };
     if (snapTimer.current) clearTimeout(snapTimer.current);
+    const hit = event.target instanceof Element ? event.target : event.currentTarget;
+    hit.setPointerCapture?.(event.pointerId);
   }, []);
 
   const onPointerMove = useCallback(
@@ -67,12 +84,11 @@ export function useSheetSwipeDown(
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) return;
       const dy = Math.max(0, event.clientY - drag.startY);
-      if (dy > TAP_SLOP && !didDragRef.current) {
+      // Movement past the slop in any direction ends the tap: a press dragged up or sideways off
+      // the captured handle must not close the sheet through its click. Only downward movement
+      // drags the sheet.
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > TAP_SLOP)
         didDragRef.current = true;
-        // Capture only once it is a drag: capturing at pointerdown would retarget the tap's click
-        // from the handle button to its wrapper.
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-      }
       const dt = event.timeStamp - drag.lastT;
       if (dt > 0) drag.velocity = (event.clientY - drag.lastY) / dt;
       drag.lastY = event.clientY;
