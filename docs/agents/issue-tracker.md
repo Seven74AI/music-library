@@ -27,7 +27,7 @@ The [agent harness](https://github.com/Seven74AI/agent-harness) builds issues la
 
 - **Epic and stories.** An epic is an issue labelled `epic`; each story is a sub-issue of it, in build order. The harness never builds the epic itself.
 - **Order.** Stories with no open "blocked by" relation run in parallel, up to the harness's concurrency limit. Set a "blocked by" relation (BMad `after`) on every story that needs another one first. Stories that edit the same files are always chained, never left to run in parallel.
-- **Who starts a build.** Only a person adds `ready-for-agent`, and on the epic once they have reviewed its stories. Agents never add it, to an epic or a story. On a single story outside an epic, it builds that story only.
+- **Who starts a build.** A person decides when a build starts, on the epic once they have reviewed its stories. They add `ready-for-agent` themselves, or explicitly ask an agent to add it in the conversation. Agents never add it on their own initiative, and never on an epic's stories unless asked for that story by name. On a single story outside an epic, the label builds that story only.
 - **Status labels belong to the harness.** `in-progress` and `review` are set and removed by the harness; agents never touch them. `backlog` is the resting status for an unstarted ticket.
 - **Human work.** `hitl` (a person does part of the work) or `needs-human` parks a story; the harness skips it and tells the epic. Use them only when a person really has to act.
 - **Self-contained stories.** A build agent sees the issue, its epic and the repo, nothing else. `_bmad-output/` is gitignored, so a story must carry its own fix and verification in full, or point only to committed files.
