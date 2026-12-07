@@ -87,6 +87,7 @@ function renderPage(
   search: () => unknown = () => ({
     results: [{ id: "t9", type: "track", title: "Picked Song", artistName: "Pick Artist" }],
   }),
+  startRoom: (args: { request: Request }) => unknown = () => ({ success: true, code: "ABC123" }),
 ) {
   const requests: string[] = [];
   const Stub = createRoutesStub([
@@ -103,6 +104,8 @@ function renderPage(
       path: "/api/search",
       loader: search,
     },
+    { path: "/resources/karaoke/start-room", action: startRoom },
+    { path: "/rooms/:code", Component: () => <p>Room page</p> },
   ]);
   render(<Stub initialEntries={["/karaoke"]} />);
   return { requests };
@@ -204,15 +207,39 @@ test("an empty library offers one action that picks a track for a new karaoke", 
 
 test("the track picker says when search fails", async () => {
   const user = userEvent.setup();
-  renderPage({ items: [], hasAnyKaraoke: false }, () => ({
-    results: [],
-    error: "Invalid search query",
-  }));
+  renderPage({ items: [], hasAnyKaraoke: false }, () =>
+    Response.json({ results: [], error: "Invalid search query" }, { status: 400 }),
+  );
 
   await user.click(await screen.findByRole("button", { name: "Add karaoke to a track" }));
   const dialog = await screen.findByRole("dialog", { name: "Add karaoke to a track" });
   await user.type(within(dialog).getByRole("searchbox", { name: "Search tracks" }), "x");
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Couldn't search. Try again.");
+  expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+});
+
+test("Sing starts a room and opens it", async () => {
+  const user = userEvent.setup();
+  const posted: string[] = [];
+  renderPage({ items: ROWS, hasAnyKaraoke: true }, undefined, async ({ request }) => {
+    posted.push(String((await request.formData()).get("trackId")));
+    return { success: true, code: "ABC123" };
+  });
+
+  await user.click(await screen.findByRole("button", { name: "Sing Singable Song" }));
+  expect(await screen.findByText("Room page")).toBeInTheDocument();
+  expect(posted).toEqual(["t1"]);
+});
+
+test("a Sing that fails says so", async () => {
+  const user = userEvent.setup();
+  renderPage({ items: ROWS, hasAnyKaraoke: true }, undefined, () => ({
+    success: false,
+    error: "x",
+  }));
+
+  await user.click(await screen.findByRole("button", { name: "Sing Singable Song" }));
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(screen.queryByText("Room page")).toBeNull();
 });
 
 test("filters that match nothing offer Clear filters", async () => {

@@ -127,15 +127,20 @@ describe("/karaoke loader", () => {
     });
     const draft = await createKaraokeTrack(`${tag} draft`, { version: { status: "draft" } });
     const pointerless = await createKaraokeTrack(`${tag} pointerless`, { version: null });
+    const versionData = {
+      trackId: pointerless.id,
+      language: "en",
+      source: "paste",
+      lyricsText: "la",
+      lines: "[]",
+      status: "draft",
+    };
+    // The newer version is created first, so only createdAt ordering picks it.
     const latest = await prisma.trackKaraokeVersion.create({
-      data: {
-        trackId: pointerless.id,
-        language: "en",
-        source: "paste",
-        lyricsText: "la",
-        lines: "[]",
-        status: "draft",
-      },
+      data: { ...versionData, createdAt: new Date("2026-02-01T00:00:00Z") },
+    });
+    await prisma.trackKaraokeVersion.create({
+      data: { ...versionData, createdAt: new Date("2026-01-01T00:00:00Z") },
     });
     const empty = await createKaraokeTrack(`${tag} empty`, { version: null });
 

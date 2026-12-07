@@ -131,7 +131,7 @@ function ChipGroup<T extends string>({
       <span className="shrink-0 text-sm text-muted-foreground" aria-hidden="true">
         {label}
       </span>
-      <div className="flex gap-2 overflow-x-auto" role="group" aria-label={label}>
+      <div className="-m-1 flex gap-2 overflow-x-auto p-1" role="group" aria-label={label}>
         {chips.map((chip) => {
           const isSelected = chip.value === selected;
           return (
@@ -174,9 +174,13 @@ export default function KaraokePage({ loaderData }: Route.ComponentProps) {
   }, [loaderData.items, loaderData.nextCursor]);
 
   // Append the next page once the fetcher finishes (skip responses for other filters).
+  // Each response is appended at most once, so returning to a filter never replays an old page.
+  const appendedRef = useRef<LoaderData | null>(null);
   useEffect(() => {
     const next = fetcher.data;
-    if (!next || next.q !== q || next.language !== language || next.status !== status) return;
+    if (!next || next === appendedRef.current) return;
+    if (next.q !== q || next.language !== language || next.status !== status) return;
+    appendedRef.current = next;
     setItems((prev) => {
       const seen = new Set(prev.map((item) => item.id));
       return [...prev, ...next.items.filter((item) => !seen.has(item.id))];
@@ -184,11 +188,14 @@ export default function KaraokePage({ loaderData }: Route.ComponentProps) {
     setNextCursor(next.nextCursor);
   }, [fetcher.data, q, language, status]);
 
-  // Keep the search box in sync with the URL (back/forward, Clear filters).
+  // Keep the search box in sync with the URL (back/forward, Clear filters), but never
+  // overwrite what the listener is typing when `q` is just this input's own submission.
   const [syncedQ, setSyncedQ] = useState(q);
+  const [submittedQ, setSubmittedQ] = useState<string | null>(null);
   if (q !== syncedQ) {
     setSyncedQ(q);
-    setSearchInput(q);
+    if (q === submittedQ) setSubmittedQ(null);
+    else setSearchInput(q);
   }
 
   useEffect(
@@ -221,6 +228,7 @@ export default function KaraokePage({ loaderData }: Route.ComponentProps) {
     setSearchInput(value);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
+      setSubmittedQ(value.trim());
       updateParams((params) => {
         if (value.trim()) params.set("q", value.trim());
         else params.delete("q");
@@ -231,6 +239,7 @@ export default function KaraokePage({ loaderData }: Route.ComponentProps) {
   const clearSearch = () => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     setSearchInput("");
+    setSubmittedQ("");
     updateParams((params) => params.delete("q"));
   };
 
