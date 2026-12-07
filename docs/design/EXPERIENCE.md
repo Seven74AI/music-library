@@ -61,18 +61,18 @@ Behavioural rules. Visual specs are in [`DESIGN.md` › Components](DESIGN.md#co
 
 ## State Patterns
 
-| State                | Where                                   | Treatment                                                                                                                                 |
-| -------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Loading list or grid | Library, playlists, Discover, Home rows | Skeleton shimmer shaped like the covers and lines. No spinner unless loading takes over 10 s.                                             |
-| Loading artwork      | Any cover                               | Generated cover first, then real artwork fades in.                                                                                        |
-| Empty                | Library, playlists, history             | One line of microcopy plus one primary action. No illustration.                                                                           |
-| Playing              | Current row, mini player, full player   | Now-playing bars move; the record is out and spins in the full player and on the desktop bar.                                             |
-| Paused               | Same                                    | Bars freeze in place; the record stops where it is and slides back behind the cover.                                                      |
-| Buffering            | Player                                  | The play button shows a small ring spinner. The bars freeze. [ASSUMPTION]                                                                 |
-| Autoplay blocked     | Player                                  | Neutral line “Tap play to start.” above the controls, and a 1-shot pulse on the play button. Not red.                                     |
-| Offline              | App-wide (PWA)                          | Cached and downloaded tracks play normally. Unavailable rows are dimmed to 50% and say “Not available offline.” when tapped. [ASSUMPTION] |
-| Error loading a page | Any surface                             | Inline message with Retry, keeping navigation and the player usable.                                                                      |
-| Focus                | Everywhere                              | 2 px indigo focus ring with a 2 px offset on keyboard focus (`:focus-visible`). Never removed.                                            |
+| State                | Where                                                 | Treatment                                                                                                                                 |
+| -------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading list or grid | Library, playlists, Discover, Home rows, Track detail | Skeleton shimmer shaped like the covers and lines. No spinner unless loading takes over 10 s.                                             |
+| Loading artwork      | Any cover                                             | Generated cover first, then real artwork fades in.                                                                                        |
+| Empty                | Library, playlists, history                           | One line of microcopy plus one primary action. No illustration.                                                                           |
+| Playing              | Current row, mini player, full player                 | Now-playing bars move; the record is out and spins in the full player and on the desktop bar.                                             |
+| Paused               | Same                                                  | Bars freeze in place; the record stops where it is and slides back behind the cover.                                                      |
+| Buffering            | Player                                                | The play button shows a small ring spinner. The bars freeze. [ASSUMPTION]                                                                 |
+| Autoplay blocked     | Player                                                | Neutral line “Tap play to start.” above the controls, and a 1-shot pulse on the play button. Not red.                                     |
+| Offline              | App-wide (PWA)                                        | Cached and downloaded tracks play normally. Unavailable rows are dimmed to 50% and say “Not available offline.” when tapped. [ASSUMPTION] |
+| Error loading a page | Any surface                                           | Inline message with Retry, keeping navigation and the player usable.                                                                      |
+| Focus                | Everywhere                                            | 2 px indigo focus ring with a 2 px offset on keyboard focus (`:focus-visible`). Never removed.                                            |
 
 ## Interaction Primitives
 
@@ -120,6 +120,8 @@ Rules for every effect:
 The track page (`/library/:trackId`). Sections only appear when they have content: no empty headings, boxes or placeholders.
 
 **Disabled Play.** When Play is disabled, one muted line under the action row says why, with one action beside it; Play points at the line with `aria-describedby` (none when Play works). The track has no audio file: "No audio for this track yet." with Report issue. The track has audio but the listener cannot play it (it is not in their library or one of their playlists): "Add it to your library to play it." with Add to library, which reads "Adding…" while it saves and goes away once the track is saved. The action's touch target is 44 px on mobile. A failed add shows the toast "Couldn't add it. Try again." with Retry, no title, and Add to library is offered again.
+
+**Loading.** Following a link to a track from another page or track shows a skeleton in place of the page until the track loads: the cover block (centred below 768 px, left from 768 px), lines for the label, title and two meta lines, an action-row placeholder, then card blocks for Your history, Release and Credits & tags (in the 340 px rail from 768 px, stacked under the header below). It uses the skeleton shimmer (static under reduced motion), has no spinner and no "Still loading" line, is announced as "Loading track" (`role="status"`, `aria-busy`) and holds nothing focusable. Navigation and the player stay usable. The first server-rendered load, form submissions and reloads of the same track keep the page as it is. A missing track ends on the not-found page.
 
 **Not found.** An unknown or removed track id still answers 404 but keeps the app frame and breadcrumbs: "This track isn't in the library any more." with links to My Library and Search. Other errors show the inline page error with Retry.
 
