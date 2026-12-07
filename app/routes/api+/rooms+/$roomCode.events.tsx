@@ -4,6 +4,10 @@ import {
   isRoomEventStreamAuthorized,
   requireParticipant,
 } from "#app/features/party-room/party-room.server.ts";
+import {
+  anchorRoomStateFromSnapshot,
+  getLiveRoomPlaybackAnchor,
+} from "#app/features/party-room/playback-anchor.server.ts";
 import { partyRoomErrorResponse, resolveActor } from "#app/features/party-room/request.server.ts";
 import {
   encodeSseComment,
@@ -28,6 +32,10 @@ export async function loader({
     await requireParticipant(room.id, actor);
 
     const snapshot = await getRoomSnapshot(room.id);
+    // Late joiners get the speaker's position right after the snapshot (ADR-047).
+    const anchor = snapshot
+      ? getLiveRoomPlaybackAnchor(room.id, anchorRoomStateFromSnapshot(snapshot))
+      : null;
 
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let unsubscribe: (() => void) | undefined;
@@ -43,6 +51,9 @@ export async function loader({
         controller.enqueue(encodeSseData({ type: "connected", roomId: room.id }));
         if (snapshot) {
           controller.enqueue(encodeSseData({ type: "room_snapshot", ...snapshot }));
+        }
+        if (anchor) {
+          controller.enqueue(encodeSseData({ type: "position", anchor }));
         }
 
         unsubscribe = subscribeRoomEvents(room.id, controller);

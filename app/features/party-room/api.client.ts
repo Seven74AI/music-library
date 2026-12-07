@@ -15,6 +15,7 @@
  *   POST   /api/rooms/:code/queue          (intent-based)
  *   GET    /api/rooms/:code/events         (SSE)
  *   POST   /api/rooms/:code/play-events
+ *   POST   /api/rooms/:code/position       (speaker playback anchor, ADR-047)
  *   GET    /api/rooms/:code/qr
  *
  * GET /api/rooms/current is the open-seat lookup (signed-in user or guest
@@ -22,10 +23,16 @@
  * successful response. A missing cache is not "no room".
  */
 
-import { isRoomKind, SPEAKER_SILENCE_GRACE_MS, type RoomDefaultJoinRole, type RoomRole } from "./constants.ts";
+import {
+  isRoomKind,
+  SPEAKER_SILENCE_GRACE_MS,
+  type RoomDefaultJoinRole,
+  type RoomRole,
+} from "./constants.ts";
 import {
   type CreateRoomInput,
   type JoinRoomInput,
+  type RoomPlaybackAnchor,
   type RoomPlayEventType,
   type RoomSnapshot,
   type RoomTransportAction,
@@ -47,6 +54,7 @@ export const ROOM_API = {
   queue: (code: string) => `/api/rooms/${code}/queue`,
   events: (code: string) => `/api/rooms/${code}/events`,
   playEvents: (code: string) => `/api/rooms/${code}/play-events`,
+  position: (code: string) => `/api/rooms/${code}/position`,
   qr: (code: string) => `/api/rooms/${code}/qr`,
   speakerAudio: (trackId: string) => `/resources/rooms/audio/${trackId}`,
 } as const;
@@ -388,6 +396,8 @@ export type RoomHeartbeatResult = {
   hostTakeoverAvailable: boolean;
   emptySince: string | null;
   participants: Array<{ id: string; lastSeenAt: string }>;
+  /** Server clock (epoch ms) when the heartbeat was answered; absent on older servers. */
+  serverTimeMs?: number;
 };
 
 export async function sendHostHeartbeat(code: string): Promise<RoomHeartbeatResult | null> {
@@ -396,6 +406,25 @@ export async function sendHostHeartbeat(code: string): Promise<RoomHeartbeatResu
     { method: "POST" },
     { allowNoContent: true },
   );
+}
+
+export type RoomPlaybackPositionReport = {
+  trackId: string;
+  positionMs: number;
+  playbackRate: number;
+  isPlaying: boolean;
+};
+
+/** Speaker device reports where it is in the current song (ADR-047). */
+export async function sendPlaybackPosition(
+  code: string,
+  report: RoomPlaybackPositionReport,
+): Promise<RoomPlaybackAnchor | null> {
+  const result = await roomFetch<{ anchor: RoomPlaybackAnchor }>(ROOM_API.position(code), {
+    method: "POST",
+    body: JSON.stringify(report),
+  });
+  return result?.anchor ?? null;
 }
 
 export async function becomeHost(code: string, meUserId?: string | null): Promise<RoomSnapshot> {

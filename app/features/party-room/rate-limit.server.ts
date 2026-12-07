@@ -3,6 +3,7 @@ import { LRUCache } from "lru-cache";
 import {
   ADD_TRACK_RATE_PER_MIN,
   AUDITION_GRANT_RATE_PER_MIN,
+  PLAYBACK_POSITION_RATE_PER_MIN,
   RATE_LIMIT_WINDOW_MS,
   ROOM_SEARCH_RATE_PER_MIN,
 } from "./constants.ts";
@@ -35,10 +36,15 @@ function makeLimiter(name: string, maxPerWindow: number) {
 export const addTrackRateLimit = makeLimiter("add-track", ADD_TRACK_RATE_PER_MIN);
 export const roomSearchRateLimit = makeLimiter("search", ROOM_SEARCH_RATE_PER_MIN);
 export const auditionGrantRateLimit = makeLimiter("audition", AUDITION_GRANT_RATE_PER_MIN);
+export const playbackPositionRateLimit = makeLimiter(
+  "playback-position",
+  PLAYBACK_POSITION_RATE_PER_MIN,
+);
 
 /** Test helper — clears all Party Room rate-limit windows. */
 export function resetPartyRoomRateLimits(): void {
   addTrackRateLimit.reset();
   roomSearchRateLimit.reset();
   auditionGrantRateLimit.reset();
+  playbackPositionRateLimit.reset();
 }

@@ -16,6 +16,8 @@ export const GUEST_DISPLAY_NAME_MAX = 24;
 export const ADD_TRACK_RATE_PER_MIN = 30;
 export const ROOM_SEARCH_RATE_PER_MIN = 60;
 export const AUDITION_GRANT_RATE_PER_MIN = 20;
+/** Speaker playback-position reports (ADR-047): events plus the progress heartbeat. */
+export const PLAYBACK_POSITION_RATE_PER_MIN = 120;
 
 /** Auto-close after this long with zero connected participants. */
 export const EMPTY_ROOM_TTL_MS = 45 * 60 * 1000;

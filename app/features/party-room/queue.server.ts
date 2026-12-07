@@ -10,6 +10,7 @@ import {
 import { hasReadyKaraokeVersion } from "#app/features/track-video/karaoke-ready.ts";
 import { MAX_QUEUE_TRACKS, ROOM_STATUS, type RoomRole } from "./constants.ts";
 import { PartyRoomError, requireParticipant, type ParticipantActor } from "./party-room.server.ts";
+import { reconcileRoomPlaybackAnchor } from "./playback-anchor.server.ts";
 import { addTrackRateLimit } from "./rate-limit.server.ts";
 import { publishRoomEvent } from "./sse.server.ts";
 
@@ -63,6 +64,8 @@ async function emitSnapshot(roomId: string) {
   const { getRoomSnapshot } = await import("./party-room.server.ts");
   const snapshot = await getRoomSnapshot(roomId);
   if (snapshot) {
+    // Skip, jump or removing the current row: drop the old song's anchor.
+    reconcileRoomPlaybackAnchor(roomId, snapshot);
     publishRoomEvent(roomId, { type: "room_snapshot", ...snapshot });
   }
   return snapshot;

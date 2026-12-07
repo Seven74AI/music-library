@@ -68,6 +68,7 @@ The product need is an **in-person party**: many people want to queue tracks on 
 ### Realtime and Host resilience
 
 - Source of truth: **database** (room + queue + pointer + version). Mutations via HTTP; live updates via **SSE** room channel (same family as upload progress). Payloads carry a monotonic **`roomVersion`** for resync.
+- The speaker's position inside the song travels as an ephemeral, server-stamped **playback anchor** on the same SSE channel (no DB write, no `roomVersion` bump). See [ADR-047](./047-room-playback-anchor.md).
 - Room does **not** die when the Host’s browser disconnects. Closing a tab is not **Leave**.
 - **Presence.** A seat with `leftAt` null is still in the room. **Away** means the page is gone and, for the speaker, playback has stopped.
   - Non-speaker: **Away** after ~**10s** without a live page. A refresh inside that grace does not count as Away. A locked phone that is not the speaker goes Away.
@@ -142,4 +143,5 @@ The product need is an **in-person party**: many people want to queue tracks on 
 ## References
 
 - ADR-015 Queue Spine · ADR-017 PlayerState / no mid-track resume · ADR-004 WS removal · ADR-016 UsageEvent
+- ADR-047 Room playback anchor (position only; listen-together sync stays rejected)
 - Epic: [#284](https://github.com/mnlamart/music-library/issues/284)

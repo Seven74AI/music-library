@@ -1,4 +1,9 @@
-import { type RoomDefaultJoinRole, type RoomKind, type RoomRole, type RoomStatus } from "./constants.ts";
+import {
+  type RoomDefaultJoinRole,
+  type RoomKind,
+  type RoomRole,
+  type RoomStatus,
+} from "./constants.ts";
 
 /** Lightweight track stub embedded in room queue snapshots. */
 export type RoomQueueTrackStub = {
@@ -67,9 +72,27 @@ export type RoomSnapshot = {
   qrDataUrl: string | null;
 };
 
+/**
+ * Where the speaker is in the current song (ADR-047). Server-stamped,
+ * in-memory only, fanned out as an SSE `position` event. Never bumps
+ * `roomVersion`.
+ */
+export type RoomPlaybackAnchor = {
+  trackId: string;
+  queueItemId: string;
+  /** Speaker position (ms) when the server received the report. */
+  positionMs: number;
+  playbackRate: number;
+  /** False while paused, seeking or buffering, so followers freeze. */
+  isPlaying: boolean;
+  /** Server clock (epoch ms) at receipt. */
+  serverTimeMs: number;
+};
+
 export type RoomSseEvent =
   | { type: "snapshot"; roomVersion: number; room: RoomSnapshot }
-  | { type: "version"; roomVersion: number };
+  | { type: "version"; roomVersion: number }
+  | { type: "position"; anchor: RoomPlaybackAnchor };
 
 export type CreateRoomInput = {
   defaultJoinRole?: RoomDefaultJoinRole;

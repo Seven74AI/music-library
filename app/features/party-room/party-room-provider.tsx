@@ -46,7 +46,8 @@ import {
   type RoomDefaultJoinRole,
   type RoomRole,
 } from "./constants.ts";
-import { type RoomSnapshot, type RoomTransportAction } from "./types.ts";
+import { parseRoomPlaybackAnchor, roomPlaybackPositionMs, ServerClock } from "./playback-anchor.ts";
+import { type RoomPlaybackAnchor, type RoomSnapshot, type RoomTransportAction } from "./types.ts";
 import { useOptionalUser } from "#app/utils/user.ts";
 
 type PartyRoomContextValue = {
@@ -81,6 +82,30 @@ type PartyRoomContextValue = {
 };
 
 const PartyRoomContext = createContext<PartyRoomContextValue | null>(null);
+
+type RoomPlaybackContextValue = {
+  /** Latest speaker anchor for the current song and speaker, or null. */
+  anchor: RoomPlaybackAnchor | null;
+  /** Estimated server clock (epoch ms), or null before any sample. */
+  serverNowMs: () => number | null;
+};
+
+/**
+ * Kept apart from PartyRoomContext so position events (every few seconds while
+ * playing) do not re-render `usePartyRoom` consumers.
+ */
+const RoomPlaybackContext = createContext<RoomPlaybackContextValue | null>(null);
+
+/**
+ * An anchor plus the speaker it came from, so a host change drops it.
+ * `hostParticipantId` is undefined until the first render that shows the
+ * anchor binds it to that render's Host (snapshots apply asynchronously).
+ */
+type ReceivedAnchor = { anchor: RoomPlaybackAnchor; hostParticipantId?: string | null };
+
+function currentQueueItemId(room: RoomSnapshot): string | null {
+  return room.queue[room.playback.currentIndex]?.id ?? null;
+}
 
 function mergeHeartbeat(room: RoomSnapshot, beat: RoomHeartbeatResult): RoomSnapshot {
   const seenAt = new Map(
@@ -175,6 +200,9 @@ export function PartyRoomProvider({
   const maxAppliedRoomVersionRef = useRef(0);
   /** Bumped on leave/end/clear so in-flight refresh/SSE completions are ignored. */
   const syncGenerationRef = useRef(0);
+  const serverClockRef = useRef<ServerClock | null>(null);
+  if (!serverClockRef.current) serverClockRef.current = new ServerClock();
+  const [receivedAnchor, setReceivedAnchor] = useState<ReceivedAnchor | null>(null);
 
   const applyRoom = useCallback((next: RoomSnapshot | null, options?: { freshSeat?: boolean }) => {
     if (!next) {
@@ -182,6 +210,7 @@ export function PartyRoomProvider({
         syncGenerationRef.current += 1;
       }
       roomVersionRef.current = maxAppliedRoomVersionRef.current;
+      setReceivedAnchor(null);
       qrByCodeRef.current = null;
       setQrLoadError(null);
       setRoom(null);
@@ -334,6 +363,9 @@ export function PartyRoomProvider({
     let cancelled = false;
     const es = new EventSource(ROOM_API.events(code));
     eventSourceRef.current = es;
+    // Snapshots apply asynchronously; chain every event so a `position` that
+    // follows a snapshot on the wire is handled after that snapshot.
+    let pending: Promise<void> = Promise.resolve();
 
     es.onmessage = (event) => {
       if (cancelled) return;
@@ -353,6 +385,18 @@ export function PartyRoomProvider({
           void refresh();
           return;
         }
+        if (type === "position") {
+          const anchor = parseRoomPlaybackAnchor(payload.anchor);
+          if (!anchor) return;
+          const receivedAt = serverClockRef.current!.now();
+          const messageGeneration = syncGenerationRef.current;
+          pending = pending.then(() => {
+            if (cancelled || messageGeneration !== syncGenerationRef.current) return;
+            serverClockRef.current!.addOneWay(anchor.serverTimeMs, receivedAt);
+            setReceivedAnchor({ anchor });
+          });
+          return;
+        }
 
         const isSnapshot =
           type === "room_snapshot" ||
@@ -362,10 +406,13 @@ export function PartyRoomProvider({
 
         const raw = (payload.room as Record<string, unknown> | undefined) ?? payload;
         const messageGeneration = syncGenerationRef.current;
-        void import("./api.client.ts").then(({ normalizeRoomSnapshot }) => {
-          if (cancelled || messageGeneration !== syncGenerationRef.current) return;
-          applyRoom(normalizeRoomSnapshot(raw, meUserId));
-        });
+        pending = pending
+          .then(() => import("./api.client.ts"))
+          .then(({ normalizeRoomSnapshot }) => {
+            if (cancelled || messageGeneration !== syncGenerationRef.current) return;
+            applyRoom(normalizeRoomSnapshot(raw, meUserId));
+          })
+          .catch(() => {});
       } catch {
         // ignore malformed SSE
       }
@@ -393,9 +440,14 @@ export function PartyRoomProvider({
     let cancelled = false;
 
     const tick = () => {
+      const clock = serverClockRef.current!;
+      const sentAt = clock.now();
       void sendHostHeartbeat(roomCode)
         .then((beat) => {
           if (cancelled || !beat) return;
+          if (typeof beat.serverTimeMs === "number") {
+            clock.addRoundTrip(sentAt, clock.now(), beat.serverTimeMs);
+          }
           setRoom((prev) => (prev && prev.code === roomCode ? mergeHeartbeat(prev, beat) : prev));
         })
         .catch(() => {});
@@ -645,7 +697,57 @@ export function PartyRoomProvider({
     transport,
   ]);
 
-  return <PartyRoomContext.Provider value={value}>{children}</PartyRoomContext.Provider>;
+  // Bind a new anchor to the Host of the snapshot it arrived after.
+  const currentHostParticipantId = room?.currentHostParticipantId ?? null;
+  const anchorUnbound = receivedAnchor !== null && receivedAnchor.hostParticipantId === undefined;
+  useEffect(() => {
+    if (!anchorUnbound) return;
+    setReceivedAnchor((prev) =>
+      prev && prev.hostParticipantId === undefined
+        ? { ...prev, hostParticipantId: currentHostParticipantId }
+        : prev,
+    );
+  }, [anchorUnbound, currentHostParticipantId]);
+
+  // Ignore an anchor for another song or from a speaker who is no longer Host.
+  const liveAnchor =
+    receivedAnchor &&
+    room &&
+    (receivedAnchor.hostParticipantId === undefined ||
+      receivedAnchor.hostParticipantId === room.currentHostParticipantId) &&
+    receivedAnchor.anchor.queueItemId === currentQueueItemId(room)
+      ? receivedAnchor.anchor
+      : null;
+  const serverNowMs = useCallback(() => serverClockRef.current!.serverNowMs(), []);
+  const playbackValue = useMemo<RoomPlaybackContextValue>(
+    () => ({ anchor: liveAnchor, serverNowMs }),
+    [liveAnchor, serverNowMs],
+  );
+
+  return (
+    <PartyRoomContext.Provider value={value}>
+      <RoomPlaybackContext.Provider value={playbackValue}>{children}</RoomPlaybackContext.Provider>
+    </PartyRoomContext.Provider>
+  );
+}
+
+/**
+ * Where the room speaker is in the current song (ADR-047). `getPositionMs()`
+ * extrapolates from the latest anchor with the estimated server clock; call it
+ * per frame. Null when there is no live anchor (or no provider).
+ */
+export function useRoomPlaybackPosition(): {
+  anchor: RoomPlaybackAnchor | null;
+  getPositionMs: () => number | null;
+} {
+  const ctx = useContext(RoomPlaybackContext);
+  const anchor = ctx?.anchor ?? null;
+  const serverNowMs = ctx?.serverNowMs;
+  const getPositionMs = useCallback(() => {
+    if (!anchor) return null;
+    return roomPlaybackPositionMs(anchor, serverNowMs?.() ?? anchor.serverTimeMs);
+  }, [anchor, serverNowMs]);
+  return { anchor, getPositionMs };
 }
 
 export function usePartyRoom(): PartyRoomContextValue {

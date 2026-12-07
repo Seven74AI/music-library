@@ -6,7 +6,11 @@ import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { consoleWarn } from "#tests/setup/setup-test-env.ts";
 import { writeActiveRoomCode } from "./api.client.ts";
-import { PartyRoomProvider, usePartyRoom } from "./party-room-provider.tsx";
+import {
+  PartyRoomProvider,
+  usePartyRoom,
+  useRoomPlaybackPosition,
+} from "./party-room-provider.tsx";
 
 vi.mock("#app/utils/user.ts", () => ({
   useOptionalUser: () => null,
@@ -1085,5 +1089,155 @@ describe("PartyRoomProvider join errors and QR", () => {
     await waitFor(() => {
       expect(screen.getByTestId("api").textContent).toBe("yes");
     });
+  });
+});
+
+describe("PartyRoomProvider playback position", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    MockEventSource.latest = null;
+    vi.stubGlobal("EventSource", MockEventSource);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  const queue = [
+    { id: "q1", trackId: "t1", position: 0, track: { id: "t1", title: "One" } },
+    { id: "q2", trackId: "t2", position: 1, track: { id: "t2", title: "Two" } },
+  ];
+
+  let roomRenders = 0;
+  function RoomRenderCounter() {
+    usePartyRoom();
+    roomRenders += 1;
+    return null;
+  }
+
+  function PositionProbe() {
+    const { anchor, getPositionMs } = useRoomPlaybackPosition();
+    return (
+      <div>
+        <span data-testid="anchor-item">{anchor?.queueItemId ?? ""}</span>
+        <span data-testid="anchor-position">{String(getPositionMs() ?? "")}</span>
+      </div>
+    );
+  }
+
+  function send(payload: unknown) {
+    return act(async () => {
+      MockEventSource.latest!.onmessage!({ data: JSON.stringify(payload) });
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  function makeAnchor(overrides: Record<string, unknown> = {}) {
+    return {
+      trackId: "t1",
+      queueItemId: "q1",
+      positionMs: 5_000,
+      playbackRate: 1,
+      isPlaying: true,
+      serverTimeMs: Date.now() - 1_000,
+      ...overrides,
+    };
+  }
+
+  it("follows the speaker anchor, ignores stale or unknown events, and leaves usePartyRoom consumers alone", async () => {
+    writeActiveRoomCode("AB3K9Q");
+    let heartbeats = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/heartbeat")) {
+        heartbeats += 1;
+        return jsonResponse({
+          ok: true,
+          lastSeenAt: new Date().toISOString(),
+          hostTakeoverAvailable: false,
+          emptySince: null,
+          participants: [],
+          serverTimeMs: Date.now(),
+        });
+      }
+      if (url.includes("/current")) return jsonResponse(roomPayload({ queue }));
+      return jsonResponse({}, 204);
+    }) as typeof fetch;
+
+    render(
+      <PartyRoomProvider>
+        <RoomRenderCounter />
+        <PositionProbe />
+      </PartyRoomProvider>,
+    );
+
+    await waitFor(() => {
+      expect(MockEventSource.latest?.onmessage).toBeTypeOf("function");
+      expect(heartbeats).toBeGreaterThan(0);
+    });
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    });
+    const rendersBefore = roomRenders;
+
+    // Extrapolated from the server-clock estimate: ~1 s after a 5 s anchor.
+    await send({ type: "position", anchor: makeAnchor() });
+    expect(screen.getByTestId("anchor-item").textContent).toBe("q1");
+    const position = Number(screen.getByTestId("anchor-position").textContent);
+    expect(position).toBeGreaterThanOrEqual(5_900);
+    expect(position).toBeLessThan(6_500);
+
+    // Paused anchors hold their position.
+    await send({ type: "position", anchor: makeAnchor({ isPlaying: false }) });
+    expect(screen.getByTestId("anchor-position").textContent).toBe("5000");
+
+    // Unknown events and malformed anchors change nothing.
+    await send({ type: "mystery", anchor: makeAnchor({ positionMs: 1 }) });
+    await send({ type: "position", anchor: { ...makeAnchor(), positionMs: "soon" } });
+    expect(screen.getByTestId("anchor-position").textContent).toBe("5000");
+    expect(roomRenders).toBe(rendersBefore);
+
+    // An anchor for another queue item is ignored.
+    await send({ type: "position", anchor: makeAnchor({ trackId: "t2", queueItemId: "q2" }) });
+    expect(screen.getByTestId("anchor-item").textContent).toBe("");
+
+    // The room moves on: the old song's anchor is dropped.
+    await send({ type: "position", anchor: makeAnchor() });
+    expect(screen.getByTestId("anchor-item").textContent).toBe("q1");
+    await send({
+      type: "room_snapshot",
+      room: roomPayload({ queue, roomVersion: 2, currentIndex: 1 }),
+    });
+    expect(screen.getByTestId("anchor-item").textContent).toBe("");
+
+    // A new speaker: the previous speaker's anchor is dropped even for the same item.
+    await send({ type: "position", anchor: makeAnchor({ trackId: "t2", queueItemId: "q2" }) });
+    expect(screen.getByTestId("anchor-item").textContent).toBe("q2");
+    await send({
+      type: "room_snapshot",
+      room: roomPayload({
+        queue,
+        roomVersion: 3,
+        currentIndex: 1,
+        currentHostParticipantId: "dj-1",
+        participants: [
+          ...roomPayload().participants,
+          {
+            id: "dj-1",
+            userId: "user-2",
+            displayName: "Dee",
+            role: "host",
+            lastSeenAt: new Date().toISOString(),
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+    expect(screen.getByTestId("anchor-item").textContent).toBe("");
   });
 });

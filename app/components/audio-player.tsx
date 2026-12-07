@@ -10,6 +10,7 @@ import {
 } from "./audio-player-offline-source";
 import { useAudioPlayerEmitPlayEvent } from "./audio-player-play-events";
 import {
+  reportRoomSpeakerPosition,
   runRoomSpeakerProgressHeartbeat,
   useAudioPlayerRequestRoomTransport,
   useAudioPlayerRoomSpeakerPlayback,
@@ -112,6 +113,8 @@ interface AudioPlayerProps {
 
 /** Media events that mean playback is no longer waiting for data. */
 const BUFFERING_END_EVENTS = ["playing", "canplay", "pause", "ended", "error", "emptied"] as const;
+/** Playhead changes the room speaker reports as a playback anchor (ADR-047). */
+const ROOM_POSITION_EVENTS = ["playing", "pause", "seeked", "ratechange", "waiting"] as const;
 
 function usePublishToastBottomOffset(
   chromeRef: React.RefObject<HTMLElement | null>,
@@ -818,7 +821,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
         setCurrentTime(audio.currentTime);
         updateMediaSessionPositionState(audio);
       }
-      runRoomSpeakerProgressHeartbeat({ roomSpeaker, audio, speakerProgressRef });
+      runRoomSpeakerProgressHeartbeat({ roomSpeaker, audio, speakerProgressRef, trackId });
       const currentTime = audio.currentTime;
       if (loopMode === "one" && trackId) {
         if (userSeekRef.current) {
@@ -910,6 +913,10 @@ export function AudioPlayer(props: AudioPlayerProps) {
         keepPlayingRef.current = false;
       }
     };
+    // Room speaker: share where it is in the song on every playhead change (ADR-047).
+    const reportRoomPosition = () => {
+      if (roomSpeaker) reportRoomSpeakerPosition({ roomSpeaker, audio, trackId });
+    };
     const handleError = () => {
       const audioElement = audioRef.current;
       if (!audioElement?.error) return;
@@ -965,6 +972,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     audio.addEventListener("error", handleError);
     audio.addEventListener("waiting", handleWaiting);
     for (const name of BUFFERING_END_EVENTS) audio.addEventListener(name, clearBuffering);
+    for (const name of ROOM_POSITION_EVENTS) audio.addEventListener(name, reportRoomPosition);
 
     return () => {
       audio.removeEventListener("timeupdate", updateTime);
@@ -977,6 +985,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
       audio.removeEventListener("error", handleError);
       audio.removeEventListener("waiting", handleWaiting);
       for (const name of BUFFERING_END_EVENTS) audio.removeEventListener(name, clearBuffering);
+      for (const name of ROOM_POSITION_EVENTS) audio.removeEventListener(name, reportRoomPosition);
     };
   }, [
     onNext,

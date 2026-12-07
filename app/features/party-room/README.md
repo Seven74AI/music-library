@@ -27,10 +27,20 @@ This package mixes:
 | `POST` | `/api/rooms/:code/queue`          | Intent: `add_track`, `add_playlist`, `remove`, `reorder`, `play`, `pause`, `skip`, `jump` |
 | `GET`  | `/api/rooms/:code/events`         | SSE                                                                                       |
 | `POST` | `/api/rooms/:code/play-events`    | `room_play_started` / `room_play_completed`                                               |
+| `POST` | `/api/rooms/:code/position`       | Speaker playback anchor (current Host only; see [Playback anchor](#playback-anchor))      |
 | `GET`  | `/api/rooms/:code/qr`             | QR data URL                                                                               |
 | `GET`  | `/api/rooms/:code/karaoke-tracks` | Singable tracks for the karaoke song picker (Host/DJ seats, karaoke rooms only)           |
 
 `GET /api/rooms/current` returns this browser's open seat (signed-in user or `en_room_guest` cookie). `sessionStorage` (`party-room.active-code`) caches that code after a successful response. A missing cache is not "no room." Guests also return through that cookie on document GETs.
+
+## Playback anchor
+
+Where the speaker is in the current song ([ADR-047](../../../docs/decisions/047-room-playback-anchor.md)). Memory only: no DB write, no `roomVersion` bump, lost on restart.
+
+- **Report.** The speaker device (`room.currentHostParticipantId`) POSTs `{ trackId, positionMs, playbackRate, isPlaying }` to `/api/rooms/:code/position` on `playing`, `pause`, `seeked`, `ratechange`, `waiting` and from the speaker progress heartbeat (`reportRoomSpeakerPosition` in `app/components/audio-player-room-speaker.ts`). Response: `200 { anchor }`. Not the speaker: 403 `forbidden`. `trackId` is not the current item's track: 409 `conflict`. Bad body (position missing, negative or not finite; rate ≤ 0 or > 16): 400. More than 120 reports a minute: 429 `rate_limited`.
+- **SSE event.** `{ type: "position", anchor: { trackId, queueItemId, positionMs, playbackRate, isPlaying, serverTimeMs } }`. `serverTimeMs` is the server's receive time. A new stream gets `connected`, `room_snapshot`, then the stored anchor if it still matches the current item and Host.
+- **Cleared** on skip, jump, removal of the current row, Host change (Become/Reclaim host, leave, kick) and room end (`reconcileRoomPlaybackAnchor` in both snapshot emitters).
+- **Client.** Heartbeat responses carry `serverTimeMs`; `ServerClock` keeps the min-RTT offset of the last 8 round trips. `useRoomPlaybackPosition()` returns `{ anchor, getPositionMs }`, from a separate context so position events do not re-render `usePartyRoom` consumers. It ignores an anchor for another queue item or from a previous Host. Position = `positionMs + (serverNow − serverTimeMs) × playbackRate` while playing, `positionMs` while paused (`roomPlaybackPositionMs`).
 
 ## UI surfaces
 
