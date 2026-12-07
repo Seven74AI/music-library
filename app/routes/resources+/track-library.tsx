@@ -26,6 +26,24 @@ export async function action({ request }: Route.ActionArgs) {
     .filter((id): id is string => typeof id === "string" && id.length > 0);
   const singleTrackId = formData.get("trackId");
   const trackId = typeof singleTrackId === "string" && singleTrackId ? singleTrackId : null;
+  const isSingleAdd = actionType === "add" && bulkTrackIds.length === 0 && trackId !== null;
+  // The track page shows its own failure toast with Retry; a flashed one would arrive later.
+  const clientOwnsToast = formData.get("toast") === "client";
+
+  /** Failure of a single-track add: Voice and Tone copy, no title. */
+  const singleAddFailure = async (message: string) =>
+    data(
+      { status: "error", message },
+      {
+        status: 500,
+        headers: clientOwnsToast
+          ? undefined
+          : await createToastHeaders({
+              description: "Couldn't add it. Try again.",
+              type: "error",
+            }),
+      },
+    );
 
   if (bulkTrackIds.length === 0 && !trackId) {
     return data(
@@ -85,19 +103,7 @@ export async function action({ request }: Route.ActionArgs) {
       }
 
       const result = await addTrackToUserLibrary(trackId!, userId);
-      if (!result.success) {
-        return data(
-          { status: "error", message: result.message },
-          {
-            status: 500,
-            headers: await createToastHeaders({
-              title: "Error",
-              description: result.message,
-              type: "error",
-            }),
-          },
-        );
-      }
+      if (!result.success) return singleAddFailure(result.message);
       return data(
         { status: "success", message: result.message },
         {
@@ -177,6 +183,7 @@ export async function action({ request }: Route.ActionArgs) {
     );
   } catch (error) {
     console.error("Error in track-library action:", error);
+    if (isSingleAdd) return singleAddFailure("Internal server error");
     return data(
       { status: "error", message: "Internal server error" },
       {

@@ -18,10 +18,18 @@ import { useIsMobile } from "#app/utils/use-mobile.ts";
 
 type Playlist = ComponentProps<typeof AddToPlaylistMenu>["playlists"];
 
+/**
+ * Why Play is disabled: the track has no audio file yet, or the listener cannot reach its
+ * audio (not in their library or a playlist). `null` when Play works.
+ */
+export type PlayBlocked = null | "no-audio" | "no-access";
+
 type TrackDetailActionsProps = {
   track: { id: string; title: string };
   playlists: NonNullable<Playlist>;
   hasAudio: boolean;
+  /** Set when Play is disabled for a reason the listener should see. */
+  playBlocked?: PlayBlocked;
   canDownload: boolean;
   inLibrary: boolean;
   libraryPending: boolean;
@@ -73,13 +81,17 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
     track,
     playlists,
     hasAudio,
+    playBlocked = null,
     canDownload,
+    inLibrary,
+    libraryPending,
     isLoadingNext,
     isDownloading,
     downloadLabel,
     onPlay,
     onDownload,
   } = props;
+  const reasonId = useId();
   const isMobile = useIsMobile();
   const [actionsOpen, setActionsOpen] = useState(false);
   const [playlistsOpen, setPlaylistsOpen] = useState(false);
@@ -132,13 +144,14 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
           type="button"
           onClick={onPlay}
           disabled={!hasAudio || isLoadingNext}
+          aria-describedby={playBlocked ? reasonId : undefined}
           className="h-11 min-w-0 flex-1 md:h-10 md:flex-none"
         >
           <Icon
             name={isLoadingNext ? "update" : "play"}
             className={`mr-2 h-4 w-4 ${isLoadingNext ? "animate-spin" : ""}`}
           />
-          {isLoadingNext ? "Preparing..." : "Play"}
+          {isLoadingNext ? "Preparing…" : "Play"}
         </Button>
         {isMobile ? (
           playlistButton
@@ -192,6 +205,39 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
           </DropdownMenu>
         )}
       </div>
+
+      {playBlocked ? (
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 md:justify-start">
+          <p id={reasonId} className="text-sm text-muted-foreground">
+            {playBlocked === "no-access"
+              ? "Add it to your library to play it."
+              : "No audio for this track yet."}
+          </p>
+          {playBlocked === "no-access" ? (
+            // The add is optimistic: keep "Adding…" until it settles, then drop the offer.
+            inLibrary && !libraryPending ? null : (
+              <Button
+                type="button"
+                variant="link"
+                className="h-11 px-2 md:h-9"
+                disabled={libraryPending}
+                onClick={props.onAddToLibrary}
+              >
+                {libraryPending ? "Adding…" : "Add to library"}
+              </Button>
+            )
+          ) : (
+            <Button
+              type="button"
+              variant="link"
+              className="h-11 px-2 md:h-9"
+              onClick={() => props.onReportIssue(false)}
+            >
+              Report issue
+            </Button>
+          )}
+        </div>
+      ) : null}
 
       {isMobile ? (
         <>
@@ -291,7 +337,7 @@ export function buildActionGroups(
     save.push({
       key: "library",
       kind: "button",
-      label: libraryPending ? "Adding..." : "Add to library",
+      label: libraryPending ? "Adding…" : "Add to library",
       icon: "plus",
       disabled: libraryPending,
       onSelect: props.onAddToLibrary,

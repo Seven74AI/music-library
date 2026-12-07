@@ -4,6 +4,7 @@ import {
   addTracksToUserLibrary,
 } from "#app/features/user-library/user-library.server";
 import { requireUserId } from "#app/utils/auth.server.ts";
+import { createToastHeaders } from "#app/utils/toast.server.ts";
 import { action } from "./track-library.tsx";
 
 vi.mock("#app/utils/auth.server.ts", () => ({
@@ -79,5 +80,29 @@ describe("track-library action", () => {
     expect(response).toMatchObject({
       data: { status: "success", addedCount: 3 },
     });
+  });
+
+  test("a failed single add flashes an untitled toast unless the page shows its own", async () => {
+    vi.mocked(addTrackToUserLibrary).mockResolvedValue({ success: false, message: "Nope" });
+    const submit = async (fields: Record<string, string>) => {
+      const formData = new FormData();
+      for (const [key, value] of Object.entries(fields)) formData.append(key, value);
+      return action({ request: makeRequest(formData) } as never);
+    };
+
+    const flashed = await submit({ trackId: "track-1", action: "add" });
+    expect(flashed).toMatchObject({ data: { status: "error" } });
+    expect(createToastHeaders).toHaveBeenCalledOnce();
+    const toast = vi.mocked(createToastHeaders).mock.calls[0]![0];
+    expect(toast.type).toBe("error");
+    expect(toast.title).toBeUndefined();
+
+    // The track page raises its own toast with Retry: no flash that would surface later.
+    vi.mocked(createToastHeaders).mockClear();
+    vi.mocked(addTrackToUserLibrary).mockRejectedValue(new Error("db down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const quiet = await submit({ trackId: "track-1", action: "add", toast: "client" });
+    expect(quiet).toMatchObject({ data: { status: "error" } });
+    expect(createToastHeaders).not.toHaveBeenCalled();
   });
 });
