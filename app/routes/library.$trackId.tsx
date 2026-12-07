@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { data, Link, useFetcher } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
 import { type BreadcrumbHandle } from "#app/components/breadcrumbs.tsx";
+import { CoverArt } from "#app/components/cover-art.tsx";
 import { CuratorNotes } from "#app/components/curator-notes.tsx";
 import { FlagForReviewDialog } from "#app/components/flag-for-review-dialog.tsx";
 import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
@@ -25,7 +26,11 @@ import { isPlayableTrack } from "#app/utils/playable-track.ts";
 import { loadUserPlaylists } from "#app/utils/track-list-loader.server.ts";
 import { getUserTrackPlayHistory } from "#app/utils/track-popularity.server.ts";
 import { useTrackAudioFileDownload } from "#app/hooks/use-track-audio-file-download.ts";
-import { coverImageUrl, entityHeaderCoverPixelSize } from "#app/utils/cover-image-url.ts";
+import {
+  coverImageUrl,
+  entityHeaderCoverPixelSize,
+  trackThumbnailPixelSizes,
+} from "#app/utils/cover-image-url.ts";
 import { cn } from "#app/utils/misc.tsx";
 import { useOptionalUser, userIsCuratorOrAdmin } from "#app/utils/user.ts";
 import { type Route } from "./+types/library.$trackId.ts";
@@ -70,6 +75,13 @@ export function orderedGenreNames(genres: ReadonlyArray<{ name: string }> | null
   return (genres ?? []).map((genre) => genre.name).filter((name) => name.length > 0);
 }
 
+/** The one genre the meta line shows: the first name alphabetically. */
+export function mainGenreName(genres: ReadonlyArray<{ name: string }> | null | undefined) {
+  const names = orderedGenreNames(genres);
+  if (names.length === 0) return null;
+  return [...names].sort((a, b) => a.localeCompare(b))[0] ?? null;
+}
+
 function formatAudioDetails(file: {
   format?: string | null;
   bitrate?: number | null;
@@ -101,8 +113,28 @@ function formatTrackPosition(
   totalTracks: number | null | undefined,
 ) {
   if (trackNumber == null) return null;
-  if (totalTracks != null && totalTracks > 0) return `${trackNumber} of ${totalTracks}`;
-  return String(trackNumber);
+  if (totalTracks != null && totalTracks > 0) return `Track ${trackNumber} of ${totalTracks}`;
+  return `Track ${trackNumber}`;
+}
+
+function utcYear(value: string | Date | null | undefined) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.getUTCFullYear();
+}
+
+/** "Released 2011 (original 1975)"; the original year only when it differs. */
+function formatReleased(
+  releaseDate: string | Date | null | undefined,
+  year: number | null | undefined,
+  originalYear: number | null | undefined,
+) {
+  const released = utcYear(releaseDate) ?? year ?? null;
+  if (released == null) return null;
+  if (originalYear && originalYear !== released) {
+    return `Released ${released} (original ${originalYear})`;
+  }
+  return `Released ${released}`;
 }
 
 type RelatedTrackRow = {
@@ -173,12 +205,15 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       artistId: true,
       artist: { select: { id: true, name: true } },
       albumId: true,
-      albumRecord: { select: { id: true, name: true } },
+      albumRecord: {
+        select: { id: true, name: true, coverImage: { select: { objectKey: true } } },
+      },
       createdAt: true,
       updatedAt: true,
       duration: true,
       genres: { select: { id: true, name: true } },
       year: true,
+      originalYear: true,
       trackNumber: true,
       totalTracks: true,
       albumArtist: true,
@@ -277,7 +312,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       playlistCount: containingPlaylists.length,
     },
     related: chooseRelatedTracks({
-      album: track.albumRecord,
+      album: track.albumRecord ? { id: track.albumRecord.id, name: track.albumRecord.name } : null,
       artist: track.artist,
       albumTracks: albumTracks.map(withoutLibraryMembership),
       artistTracks: artistTracks.map(withoutLibraryMembership),
@@ -287,6 +322,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
 function MetaLine({ items }: { items: Array<{ key: string; node: ReactNode } | null> }) {
   const present = items.filter((item): item is { key: string; node: ReactNode } => item !== null);
+  if (present.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-muted-foreground md:justify-start">
       {present.map((item, index) => (
@@ -299,21 +335,107 @@ function MetaLine({ items }: { items: Array<{ key: string; node: ReactNode } | n
   );
 }
 
-type Fact = { label: string; value: string };
+const factLabel = "text-sm font-medium text-muted-foreground";
 
-function DetailsSection({ facts, className }: { facts: Fact[]; className?: string }) {
-  if (facts.length === 0) return null;
+type ReleaseFacts = {
+  album: { id: string; name: string; coverUrl: string | null } | null;
+  position: string | null;
+  released: string | null;
+  label: string | null;
+};
+
+function hasReleaseFacts(facts: ReleaseFacts) {
+  return Boolean(facts.album || facts.position || facts.released || facts.label);
+}
+
+function ReleaseCard({ facts, className }: { facts: ReleaseFacts; className?: string }) {
+  if (!hasReleaseFacts(facts)) return null;
+  const lines = (["position", "released", "label"] as const).flatMap((key) =>
+    facts[key] ? [{ key, text: facts[key] }] : [],
+  );
   return (
     <section className={className}>
-      <h2 className="heading-section mb-4">Details</h2>
-      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {facts.map((fact) => (
-          <div key={fact.label}>
-            <dt className="text-sm font-medium text-muted-foreground">{fact.label}</dt>
-            <dd className="text-base">{fact.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <h2 className="heading-section mb-4">Release</h2>
+      {facts.album ? (
+        <div className={cn("flex items-center gap-3", lines.length > 0 && "mb-3")}>
+          <CoverArt
+            seed={{ title: facts.album.name }}
+            src={facts.album.coverUrl}
+            className="size-12"
+          />
+          <Link to={`/albums/${facts.album.id}`} className="min-w-0 font-medium hover:underline">
+            {facts.album.name}
+          </Link>
+        </div>
+      ) : null}
+      {lines.length > 0 ? (
+        <ul className="flex flex-col gap-1 text-base">
+          {lines.map((line) => (
+            <li key={line.key}>{line.text}</li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+type CreditFacts = {
+  genres: string[];
+  bpm: number | null;
+  albumArtist: string | null;
+  isrc: string | null;
+};
+
+function hasCreditFacts(facts: CreditFacts) {
+  return Boolean(facts.genres.length > 0 || facts.bpm || facts.albumArtist || facts.isrc);
+}
+
+function CreditsCard({ facts, className }: { facts: CreditFacts; className?: string }) {
+  if (!hasCreditFacts(facts)) return null;
+  const hasFactList = Boolean(facts.bpm || facts.albumArtist);
+  return (
+    <section className={cn("flex flex-col gap-4", className)}>
+      <h2 className="heading-section">Credits &amp; tags</h2>
+      {facts.genres.length > 0 ? (
+        <ul aria-label="Genres" className="flex flex-wrap gap-2">
+          {facts.genres.map((genre) => (
+            <li
+              key={genre}
+              className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground"
+            >
+              {genre}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {hasFactList ? (
+        <dl className="grid grid-cols-2 gap-4">
+          {facts.bpm ? (
+            <div>
+              <dt className={factLabel}>BPM</dt>
+              <dd className="text-base">{facts.bpm}</dd>
+            </div>
+          ) : null}
+          {facts.albumArtist ? (
+            <div>
+              <dt className={factLabel}>Album artist</dt>
+              <dd className="text-base">{facts.albumArtist}</dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
+      {facts.isrc ? (
+        <details className="group">
+          <summary className={disclosureSummaryClass}>
+            More details
+            <DisclosureChevron />
+          </summary>
+          <dl className="mt-2">
+            <dt className={factLabel}>ISRC</dt>
+            <dd className="font-mono text-sm">{facts.isrc}</dd>
+          </dl>
+        </details>
+      ) : null}
     </section>
   );
 }
@@ -366,7 +488,6 @@ function YourHistory({ history, className }: { history: TrackHistory; className?
       ? formatRelativeTime(lastPlayedAt)
       : formatTrackDate(lastPlayedAt)
     : null;
-  const factLabel = "text-sm font-medium text-muted-foreground";
   return (
     <section className={className}>
       <h2 className="heading-section mb-4">Your history</h2>
@@ -402,6 +523,19 @@ function YourHistory({ history, className }: { history: TrackHistory; className?
   );
 }
 
+const disclosureSummaryClass =
+  "flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-md text-base font-medium ring-ring ring-offset-background ring-offset-2 outline-hidden focus-visible:ring-2 [&::-webkit-details-marker]:hidden";
+
+function DisclosureChevron() {
+  return (
+    <Icon
+      name="chevron-down"
+      aria-hidden="true"
+      className="h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(.2,.8,.2,1)] group-open:rotate-180 motion-reduce:transition-none"
+    />
+  );
+}
+
 type FileInfoAudioFile = Parameters<typeof formatAudioDetails>[0] & { id: string };
 
 function FileInfo({
@@ -416,13 +550,9 @@ function FileInfo({
   if (audioFiles.length === 0) return null;
   return (
     <details className={cn("group", className)}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-md text-base font-medium ring-ring ring-offset-background ring-offset-2 outline-hidden focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
+      <summary className={disclosureSummaryClass}>
         File info
-        <Icon
-          name="chevron-down"
-          aria-hidden="true"
-          className="h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(.2,.8,.2,1)] group-open:rotate-180 motion-reduce:transition-none"
-        />
+        <DisclosureChevron />
       </summary>
       <ul className="mt-2 divide-y rounded-lg border">
         {audioFiles.map((file) => (
@@ -478,6 +608,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const audioFiles = track.audioFiles ?? [];
   const hasAudio = isPlayableTrack({ audioFiles });
   const genreNames = orderedGenreNames(track.genres);
+  const mainGenre = mainGenreName(track.genres);
   const bestAudio = selectBestAudioFile(audioFiles);
   const headerCoverUrl =
     coverImageUrl(track.coverImage?.objectKey, entityHeaderCoverPixelSize) || null;
@@ -517,20 +648,31 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
     );
   };
 
-  const facts = [
-    { label: "Track", value: formatTrackPosition(track.trackNumber, track.totalTracks) },
-    {
-      label: "Album artist",
-      value: track.albumArtist && track.albumArtist !== artist.name ? track.albumArtist : null,
-    },
-    { label: "BPM", value: track.bpm ? String(track.bpm) : null },
-    { label: "Label", value: track.label },
-    { label: "ISRC", value: track.isrc },
-    { label: "Released", value: formatTrackDate(track.releaseDate) },
-  ].filter((fact): fact is Fact => Boolean(fact.value));
+  const releaseFacts: ReleaseFacts = {
+    album: album
+      ? {
+          id: album.id,
+          name: album.name,
+          coverUrl: coverImageUrl(album.coverImage?.objectKey, trackThumbnailPixelSizes.md) || null,
+        }
+      : null,
+    position: formatTrackPosition(track.trackNumber, track.totalTracks),
+    released: formatReleased(track.releaseDate, track.year, track.originalYear),
+    label: track.label || null,
+  };
+  const creditFacts: CreditFacts = {
+    genres: genreNames,
+    bpm: track.bpm || null,
+    albumArtist: track.albumArtist && track.albumArtist !== artist.name ? track.albumArtist : null,
+    isrc: track.isrc || null,
+  };
 
   const hasRail =
-    Boolean(history) || facts.length > 0 || containingPlaylists.length > 0 || hasAudio;
+    Boolean(history) ||
+    hasReleaseFacts(releaseFacts) ||
+    hasCreditFacts(creditFacts) ||
+    containingPlaylists.length > 0 ||
+    hasAudio;
 
   const sourceLabel = track.service?.displayName
     ? `Open on ${track.service.displayName}`
@@ -566,53 +708,47 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
           coverArtist={artist.name}
           metadata={
             <div className="flex flex-col gap-4">
-              <MetaLine
-                items={[
-                  artist.name
-                    ? {
-                        key: "artist",
-                        node: (
-                          <Link
-                            to={`/artists/${artist.id}`}
-                            className="font-medium text-foreground hover:underline"
-                          >
-                            {artist.name}
-                          </Link>
-                        ),
-                      }
-                    : null,
-                  album
-                    ? {
-                        key: "album",
-                        node: (
-                          <Link
-                            to={`/albums/${album.id}`}
-                            className="font-medium text-foreground hover:underline"
-                          >
-                            {album.name}
-                          </Link>
-                        ),
-                      }
-                    : null,
-                  {
-                    key: "duration",
-                    node: (
-                      <span>
-                        {track.duration != null
-                          ? formatDuration(track.duration)
-                          : "Unknown duration"}
-                      </span>
-                    ),
-                  },
-                  track.year ? { key: "year", node: <span>{track.year}</span> } : null,
-                  genreNames.length > 0
-                    ? { key: "genres", node: <span>{genreNames.join(", ")}</span> }
-                    : null,
-                  bestAudio?.format
-                    ? { key: "format", node: <span>{bestAudio.format.toUpperCase()}</span> }
-                    : null,
-                ]}
-              />
+              <div className="flex flex-col gap-1">
+                <MetaLine
+                  items={[
+                    artist.name
+                      ? {
+                          key: "artist",
+                          node: (
+                            <Link
+                              to={`/artists/${artist.id}`}
+                              className="font-medium text-foreground hover:underline"
+                            >
+                              {artist.name}
+                            </Link>
+                          ),
+                        }
+                      : null,
+                    album
+                      ? {
+                          key: "album",
+                          node: (
+                            <Link
+                              to={`/albums/${album.id}`}
+                              className="font-medium text-foreground hover:underline"
+                            >
+                              {album.name}
+                            </Link>
+                          ),
+                        }
+                      : null,
+                  ]}
+                />
+                <MetaLine
+                  items={[
+                    track.duration != null
+                      ? { key: "duration", node: <span>{formatDuration(track.duration)}</span> }
+                      : null,
+                    track.year ? { key: "year", node: <span>{track.year}</span> } : null,
+                    mainGenre ? { key: "genre", node: <span>{mainGenre}</span> } : null,
+                  ]}
+                />
+              </div>
               <TrackDetailActions
                 track={{ id: track.id, title: track.title, serviceUrl: track.serviceUrl ?? null }}
                 playlists={playlists}
@@ -670,7 +806,8 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
               </section>
             ) : null}
 
-            <DetailsSection facts={facts} className="md:hidden" />
+            <ReleaseCard facts={releaseFacts} className="md:hidden" />
+            <CreditsCard facts={creditFacts} className="md:hidden" />
 
             {related && hasRelated && relatedHref && relatedContext ? (
               <section>
@@ -730,7 +867,8 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
           {hasRail ? (
             <aside aria-label="Track facts" className="hidden min-w-0 flex-col gap-8 md:flex">
               {history ? <YourHistory history={history} /> : null}
-              <DetailsSection facts={facts} />
+              <ReleaseCard facts={releaseFacts} />
+              <CreditsCard facts={creditFacts} />
               <PlaylistsSection playlists={containingPlaylists} />
               <FileInfo audioFiles={audioFiles} bestAudioId={bestAudio?.id} />
             </aside>

@@ -7,6 +7,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import TrackRoute, {
   chooseRelatedTracks,
+  mainGenreName,
   orderedGenreNames,
   playbackContextForTrack,
 } from "./library.$trackId.tsx";
@@ -110,10 +111,11 @@ type LoaderData = {
     id: string;
     title: string;
     artist: { id: string; name: string };
-    albumRecord: { id: string; name: string } | null;
+    albumRecord: { id: string; name: string; coverImage?: { objectKey: string } | null } | null;
     duration: number | null;
     genres: Array<{ id: string; name: string }>;
     year: number | null;
+    originalYear?: number | null;
     trackNumber: number | null;
     totalTracks: number | null;
     albumArtist: string | null;
@@ -352,13 +354,16 @@ test("related tracks prefer the album and fall back to the artist", () => {
   ).toBeNull();
 });
 
-test("orderedGenreNames lists genre relation names", () => {
+test("orderedGenreNames lists genre relation names and mainGenreName picks the first alphabetically", () => {
   expect(orderedGenreNames([{ name: "Synth-pop" }, { name: "Electronic" }])).toEqual([
     "Synth-pop",
     "Electronic",
   ]);
-
   expect(orderedGenreNames([])).toEqual([]);
+
+  expect(mainGenreName([{ name: "Synth-pop" }, { name: "Electronic" }])).toBe("Electronic");
+  expect(mainGenreName([{ name: "Rock" }, { name: "Pop" }])).toBe("Pop");
+  expect(mainGenreName([])).toBeNull();
 });
 
 test("shows the track as a playable music page", async () => {
@@ -371,14 +376,12 @@ test("shows the track as a playable music page", async () => {
     "/resources/images?src=covers%2Fmidnight.jpg&w=384&h=384&fit=cover&format=webp",
   );
   expect(screen.getByRole("link", { name: "M83" })).toHaveAttribute("href", "/artists/artist-1");
-  expect(screen.getByRole("link", { name: "Hurry Up, We're Dreaming" })).toHaveAttribute(
-    "href",
-    "/albums/album-1",
-  );
-  expect(screen.getByText("4:05")).toBeInTheDocument();
-  expect(screen.getByText("2011")).toBeInTheDocument();
-  expect(screen.getByText("Synth-pop, Electronic")).toBeInTheDocument();
-  expect(screen.getByText("FLAC")).toBeInTheDocument();
+  for (const albumLink of screen.getAllByRole("link", { name: "Hurry Up, We're Dreaming" })) {
+    expect(albumLink).toHaveAttribute("href", "/albums/album-1");
+  }
+  // Meta line: artist · album, then duration · year · main genre. No format, no other genres.
+  expect(metaLines()).toEqual(["M83·Hurry Up, We're Dreaming", "4:05·2011·Electronic"]);
+  expect(screen.queryByText("FLAC")).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Back" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Track Information" })).not.toBeInTheDocument();
 
@@ -390,6 +393,40 @@ test("shows the track as a playable music page", async () => {
 
   await user.click(screen.getByRole("button", { name: "Download" }));
   expect(download.downloadAudioFile).toHaveBeenCalledOnce();
+});
+
+/** Text of the header meta lines; line 1 holds the artist link. */
+function metaLines() {
+  const first = screen.getByRole("link", { name: "M83" }).parentElement!;
+  const lines = [first.textContent];
+  if (first.nextElementSibling) lines.push(first.nextElementSibling.textContent);
+  return lines;
+}
+
+test("meta line keeps one genre and drops facts that do not exist", () => {
+  const full = renderTrack(
+    makeData({
+      track: {
+        ...makeData().track,
+        year: 1977,
+        genres: [
+          { id: "g1", name: "Rock" },
+          { id: "g2", name: "Pop" },
+        ],
+      },
+    }),
+  );
+  expect(metaLines()).toEqual(["M83·Hurry Up, We're Dreaming", "4:05·1977·Pop"]);
+  expect(metaLines()[1]).not.toContain("Rock");
+  full.unmount();
+
+  renderTrack(
+    makeData({
+      track: { ...makeData().track, albumRecord: null, duration: null, year: null, genres: [] },
+    }),
+  );
+  expect(metaLines()).toEqual(["M83"]);
+  expect(screen.queryByText(/Unknown/)).not.toBeInTheDocument();
 });
 
 test("shows a placeholder when the track has no cover", () => {
@@ -472,12 +509,12 @@ test("shows audio quality, details, lyrics, playlists, and album neighbors", asy
   expect(flac).toHaveTextContent("Playback");
   expect(mp3).not.toHaveTextContent("Playback");
 
-  expect(rail.getByText("3 of 22")).toBeInTheDocument();
+  expect(rail.getByText("Track 3 of 22")).toBeInTheDocument();
+  expect(rail.getByText("Released 2011")).toBeInTheDocument();
+  expect(rail.getByText("Naïve")).toBeInTheDocument();
   expect(rail.getByText("Anthony Gonzalez")).toBeInTheDocument();
   expect(rail.getByText("128")).toBeInTheDocument();
-  expect(rail.getByText("Naïve")).toBeInTheDocument();
   expect(rail.getByText("USAAA1234567")).toBeInTheDocument();
-  expect(rail.getByText("Oct 17, 2011")).toBeInTheDocument();
   expect(screen.queryByText("Jan 2, 2024")).not.toBeInTheDocument();
   expect(screen.queryByText("Added")).not.toBeInTheDocument();
   expect(screen.getByText(/Waiting in the car/)).toBeInTheDocument();
@@ -510,7 +547,11 @@ test("shows audio quality, details, lyrics, playlists, and album neighbors", asy
 
 /** Section order inside a column: h2 headings and the File info summary, in DOM order. */
 function sectionNames(container: HTMLElement) {
-  return Array.from(container.querySelectorAll("h2, summary")).map((node) => {
+  // A disclosure inside a card (Credits & tags "More details") is not a section.
+  const nodes = Array.from(container.querySelectorAll("h2, summary")).filter(
+    (node) => node.tagName !== "SUMMARY" || !node.closest("section"),
+  );
+  return nodes.map((node) => {
     const section = node.closest("section, details");
     const mobileOnly = section?.classList.contains("md:hidden") ?? false;
     return `${node.textContent}${mobileOnly ? " (mobile)" : ""}`;
@@ -527,7 +568,8 @@ test("lays out the main column and the fact rail in the agreed order", () => {
   const railElement = screen.getByRole("complementary", { name: "Track facts" });
   expect(sectionNames(railElement)).toEqual([
     "Your history",
-    "Details",
+    "Release",
+    "Credits & tags",
     "In your playlists",
     "File info",
   ]);
@@ -537,7 +579,8 @@ test("lays out the main column and the fact rail in the agreed order", () => {
   expect(sectionNames(main)).toEqual([
     "Your history (mobile)",
     "Lyrics",
-    "Details (mobile)",
+    "Release (mobile)",
+    "Credits & tags (mobile)",
     "More from Hurry Up, We're Dreaming",
     "In your playlists (mobile)",
     "File info (mobile)",
@@ -549,6 +592,7 @@ test("lays out the main column and the fact rail in the agreed order", () => {
   const details = fileInfo.closest("details")!;
   expect(details).not.toHaveAttribute("open");
   expect(within(details).getByText("FLAC · 900 kbps · 44.1 kHz · 10.0 MB")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Details" })).not.toBeInTheDocument();
 });
 
 /** Term → description pairs of the Your history card inside `container`. */
@@ -634,6 +678,9 @@ test("leaves out empty sections and the rail on a sparse track without audio", (
     makeData({
       track: {
         ...makeData().track,
+        albumRecord: null,
+        year: null,
+        genres: [],
         audioFiles: [],
         lyrics: null,
         trackNumber: null,
@@ -651,6 +698,8 @@ test("leaves out empty sections and the rail on a sparse track without audio", (
 
   expect(screen.getByText("Audio is not available for this track yet.")).toBeInTheDocument();
   expect(screen.queryByText("File info")).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Release" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Credits & tags" })).not.toBeInTheDocument();
   const rail = screen.getByRole("complementary", { name: "Track facts" });
   expect(sectionNames(rail)).toEqual(["Your history"]);
   const main = rail.previousElementSibling as HTMLElement;
@@ -663,10 +712,144 @@ test("shows no File info without audio while the rail keeps the other facts", ()
   );
 
   const rail = screen.getByRole("complementary", { name: "Track facts" });
-  expect(sectionNames(rail)).toEqual(["Your history", "Details", "In your playlists"]);
+  expect(sectionNames(rail)).toEqual([
+    "Your history",
+    "Release",
+    "Credits & tags",
+    "In your playlists",
+  ]);
   expect(screen.queryByText("File info")).not.toBeInTheDocument();
   // Only rail content: no empty flexible column beside the rail on desktop.
   expect(rail.parentElement!.className).not.toContain("md:grid-cols-");
+});
+
+const noReleaseFacts = {
+  albumRecord: null,
+  trackNumber: null,
+  totalTracks: null,
+  year: null,
+  originalYear: null,
+  releaseDate: null,
+  label: null,
+};
+const noCreditFacts = { genres: [], bpm: null, albumArtist: null, isrc: null };
+
+/** The rail card under the `name` heading, or null when it is not rendered. */
+function railCard(name: string) {
+  const rail = screen.getByRole("complementary", { name: "Track facts" });
+  return within(rail).queryByRole("heading", { name })?.closest("section") ?? null;
+}
+
+/** Visible lines of a card, without its heading. */
+function cardLines(card: HTMLElement) {
+  return Array.from(card.querySelectorAll("a, li")).map((node) => node.textContent);
+}
+
+test("Release card shows the facts that exist and nothing when there are none", () => {
+  const full = renderTrack(
+    makeData({
+      track: {
+        ...makeData().track,
+        albumRecord: {
+          id: "album-1",
+          name: "Hurry Up, We're Dreaming",
+          coverImage: { objectKey: "covers/album.jpg" },
+        },
+        trackNumber: 3,
+        totalTracks: 12,
+        releaseDate: "2011-10-17T00:00:00.000Z",
+        originalYear: 1975,
+        label: "Naïve",
+      },
+    }),
+  );
+  let card = railCard("Release")!;
+  expect(cardLines(card)).toEqual([
+    "Hurry Up, We're Dreaming",
+    "Track 3 of 12",
+    "Released 2011 (original 1975)",
+    "Naïve",
+  ]);
+  expect(within(card).getByRole("link", { name: "Hurry Up, We're Dreaming" })).toHaveAttribute(
+    "href",
+    "/albums/album-1",
+  );
+  // The album cover is decorative: generated cover plus the real artwork, both alt="".
+  const covers = Array.from(card.querySelectorAll("img"));
+  expect(covers.length).toBeGreaterThan(0);
+  for (const cover of covers) expect(cover).toHaveAttribute("alt", "");
+  expect(covers.some((cover) => cover.getAttribute("src")?.includes("covers%2Falbum.jpg"))).toBe(
+    true,
+  );
+  full.unmount();
+
+  const one = renderTrack(
+    makeData({ track: { ...makeData().track, ...noReleaseFacts, trackNumber: 1 } }),
+  );
+  expect(cardLines(railCard("Release")!)).toEqual(["Track 1"]);
+  one.unmount();
+
+  const sameYear = renderTrack(
+    makeData({
+      track: {
+        ...makeData().track,
+        ...noReleaseFacts,
+        releaseDate: "1975-06-01T00:00:00.000Z",
+        originalYear: 1975,
+      },
+    }),
+  );
+  expect(cardLines(railCard("Release")!)).toEqual(["Released 1975"]);
+  sameYear.unmount();
+
+  // An original year alone is not a release fact.
+  renderTrack(makeData({ track: { ...makeData().track, ...noReleaseFacts, originalYear: 1975 } }));
+  expect(railCard("Release")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Release" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Unknown/)).not.toBeInTheDocument();
+});
+
+test("Credits & tags shows slate genre chips, facts and ISRC behind a closed disclosure", async () => {
+  const user = userEvent.setup();
+  const full = renderTrack();
+  const card = railCard("Credits & tags")!;
+
+  const chips = within(within(card).getByRole("list", { name: "Genres" })).getAllByRole("listitem");
+  expect(chips.map((chip) => chip.textContent)).toEqual(["Synth-pop", "Electronic"]);
+  for (const chip of chips) {
+    expect(chip).toHaveClass("rounded-full", "bg-secondary", "text-secondary-foreground");
+    expect(chip.className).not.toMatch(/primary|indigo|brand/);
+  }
+  expect(within(card).getByText("BPM").nextElementSibling).toHaveTextContent("128");
+  expect(within(card).getByText("Album artist").nextElementSibling).toHaveTextContent(
+    "Anthony Gonzalez",
+  );
+
+  const summary = within(card).getByText("More details", { selector: "summary" });
+  const disclosure = summary.closest("details")!;
+  expect(disclosure).not.toHaveAttribute("open");
+  expect(within(disclosure).getByText("ISRC").nextElementSibling).toHaveTextContent("USAAA1234567");
+  // A native summary takes keyboard focus; jsdom does not activate it on Enter, so the
+  // Enter key itself is covered by the track-detail-layout E2E.
+  summary.focus();
+  expect(summary).toHaveFocus();
+  await user.click(summary);
+  expect(disclosure).toHaveAttribute("open");
+  full.unmount();
+
+  const isrcOnly = renderTrack(
+    makeData({ track: { ...makeData().track, ...noCreditFacts, isrc: "USAAA1234567" } }),
+  );
+  const isrcCard = railCard("Credits & tags")!;
+  expect(within(isrcCard).queryByRole("list", { name: "Genres" })).not.toBeInTheDocument();
+  expect(isrcCard.querySelector("dl:not(details dl)")).toBeNull();
+  expect(within(isrcCard).getByText("More details", { selector: "summary" })).toBeInTheDocument();
+  isrcOnly.unmount();
+
+  // An album artist equal to the artist is not a credit.
+  renderTrack(makeData({ track: { ...makeData().track, ...noCreditFacts, albumArtist: "M83" } }));
+  expect(railCard("Credits & tags")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Credits & tags" })).not.toBeInTheDocument();
 });
 
 test("hides library actions when the track is already saved", async () => {
