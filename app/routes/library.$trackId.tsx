@@ -24,6 +24,7 @@ import { isPlayableTrack } from "#app/utils/playable-track.ts";
 import { loadUserPlaylists } from "#app/utils/track-list-loader.server.ts";
 import { useTrackAudioFileDownload } from "#app/hooks/use-track-audio-file-download.ts";
 import { coverImageUrl, entityHeaderCoverPixelSize } from "#app/utils/cover-image-url.ts";
+import { cn } from "#app/utils/misc.tsx";
 import { useOptionalUser, userIsCuratorOrAdmin } from "#app/utils/user.ts";
 import { type Route } from "./+types/library.$trackId.ts";
 
@@ -277,7 +278,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 function MetaLine({ items }: { items: Array<{ key: string; node: ReactNode } | null> }) {
   const present = items.filter((item): item is { key: string; node: ReactNode } => item !== null);
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+    <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-muted-foreground md:justify-start">
       {present.map((item, index) => (
         <Fragment key={item.key}>
           {index > 0 ? <span aria-hidden="true">·</span> : null}
@@ -285,6 +286,85 @@ function MetaLine({ items }: { items: Array<{ key: string; node: ReactNode } | n
         </Fragment>
       ))}
     </div>
+  );
+}
+
+type Fact = { label: string; value: string };
+
+function DetailsSection({ facts, className }: { facts: Fact[]; className?: string }) {
+  if (facts.length === 0) return null;
+  return (
+    <section className={className}>
+      <h2 className="heading-section mb-4">Details</h2>
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {facts.map((fact) => (
+          <div key={fact.label}>
+            <dt className="text-sm font-medium text-muted-foreground">{fact.label}</dt>
+            <dd className="text-base">{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function PlaylistsSection({
+  playlists,
+  className,
+}: {
+  playlists: Array<{ id: string; title: string }>;
+  className?: string;
+}) {
+  if (playlists.length === 0) return null;
+  return (
+    <section className={className}>
+      <h2 className="heading-section mb-4">In your playlists</h2>
+      <ul className="flex flex-col gap-2">
+        {playlists.map((playlist) => (
+          <li key={playlist.id}>
+            <Link to={`/playlists/${playlist.id}`} className="font-medium hover:underline">
+              {playlist.title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+type FileInfoAudioFile = Parameters<typeof formatAudioDetails>[0] & { id: string };
+
+function FileInfo({
+  audioFiles,
+  bestAudioId,
+  className,
+}: {
+  audioFiles: FileInfoAudioFile[];
+  bestAudioId: string | undefined;
+  className?: string;
+}) {
+  if (audioFiles.length === 0) return null;
+  return (
+    <details className={cn("group", className)}>
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-md text-base font-medium ring-ring ring-offset-background ring-offset-2 outline-hidden focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
+        File info
+        <Icon
+          name="chevron-down"
+          aria-hidden="true"
+          className="h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(.2,.8,.2,1)] group-open:rotate-180 motion-reduce:transition-none"
+        />
+      </summary>
+      <ul className="mt-2 divide-y rounded-lg border">
+        {audioFiles.map((file) => (
+          <li key={file.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+            <span>{formatAudioDetails(file)}</span>
+            {audioFiles.length > 1 && file.id === bestAudioId ? (
+              <span className="text-xs text-muted-foreground">Playback</span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -376,7 +456,9 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
     { label: "Label", value: track.label },
     { label: "ISRC", value: track.isrc },
     { label: "Released", value: formatTrackDate(track.releaseDate) },
-  ].filter((fact): fact is { label: string; value: string } => Boolean(fact.value));
+  ].filter((fact): fact is Fact => Boolean(fact.value));
+
+  const hasRail = facts.length > 0 || containingPlaylists.length > 0 || hasAudio;
 
   const sourceLabel = track.service?.displayName
     ? `Open on ${track.service.displayName}`
@@ -396,6 +478,10 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
       ? { type: "album" as const, albumId: related.id }
       : { type: "artist" as const, artistId: related.id }
     : null;
+  const hasRelated = Boolean(related && related.tracks.length > 0 && relatedHref && relatedContext);
+  // Two columns only when both sides have something to show at md and up.
+  const hasMainContent = Boolean(lyrics || hasRelated || (canCurate && user));
+  const hasTwoColumns = hasRail && hasMainContent;
 
   return (
     <OfflineRouteBlocker>
@@ -403,6 +489,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
         <MusicEntityHeader
           label="Track"
           title={track.title}
+          centerOnMobile
           imageUrl={headerCoverUrl}
           coverArtist={artist.name}
           metadata={
@@ -481,117 +568,97 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
           }
         />
 
-        <div className="flex flex-col gap-10">
-          {hasAudio ? (
-            <section>
-              <h2 className="heading-section mb-4">Audio</h2>
-              <ul className="divide-y rounded-lg border">
-                {audioFiles.map((file) => (
-                  <li
-                    key={file.id}
-                    className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
-                  >
-                    <span>{formatAudioDetails(file)}</span>
-                    {audioFiles.length > 1 && file.id === bestAudio?.id ? (
-                      <span className="text-xs text-muted-foreground">Playback</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Audio is not available for this track yet.
-            </p>
+        {hasAudio ? null : (
+          <p className="mb-10 text-sm text-muted-foreground">
+            Audio is not available for this track yet.
+          </p>
+        )}
+
+        {/* Mobile interleaves both columns, so the rail sections render twice: once in the main
+            column below md and once in the rail from md. display:none drops the hidden copy from
+            the tab order and the accessibility tree. */}
+        <div
+          data-track-detail-columns
+          className={cn(
+            "grid grid-cols-1 gap-10",
+            hasTwoColumns && "md:grid-cols-[minmax(0,1fr)_340px]",
+            // The main column is empty at md and up: drop the gap above the full-width rail.
+            !hasMainContent && "md:gap-0",
           )}
+        >
+          <div className="flex min-w-0 flex-col gap-10">
+            {lyrics ? (
+              <section>
+                <h2 className="heading-section mb-4">Lyrics</h2>
+                <p className="max-h-80 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed">
+                  {lyrics}
+                </p>
+              </section>
+            ) : null}
 
-          {facts.length > 0 ? (
-            <section>
-              <h2 className="heading-section mb-4">Details</h2>
-              <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {facts.map((fact) => (
-                  <div key={fact.label}>
-                    <dt className="text-sm font-medium text-muted-foreground">{fact.label}</dt>
-                    <dd className="text-base">{fact.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ) : null}
+            <DetailsSection facts={facts} className="md:hidden" />
 
-          {lyrics ? (
-            <section>
-              <h2 className="heading-section mb-4">Lyrics</h2>
-              <p className="max-h-80 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed">
-                {lyrics}
-              </p>
-            </section>
-          ) : null}
+            {related && hasRelated && relatedHref && relatedContext ? (
+              <section>
+                <div className="mb-4 flex items-baseline justify-between gap-4">
+                  <h2 className="heading-section">More from {related.name || "this artist"}</h2>
+                  <Link to={relatedHref} className="shrink-0 text-sm font-medium hover:underline">
+                    See all
+                  </Link>
+                </div>
+                <div role="list" aria-label={`More from ${related.name}`}>
+                  {related.tracks.map((relatedTrack, index) => (
+                    <TrackListItem
+                      key={relatedTrack.id}
+                      track={{
+                        ...relatedTrack,
+                        album:
+                          related.source === "artist" && relatedTrack.albumRecord
+                            ? relatedTrack.albumRecord
+                            : null,
+                      }}
+                      userTrack={{ createdAt: relatedTrack.createdAt }}
+                      index={index}
+                      playlists={playlists}
+                      showQuickAddToPlaylist
+                      showAddToLibrary
+                      showAudioFileDownload={relatedTrack.isInUserLibrary}
+                      playlistContext={relatedContext}
+                      showDuration
+                      isCurator={canCurate}
+                    />
+                  ))}
+                </div>
+              </section>
+            ) : null}
 
-          {containingPlaylists.length > 0 ? (
-            <section>
-              <h2 className="heading-section mb-4">In your playlists</h2>
-              <ul className="flex flex-col gap-2">
-                {containingPlaylists.map((playlist) => (
-                  <li key={playlist.id}>
-                    <Link to={`/playlists/${playlist.id}`} className="font-medium hover:underline">
-                      {playlist.title}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
+            <PlaylistsSection playlists={containingPlaylists} className="md:hidden" />
+            <FileInfo audioFiles={audioFiles} bestAudioId={bestAudio?.id} className="md:hidden" />
 
-          {related && related.tracks.length > 0 && relatedHref && relatedContext ? (
-            <section>
-              <div className="mb-4 flex items-baseline justify-between gap-4">
-                <h2 className="heading-section">More from {related.name || "this artist"}</h2>
-                <Link to={relatedHref} className="shrink-0 text-sm font-medium hover:underline">
-                  See all
-                </Link>
-              </div>
-              <div role="list" aria-label={`More from ${related.name}`}>
-                {related.tracks.map((relatedTrack, index) => (
-                  <TrackListItem
-                    key={relatedTrack.id}
-                    track={{
-                      ...relatedTrack,
-                      album:
-                        related.source === "artist" && relatedTrack.albumRecord
-                          ? relatedTrack.albumRecord
-                          : null,
-                    }}
-                    userTrack={{ createdAt: relatedTrack.createdAt }}
-                    index={index}
-                    playlists={playlists}
-                    showQuickAddToPlaylist
-                    showAddToLibrary
-                    showAudioFileDownload={relatedTrack.isInUserLibrary}
-                    playlistContext={relatedContext}
-                    showDuration
-                    isCurator={canCurate}
-                  />
-                ))}
-              </div>
-            </section>
-          ) : null}
+            {canCurate && user ? (
+              <section>
+                <h2 className="heading-section mb-4">Curator notes</h2>
+                <div className="mb-4 flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" onClick={() => setEditOpen(true)}>
+                    <Icon name="pencil-1" className="mr-2 h-4 w-4" />
+                    Edit track
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => setFlagOpen(true)}>
+                    <Icon name="file-text" className="mr-2 h-4 w-4" />
+                    Flag for review
+                  </Button>
+                </div>
+                <CuratorNotes entityType="track" entityId={track.id} currentUserId={user.id} />
+              </section>
+            ) : null}
+          </div>
 
-          {canCurate && user ? (
-            <section>
-              <h2 className="heading-section mb-4">Curator notes</h2>
-              <div className="mb-4 flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={() => setEditOpen(true)}>
-                  <Icon name="pencil-1" className="mr-2 h-4 w-4" />
-                  Edit track
-                </Button>
-                <Button type="button" variant="outline" onClick={() => setFlagOpen(true)}>
-                  <Icon name="file-text" className="mr-2 h-4 w-4" />
-                  Flag for review
-                </Button>
-              </div>
-              <CuratorNotes entityType="track" entityId={track.id} currentUserId={user.id} />
-            </section>
+          {hasRail ? (
+            <aside aria-label="Track facts" className="hidden min-w-0 flex-col gap-8 md:flex">
+              <DetailsSection facts={facts} />
+              <PlaylistsSection playlists={containingPlaylists} />
+              <FileInfo audioFiles={audioFiles} bestAudioId={bestAudio?.id} />
+            </aside>
           ) : null}
         </div>
 

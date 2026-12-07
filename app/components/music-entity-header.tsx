@@ -13,6 +13,8 @@ interface MusicEntityHeaderProps {
   metadata?: ReactNode;
   description?: string | null;
   className?: string;
+  /** Track page only: centre cover and text below `md` and switch to the row layout at `md`. */
+  centerOnMobile?: boolean;
 }
 
 export function MusicEntityHeader({
@@ -25,9 +27,17 @@ export function MusicEntityHeader({
   metadata,
   description,
   className,
+  centerOnMobile = false,
 }: MusicEntityHeaderProps) {
   return (
-    <div className={cn("mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-6", className)}>
+    <div
+      className={cn(
+        centerOnMobile
+          ? "mb-8 flex flex-col items-center gap-4 text-center md:flex-row md:items-end md:gap-6 md:text-left"
+          : "mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-6",
+        className,
+      )}
+    >
       <CoverArt
         seed={{ title, artist: coverArtist }}
         src={imageUrl}
@@ -36,7 +46,7 @@ export function MusicEntityHeader({
         loading="eager"
         className={cn("h-48 w-48 shadow-lg", imageShape === "circle" && "rounded-full")}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-1", centerOnMobile && "w-full")}>
         <p className="text-sm font-medium text-muted-foreground">{label}</p>
         <h1 className="heading-page">{title}</h1>
         {metadata}
