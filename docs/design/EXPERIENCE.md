@@ -14,7 +14,7 @@ sources:
 
 7D Music is a mobile-first PWA that also runs on desktop. The UI system is shadcn/ui, and the layout and navigation stay as shipped. [`DESIGN.md`](DESIGN.md) is the visual reference; this file covers behaviour, motion and accessibility. Light and dark themes both exist; the user picks one with the theme switch. The target is **WCAG 2.2 AA**.
 
-This spine covers the identity refresh: theme, logo, covers and motion. Screen-level details live here for Track detail (see [Track detail](#track-detail)); for every other screen they belong to that feature's ticket.
+This spine covers the identity refresh: theme, logo, covers and motion. Screen-level details live here for Track detail and Profile (see [Track detail](#track-detail) and [Profile](#profile)); for every other screen they belong to that feature's ticket.
 
 ## Information Architecture
 
@@ -167,6 +167,18 @@ The rail is not rendered when it has no sections. Keyboard focus covers the whol
 **File info.** A collapsed disclosure (`<details>`) at the end of the facts, closed by default, holding format, bitrate, sample rate and size for each audio file. Its summary is at least 44 px tall and its chevron rotates with `transform` (no animation under reduced motion). No File info without audio.
 
 **Badges and genre chips** are neutral slate pills, never indigo: indigo means you can act here or this is playing.
+
+## Profile
+
+The public profile (`/users/:username`). It uses the same entity header and two-column frame as Track detail.
+
+**Header.** The shared entity header, centred below 768 px and left-aligned from 768 px: the round photo (112 px below 768 px, 192 px from 768 px; the default image when there is no photo), the label "Listener", the name as the page's only `<h1>`, a meta line "@{username} · Joined {Month YYYY}" (en-US, UTC) and the bio when there is one. The photo is `alt=""`: the name sits beside it. The action row under the text holds Edit profile (owner only, links to profile settings) and Copy profile link (everyone). Copy profile link shows the toast "Link copied.", or the destructive toast "Couldn't copy the link. Try again." when the copy fails; no title. Both buttons are 44 px tall on mobile. Logout lives in the avatar menu only, never on the profile.
+
+**Columns.** From 768 px the blocks (Top tracks, Top artists, Heavy rotation, Recently played, Playlists) sit as plain sections, each with a section heading and no tinted panel, in a main column beside a 340 px rail (`md:grid-cols-[minmax(0,1fr)_340px]`). The rail is a region named "Listening" holding a two-column `<dl>`: Completed plays, Listening time ("15 h 48 min", or "48 min" under an hour), Library ("14 tracks", "1 track") and Listening since (Month YYYY). When the rail has nothing, it is not rendered and the main column takes the full width. When the rail has content but the main column is empty, the Listening section spans the full width, as on Track detail.
+
+**Phone totals row.** Below 768 px the rail is hidden and a three-column row sits between the header and the first section, with a border above and below: Plays, Listening and Library. Both copies of the totals are always rendered, one hidden with `display: none`; never a JavaScript viewport check. The totals show only when they are public and any of them is above zero.
+
+**Hidden blocks.** Visitors see nothing for a block the owner has hidden: no heading, no gap. The owner sees the block's heading with one muted line, "Hidden from visitors."; for totals that is a Listening section in the rail from 768 px and in the totals row position below 768 px. These placeholders are interim until the profile privacy stories replace them.
 
 ## Accessibility Floor
 
