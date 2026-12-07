@@ -755,7 +755,9 @@ export function KaraokeEditor({
         </span>
         <span
           data-testid="karaoke-video-state"
-          className={version.video ? "text-sm" : "text-muted-foreground text-sm"}
+          className={
+            version.video ? "min-w-0 text-sm break-all" : "text-muted-foreground min-w-0 text-sm"
+          }
         >
           {version.video
             ? `Video: ${version.video.fileName ?? "YouTube video"}`
@@ -1126,10 +1128,8 @@ export function KaraokeEditor({
               <SheetTitle>{videoAction}</SheetTitle>
               <SheetDescription>
                 Upload a video file or attach a YouTube link. A new draft version is made with the
-                video; this version stays as it is.
-                {version.video
-                  ? " The track keeps one video, so older versions that have one play the new video too."
-                  : null}
+                video; this version stays as it is. The track keeps one video, so every version that
+                has a video plays the new one too.
               </SheetDescription>
             </SheetHeader>
             <div className="space-y-1">
@@ -1138,6 +1138,7 @@ export function KaraokeEditor({
                 id="karaoke-editor-video-file"
                 type="file"
                 accept="video/*"
+                className="h-11 sm:h-10 pointer-coarse:h-11"
                 disabled={busy || generating}
                 {...lockProps}
                 onChange={(e) => {
@@ -1155,6 +1156,7 @@ export function KaraokeEditor({
                   id="karaoke-editor-youtube-url"
                   type="url"
                   placeholder="https://www.youtube.com/watch?v=…"
+                  className="h-11 sm:h-10 pointer-coarse:h-11"
                   value={youtubeUrl}
                   onChange={(e) => setYoutubeUrl(e.target.value)}
                 />
