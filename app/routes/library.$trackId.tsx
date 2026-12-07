@@ -580,7 +580,9 @@ function FileInfo({
 const availableAsBadgeClass =
   "relative inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']";
 
-const LYRICS_SECTION_ID = "lyrics";
+// Not "lyrics": the track edit dialog's lyrics field already uses that id.
+const LYRICS_SECTION_ID = "track-lyrics";
+const LYRICS_HEADING_ID = "track-lyrics-heading";
 
 type AvailableAsProps = {
   hasKaraoke: boolean;
@@ -878,8 +880,10 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
             <AvailableAs {...availableAs} className="md:hidden" />
 
             {lyrics ? (
-              <section id={LYRICS_SECTION_ID} tabIndex={-1}>
-                <h2 className="heading-section mb-4">Lyrics</h2>
+              <section id={LYRICS_SECTION_ID} tabIndex={-1} aria-labelledby={LYRICS_HEADING_ID}>
+                <h2 id={LYRICS_HEADING_ID} className="heading-section mb-4">
+                  Lyrics
+                </h2>
                 <p className="max-h-80 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed">
                   {lyrics}
                 </p>

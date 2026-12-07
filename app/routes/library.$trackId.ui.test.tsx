@@ -1132,7 +1132,7 @@ test("Available-as badges link to karaoke, lyrics and the source in the header a
   expect(source).toHaveAttribute("target", "_blank");
   expect(source).toHaveAttribute("rel", "noopener noreferrer");
   const lyricsLink = within(desktop).getByRole("link", { name: "Go to lyrics" });
-  expect(lyricsLink).toHaveAttribute("href", "#lyrics");
+  expect(lyricsLink).toHaveAttribute("href", "#track-lyrics");
 
   // Neutral slate pills, never indigo; icons hidden; 44 px hit area on coarse pointers.
   for (const link of within(desktop).getAllByRole("link")) {
@@ -1170,7 +1170,8 @@ test("Available-as badges link to karaoke, lyrics and the source in the header a
 
   // Lyrics moves focus to the Lyrics section.
   await user.click(lyricsLink);
-  expect(lyricsSection).toHaveAttribute("id", "lyrics");
+  expect(lyricsSection).toHaveAttribute("id", "track-lyrics");
+  expect(lyricsSection).toHaveAccessibleName("Lyrics");
   expect(lyricsSection).toHaveFocus();
 });
 
