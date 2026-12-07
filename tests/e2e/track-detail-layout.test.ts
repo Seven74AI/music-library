@@ -226,4 +226,48 @@ test.describe("Track detail layout", () => {
       expect(visits[i]!.y).toBeGreaterThanOrEqual(visits[i - 1]!.y - 1);
     }
   });
+
+  test("long lyrics preview six lines and expand in place without an inner scroll area", async ({
+    page,
+    loginAsAdmin,
+    insertNewTrack,
+  }) => {
+    test.setTimeout(60_000);
+    const user = await loginAsAdmin();
+    const track = await insertNewTrack({ title: "Long Lyrics Track" }, user.id);
+    const lines = Array.from({ length: 30 }, (_, i) => `Lyric line ${i + 1}`);
+    await testPrisma.track.update({ where: { id: track.id }, data: { lyrics: lines.join("\n") } });
+
+    await openTrackPage(page, track.id, track.title);
+
+    const section = page.locator("#track-lyrics");
+    const scrollers = () =>
+      section.evaluate(
+        (root) =>
+          [root, ...Array.from(root.querySelectorAll<HTMLElement>("*"))].filter((node) => {
+            const { overflowY } = getComputedStyle(node);
+            return (
+              (overflowY === "auto" || overflowY === "scroll") &&
+              node.scrollHeight > node.clientHeight
+            );
+          }).length,
+      );
+
+    await expect(section.getByText("Lyric line 6")).toBeVisible();
+    await expect(section.getByText("Lyric line 7")).toHaveCount(0);
+    expect(await scrollers()).toBe(0);
+    const collapsedHeight = (await section.boundingBox())!.height;
+
+    const button = section.locator('button[aria-controls="track-lyrics-text"]');
+    await expect(button).toHaveAccessibleName("Show all lyrics");
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await button.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(button).toHaveAccessibleName("Show less");
+    await expect(section.getByText("Lyric line 30")).toBeVisible();
+    expect((await section.boundingBox())!.height).toBeGreaterThan(collapsedHeight);
+    expect(await scrollers()).toBe(0);
+  });
 });
