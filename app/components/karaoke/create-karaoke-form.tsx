@@ -228,9 +228,9 @@ export function CreateKaraokeForm({
     if (ok && json?.videoFile?.id) setVideo({ id: json.videoFile.id, label: "YouTube video" });
     else if (json?.kind === "invalid_media")
       setVideoError("This YouTube video cannot be used. Upload the video file instead.");
-    else if (result.status === 400)
+    else if (json?.kind === "invalid_url")
       setVideoError("Use a YouTube link like https://www.youtube.com/watch?v=…");
-    else setVideoError(messageOf(json, "Couldn't attach the YouTube video. Try again."));
+    else setVideoError(sentenceFor(result, "Couldn't attach the YouTube video. Try again."));
   }
 
   async function submit() {
@@ -293,6 +293,7 @@ export function CreateKaraokeForm({
       )}
 
       <form
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           void submit();

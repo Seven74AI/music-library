@@ -44,7 +44,7 @@ Four buttons, shown by what they do, never by tool name:
 Help text: "Needed to sing. You can add it later in the editor."
 
 - **Upload video** posts the file to `/api/upload-video` with a progress bar and percent, then shows the file name with **Remove**.
-- **YouTube link** + Attach YouTube posts to `/resources/karaoke/attach-youtube` with an indeterminate bar ("Attaching video…"), then shows "YouTube video" with **Remove**.
+- **YouTube link** + Attach YouTube (the field is not checked by the browser on Create, so a partial link left in it never blocks Create; Attach YouTube checks it on the server) posts to `/resources/karaoke/attach-youtube` with an indeterminate bar ("Attaching video…"), then shows "YouTube video" with **Remove**.
 - **Attaching when a video is already attached** opens "Replace the video?". Cancel keeps the current video; if the replacement fails, the current video stays attached. Focus returns to the control that opened the dialog.
 - **Remove** only detaches the video from this form; the uploaded file is not deleted.
 - A failed upload or attach shows an alert under Video and attaches nothing. A file that is too large (413) reads "This video is too big to upload."; a rejected YouTube link (400, `kind: "invalid_url"`) asks for a link like `https://www.youtube.com/watch?v=…`. A file or YouTube video that cannot be read as a video (400, `kind: "invalid_media"`, from the shared ingest step) reads "This file cannot be used as a video. Try another file." or "This YouTube video cannot be used. Upload the video file instead." Other 400 responses from the lyrics and video endpoints show the form's own sentence, never the server's technical text.

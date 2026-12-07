@@ -408,3 +408,31 @@ test("video errors: a rejected link asks for a proper link; an unusable video sa
   );
   expect(screen.queryByText(/couldn't upload/i)).toBeNull();
 });
+
+test("a YouTube error that is not about the link does not blame the link", async () => {
+  fetchMock.mockImplementation(() =>
+    json({ success: false, error: "Service 'yt' not found", kind: "service_not_found" }, 400),
+  );
+  const user = userEvent.setup();
+  renderForm();
+  await user.type(
+    screen.getByLabelText(/youtube link/i),
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  );
+  await user.click(screen.getByRole("button", { name: /attach youtube/i }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(/couldn't attach the youtube video/i);
+  expect(alert).not.toHaveTextContent(/use a youtube link/i);
+  expect(alert).not.toHaveTextContent(/service/i);
+});
+
+test("a partial YouTube link left in the field does not block Create", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v5" }));
+  const user = userEvent.setup();
+  renderForm();
+  await user.type(screen.getByLabelText(/youtube link/i), "youtube.com/watch?v=abc");
+  await user.click(source(/transcribe from audio/i));
+  await user.click(screen.getByRole("button", { name: /create karaoke/i }));
+  await screen.findByText("Editor for v5");
+  expect(lastCreateBody().has("videoFileId")).toBe(false);
+});
