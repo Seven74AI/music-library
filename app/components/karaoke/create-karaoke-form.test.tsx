@@ -1,9 +1,9 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CreateKaraokeForm } from "./create-karaoke-form.tsx";
 
@@ -20,178 +20,321 @@ function json(body: unknown, status = 200) {
   );
 }
 
-function renderForm(overrides: Partial<typeof track> = {}) {
+/** XMLHttpRequest stand-in: the test drives progress and the response by hand. */
+class FakeXHR {
+  static instances: FakeXHR[] = [];
+  upload: { onprogress: ((e: ProgressEvent) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  status = 0;
+  responseText = "";
+  url = "";
+  body: FormData | null = null;
+  open(_method: string, url: string) {
+    this.url = url;
+  }
+  send(body: FormData) {
+    this.body = body;
+    FakeXHR.instances.push(this);
+  }
+  progress(loaded: number, total: number) {
+    act(() => this.upload.onprogress?.({ lengthComputable: true, loaded, total } as ProgressEvent));
+  }
+  respond(body: unknown, status = 200) {
+    this.status = status;
+    this.responseText = JSON.stringify(body);
+    act(() => this.onload?.());
+  }
+}
+
+function EditorStub() {
+  const { versionId } = useParams();
+  return <p>Editor for {versionId}</p>;
+}
+
+function renderForm(overrides: Partial<typeof track> = {}, generationEnabled = true) {
   return render(
-    <MemoryRouter>
-      <CreateKaraokeForm track={{ ...track, ...overrides }} />
+    <MemoryRouter initialEntries={["/library/t1/karaoke/new"]}>
+      <Routes>
+        <Route
+          path="/library/:trackId/karaoke/new"
+          element={
+            <CreateKaraokeForm
+              track={{ ...track, ...overrides }}
+              generationEnabled={generationEnabled}
+            />
+          }
+        />
+        <Route path="/library/:trackId/karaoke/:versionId" element={<EditorStub />} />
+      </Routes>
     </MemoryRouter>,
   );
 }
 
+const source = (name: RegExp) => screen.getByRole("button", { name });
+const lyricsBox = () => screen.getByLabelText(/lyrics text/i);
+
 function lastCreateBody() {
-  const call = fetchMock.mock.calls.find(([url]) => url === "/resources/karaoke/create");
+  const calls = fetchMock.mock.calls.filter(([url]) => url === "/resources/karaoke/create");
+  const call = calls[calls.length - 1];
   expect(call).toBeDefined();
   return new URLSearchParams(String((call![1] as RequestInit).body));
 }
 
+function fetchCalls(url: string) {
+  return fetchMock.mock.calls.filter(([u]) => u === url).length;
+}
+
 beforeEach(() => {
   fetchMock.mockReset();
+  FakeXHR.instances = [];
   vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("XMLHttpRequest", FakeXHR);
 });
 afterEach(() => vi.unstubAllGlobals());
 
-test("paste source: submits typed text with default language en", async () => {
+test("plain source names and a back link; paste journey sends the text and opens the editor", async () => {
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v1" }));
   const user = userEvent.setup();
-  renderForm();
-  await user.click(screen.getByRole("button", { name: /paste/i }));
-  await user.type(screen.getByLabelText(/lyrics text/i), "hello world");
+  const { container } = renderForm();
+
+  expect(screen.getByRole("link", { name: /back to song/i })).toHaveAttribute(
+    "href",
+    "/library/t1",
+  );
+  for (const name of [
+    /paste lyrics/i,
+    /use this track's lyrics/i,
+    /transcribe from audio/i,
+    /find lyrics online/i,
+  ])
+    expect(source(name)).toBeInTheDocument();
+  const pageText = container.textContent ?? "";
+  for (const banned of [/whisper/i, /az\/genius/i, /generating draft/i, /\bready\b/i, /\ben\b/])
+    expect(pageText).not.toMatch(banned);
+  // Touch targets: inputs and language choices grow to 44 px on coarse pointers.
+  expect(screen.getByLabelText(/youtube link/i).className).toContain("pointer-coarse:h-11");
+  expect(screen.getByLabelText(/french/i).closest("label")!.className).toContain(
+    "pointer-coarse:min-h-11",
+  );
+
+  expect(screen.getByRole("button", { name: /create karaoke/i })).toBeDisabled();
+  await user.click(screen.getByLabelText(/french/i));
+  await user.click(source(/paste lyrics/i));
+  await user.type(lyricsBox(), "hello world");
   await user.click(screen.getByRole("button", { name: /create karaoke/i }));
 
-  await screen.findByText(/generating draft/i);
+  expect(await screen.findByText("Editor for v1")).toBeInTheDocument();
   const body = lastCreateBody();
   expect(body.get("trackId")).toBe("t1");
-  expect(body.get("language")).toBe("en");
+  expect(body.get("language")).toBe("fr");
   expect(body.get("textSource")).toBe("paste");
   expect(body.get("text")).toBe("hello world");
 });
 
-test("selecting French is sent as language fr", async () => {
-  fetchMock.mockImplementation(() => json({ success: true, versionId: "v1" }));
-  const user = userEvent.setup();
-  renderForm();
-  await user.click(screen.getByLabelText(/french/i));
-  await user.click(screen.getByRole("button", { name: /paste/i }));
-  await user.type(screen.getByLabelText(/lyrics text/i), "bonjour");
-  await user.click(screen.getByRole("button", { name: /create karaoke/i }));
-  await screen.findByText(/generating draft/i);
-  expect(lastCreateBody().get("language")).toBe("fr");
-});
-
-test("track lyrics source prefills textarea from Track.lyrics", async () => {
-  fetchMock.mockImplementation(() => json({ success: true, versionId: "v1" }));
-  const user = userEvent.setup();
-  renderForm();
-  await user.click(screen.getByRole("button", { name: /track lyrics/i }));
-  expect(screen.getByLabelText(/lyrics text/i)).toHaveValue("stored line 1\nstored line 2");
-  await user.click(screen.getByRole("button", { name: /create karaoke/i }));
-  await screen.findByText(/generating draft/i);
-  const body = lastCreateBody();
-  expect(body.get("textSource")).toBe("track-lyrics");
-  expect(body.get("text")).toBe("stored line 1\nstored line 2");
-});
-
-test("track lyrics source is disabled when the track has no lyrics", () => {
-  renderForm({ lyrics: null as never });
-  expect(screen.getByRole("button", { name: /track lyrics/i })).toBeDisabled();
-});
-
-test("whisper source hides textarea and submits no text", async () => {
-  fetchMock.mockImplementation(() => json({ success: true, versionId: "v1" }));
-  const user = userEvent.setup();
-  renderForm();
-  await user.click(screen.getByRole("button", { name: /whisper/i }));
-  expect(screen.queryByLabelText(/lyrics text/i)).toBeNull();
-  await user.click(screen.getByRole("button", { name: /create karaoke/i }));
-  await screen.findByText(/generating draft/i);
-  const body = lastCreateBody();
-  expect(body.get("textSource")).toBe("whisper");
-  expect(body.has("text")).toBe(false);
-});
-
-test("AZ/Genius source calls fetch-lyrics and prefills textarea", async () => {
+test("typed lyrics are never replaced without asking; source fills and transcription keep the text", async () => {
   fetchMock.mockImplementation((url: string) =>
     url === "/resources/karaoke/fetch-lyrics"
       ? json({ success: true, lyrics: "fetched lyrics" })
-      : json({ success: true, versionId: "v1" }),
+      : json({ success: true, versionId: "v2" }),
   );
   const user = userEvent.setup();
   renderForm();
-  await user.click(screen.getByRole("button", { name: /az\/genius/i }));
-  await waitFor(() => expect(screen.getByLabelText(/lyrics text/i)).toHaveValue("fetched lyrics"));
+
+  await user.click(source(/paste lyrics/i));
+  await user.type(lyricsBox(), "my own words");
+
+  // Cancel keeps the typed text and the previous source.
+  await user.click(source(/use this track's lyrics/i));
+  let dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getByText(/replace your lyrics/i)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: /cancel/i }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(lyricsBox()).toHaveValue("my own words");
+  expect(source(/paste lyrics/i)).toHaveAttribute("aria-pressed", "true");
+
+  // Replace proceeds.
+  await user.click(source(/use this track's lyrics/i));
+  dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: /replace/i }));
+  await waitFor(() => expect(lyricsBox()).toHaveValue("stored line 1\nstored line 2"));
+
+  // Text filled by a source is replaced without asking.
+  await user.click(source(/find lyrics online/i));
+  await waitFor(() => expect(lyricsBox()).toHaveValue("fetched lyrics"));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   const call = fetchMock.mock.calls.find(([u]) => u === "/resources/karaoke/fetch-lyrics")!;
   expect(new URLSearchParams(String((call[1] as RequestInit).body)).get("trackId")).toBe("t1");
+
+  // Transcribe hides the box but keeps the text; Paste brings it back.
+  await user.click(source(/transcribe from audio/i));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByLabelText(/lyrics text/i)).toBeNull();
+  await user.click(source(/paste lyrics/i));
+  expect(lyricsBox()).toHaveValue("fetched lyrics");
+
+  // Transcription sends no text.
+  await user.click(source(/transcribe from audio/i));
   await user.click(screen.getByRole("button", { name: /create karaoke/i }));
-  await screen.findByText(/generating draft/i);
-  expect(lastCreateBody().get("textSource")).toBe("az-genius");
+  await screen.findByText("Editor for v2");
+  expect(lastCreateBody().get("textSource")).toBe("whisper");
+  expect(lastCreateBody().has("text")).toBe(false);
 });
 
-test("AZ/Genius error is shown", async () => {
-  fetchMock.mockImplementation(() =>
-    json({ success: false, error: "Lyrics fetch is not available yet" }, 501),
-  );
+test("a failed online lookup keeps the text and offers Try again and Paste instead", async () => {
+  fetchMock.mockImplementation(() => json({ success: false, error: "No lyrics found." }, 404));
   const user = userEvent.setup();
   renderForm();
-  await user.click(screen.getByRole("button", { name: /az\/genius/i }));
-  expect(await screen.findByText(/not available yet/i)).toBeInTheDocument();
+
+  await user.click(source(/paste lyrics/i));
+  await user.type(lyricsBox(), "keep me");
+  await user.click(source(/find lyrics online/i));
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: /replace/i }),
+  );
+
+  const alert = await screen.findByRole("alert");
+  expect(lyricsBox()).toHaveValue("keep me");
+  await user.click(within(alert).getByRole("button", { name: /try again/i }));
+  await waitFor(() => expect(fetchCalls("/resources/karaoke/fetch-lyrics")).toBe(2));
+
+  await user.click(
+    within(await screen.findByRole("alert")).getByRole("button", { name: /paste instead/i }),
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(source(/paste lyrics/i)).toHaveAttribute("aria-pressed", "true");
+  expect(lyricsBox()).toHaveValue("keep me");
 });
 
-test("YouTube attach calls the attach action and shows attached video; id is sent on create", async () => {
+test("a track without lyrics says why its lyrics source is disabled", () => {
+  renderForm({ lyrics: "  " });
+  const button = source(/use this track's lyrics/i);
+  expect(button).toBeDisabled();
+  const reasonId = button.getAttribute("aria-describedby");
+  expect(reasonId).toBeTruthy();
+  expect(document.getElementById(reasonId!)).toHaveTextContent(/no lyrics/i);
+});
+
+test("with generation off, a notice shows and every control is disabled", () => {
+  renderForm({}, false);
+  expect(screen.getByRole("status")).toHaveTextContent(/cannot be created/i);
+  for (const button of screen.getAllByRole("button")) expect(button).toBeDisabled();
+  for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled();
+  expect(screen.getByLabelText(/upload video/i)).toBeDisabled();
+  expect(screen.getByLabelText(/youtube link/i)).toBeDisabled();
+  // The way back stays usable.
+  expect(screen.getByRole("link", { name: /back to song/i })).toBeInTheDocument();
+});
+
+test("video: upload shows progress then the file with Remove; replacing asks; YouTube attaches and is sent", async () => {
+  let finishYoutube: () => void = () => {};
   fetchMock.mockImplementation((url: string) => {
     if (url === "/resources/karaoke/attach-youtube")
-      return json({ success: true, videoFile: { id: "vf1", format: "mp4", fileSize: 5 } });
-    return json({ success: true, versionId: "v1" });
+      return new Promise((resolve) => {
+        finishYoutube = () =>
+          resolve(
+            new Response(JSON.stringify({ success: true, videoFile: { id: "vf1" } }), {
+              headers: { "content-type": "application/json" },
+            }),
+          );
+      });
+    return json({ success: true, versionId: "v3" });
   });
   const user = userEvent.setup();
   renderForm();
-  await user.type(
-    screen.getByLabelText(/youtube url/i),
-    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-  );
-  await user.click(screen.getByRole("button", { name: /attach youtube/i }));
-  expect(await screen.findByText(/video attached/i)).toBeInTheDocument();
-  const attach = fetchMock.mock.calls.find(([u]) => u === "/resources/karaoke/attach-youtube")!;
-  const attachBody = new URLSearchParams(String((attach[1] as RequestInit).body));
-  expect(attachBody.get("trackId")).toBe("t1");
-  expect(attachBody.get("url")).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-
-  await user.click(screen.getByRole("button", { name: /whisper/i }));
-  await user.click(screen.getByRole("button", { name: /create karaoke/i }));
-  await screen.findByText(/generating draft/i);
-  expect(lastCreateBody().get("videoFileId")).toBe("vf1");
-});
-
-test("the video group says it is needed to sing; upload posts to upload-video and records the video id", async () => {
-  fetchMock.mockImplementation((url: string) => {
-    if (url === "/api/upload-video")
-      return json({ success: true, videoFile: { id: "vf2", format: "mp4", fileSize: 5 } });
-    return json({ success: true, versionId: "v1" });
-  });
-  const user = userEvent.setup();
-  renderForm();
-  // The video group says the video is needed to sing, not optional.
-  expect(screen.getByText("Video")).toBeInTheDocument();
   expect(
     screen.getByText("Needed to sing. You can add it later in the editor."),
   ).toBeInTheDocument();
-  expect(screen.queryByText(/optional/i)).toBeNull();
-  const file = new File(["x"], "clip.mp4", { type: "video/mp4" });
-  await user.upload(screen.getByLabelText(/upload video/i), file);
-  expect(await screen.findByText(/video attached/i)).toBeInTheDocument();
-  const call = fetchMock.mock.calls.find(([u]) => u === "/api/upload-video")!;
-  const form = (call[1] as RequestInit).body as FormData;
-  expect(form.get("trackId")).toBe("t1");
-  expect((form.get("videoFile") as File).name).toBe("clip.mp4");
 
-  await user.click(screen.getByRole("button", { name: /whisper/i }));
+  // A failed upload attaches nothing.
+  await user.upload(
+    screen.getByLabelText(/upload video/i),
+    new File(["x"], "bad.mp4", { type: "video/mp4" }),
+  );
+  FakeXHR.instances[0]!.respond({ success: false, error: "File is 999999999 bytes" }, 413);
+  const tooBig = await screen.findByRole("alert");
+  expect(tooBig).toHaveTextContent(/too big/i);
+  expect(tooBig).not.toHaveTextContent(/bytes/);
+  expect(screen.queryByRole("button", { name: /remove/i })).toBeNull();
+
+  // Upload with progress.
+  await user.upload(
+    screen.getByLabelText(/upload video/i),
+    new File(["x"], "clip.mp4", { type: "video/mp4" }),
+  );
+  const xhr = FakeXHR.instances[1]!;
+  expect(xhr.url).toBe("/api/upload-video");
+  expect(xhr.body!.get("trackId")).toBe("t1");
+  expect((xhr.body!.get("videoFile") as File).name).toBe("clip.mp4");
+  xhr.progress(42, 100);
+  expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  expect(screen.getByText(/42%/)).toBeInTheDocument();
+  xhr.respond({ success: true, videoFile: { id: "vf2" } });
+  expect(await screen.findByText("clip.mp4")).toBeInTheDocument();
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  // Attaching again asks; Cancel keeps the current video.
+  await user.upload(
+    screen.getByLabelText(/upload video/i),
+    new File(["y"], "other.mp4", { type: "video/mp4" }),
+  );
+  const dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getByText(/replace the video/i)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: /cancel/i }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(FakeXHR.instances).toHaveLength(2);
+  expect(screen.getByText("clip.mp4")).toBeInTheDocument();
+  expect(screen.getByLabelText<HTMLInputElement>(/upload video/i).value).toBe("");
+
+  // Remove detaches it.
+  await user.click(screen.getByRole("button", { name: /remove clip\.mp4/i }));
+  expect(screen.queryByText("clip.mp4")).toBeNull();
+
+  // YouTube: indeterminate progress, then "YouTube video" with Remove.
+  await user.type(
+    screen.getByLabelText(/youtube link/i),
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  );
+  await user.click(screen.getByRole("button", { name: /attach youtube/i }));
+  expect(await screen.findByText(/attaching video/i)).toBeInTheDocument();
+  expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  await act(async () => finishYoutube());
+  expect(await screen.findByText("YouTube video")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /remove youtube video/i })).toBeInTheDocument();
+  const attach = fetchMock.mock.calls.find(([u]) => u === "/resources/karaoke/attach-youtube")!;
+  expect(new URLSearchParams(String((attach[1] as RequestInit).body)).get("url")).toBe(
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  );
+
+  await user.click(source(/transcribe from audio/i));
   await user.click(screen.getByRole("button", { name: /create karaoke/i }));
-  await screen.findByText(/generating draft/i);
-  expect(lastCreateBody().get("videoFileId")).toBe("vf2");
+  await screen.findByText("Editor for v3");
+  expect(lastCreateBody().get("videoFileId")).toBe("vf1");
 });
 
-test("create error is surfaced and form stays editable", async () => {
-  fetchMock.mockImplementation(() =>
-    json({ success: false, error: "Karaoke generation is disabled" }, 503),
+test("create errors show as sentences by the field, never as field: message, and the form stays editable", async () => {
+  fetchMock.mockImplementationOnce(() =>
+    json({ success: false, errors: { text: ["text is required"], mystery: ["bad"] } }, 400),
+  );
+  fetchMock.mockImplementationOnce(() =>
+    json({ success: false, error: "Karaoke cannot be created right now." }, 503),
   );
   const user = userEvent.setup();
   renderForm();
-  await user.click(screen.getByRole("button", { name: /whisper/i }));
+  await user.click(source(/paste lyrics/i));
+  await user.type(lyricsBox(), "words");
   await user.click(screen.getByRole("button", { name: /create karaoke/i }));
-  expect(await screen.findByText(/generation is disabled/i)).toBeInTheDocument();
-  expect(screen.queryByText(/generating draft/i)).toBeNull();
-});
 
-test("submit is blocked until a text source is chosen", async () => {
-  renderForm();
-  expect(screen.getByRole("button", { name: /create karaoke/i })).toBeDisabled();
+  await waitFor(() => expect(lyricsBox()).toHaveAttribute("aria-invalid", "true"));
+  const textError = document.getElementById(lyricsBox().getAttribute("aria-describedby")!);
+  expect(textError?.textContent).toBeTruthy();
+  expect(textError?.textContent).not.toMatch(/^text:|text is required/);
+  const formAlert = screen.getByRole("alert");
+  expect(formAlert.textContent).not.toMatch(/mystery/);
+
+  await user.click(screen.getByRole("button", { name: /create karaoke/i }));
+  expect(await screen.findByText(/cannot be created/i)).toBeInTheDocument();
+  expect(screen.queryByText(/editor for/i)).toBeNull();
+  expect(lyricsBox()).toBeEnabled();
 });

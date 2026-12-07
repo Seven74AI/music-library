@@ -11,7 +11,7 @@ Related: product requirements in [PRD: Karaoke (#482)](https://github.com/Seven7
 ## Scope
 
 - Page: `/library/:trackId/karaoke/:versionId` (route `app/routes/library.$trackId_.karaoke.$versionId.tsx`).
-- Not covered here: the create-karaoke form (`/library/:trackId/karaoke/new`), karaoke rooms and the overlay player, the generation pipeline.
+- Not covered here: the create-karaoke form (`/library/:trackId/karaoke/new`, see [`karaoke-create.md`](./karaoke-create.md)), karaoke rooms and the overlay player, the generation pipeline.
 
 ## Data model in one paragraph
 

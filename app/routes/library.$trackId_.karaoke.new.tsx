@@ -19,14 +19,17 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       artist: track.artist.name,
       lyrics: track.lyrics ?? null,
     },
+    generationEnabled: process.env.KARAOKE_GENERATION_ENABLED === "true",
   };
 }
 
 export default function NewKaraokeRoute({ loaderData }: Route.ComponentProps) {
   return (
-    <div className="mx-auto max-w-2xl space-y-4 p-4">
-      <h1 className="heading-page">Create karaoke version</h1>
-      <CreateKaraokeForm track={loaderData.track} />
+    <div className="mx-auto max-w-2xl p-4">
+      <CreateKaraokeForm
+        track={loaderData.track}
+        generationEnabled={loaderData.generationEnabled}
+      />
     </div>
   );
 }

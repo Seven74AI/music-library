@@ -23,7 +23,7 @@ export const CreateKaraokeSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["text"],
-        message: "text is required",
+        message: "Add the lyrics, or choose Transcribe from audio.",
       });
     }
   });
@@ -36,20 +36,14 @@ export async function clientAction(args: Route.ClientActionArgs) {
 export async function action({ request }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   if (process.env.KARAOKE_GENERATION_ENABLED !== "true") {
-    return data(
-      { success: false, error: "Karaoke generation is disabled" },
-      { status: 503 },
-    );
+    return data({ success: false, error: "Karaoke cannot be created right now." }, { status: 503 });
   }
   const form = await request.formData();
   const parsed = CreateKaraokeSchema.safeParse(
     Object.fromEntries([...form.entries()].filter(([, v]) => v !== "")),
   );
   if (!parsed.success) {
-    return data(
-      { success: false, errors: parsed.error.flatten().fieldErrors },
-      { status: 400 },
-    );
+    return data({ success: false, errors: parsed.error.flatten().fieldErrors }, { status: 400 });
   }
   const { trackId, language, textSource, videoFileId } = parsed.data;
   const text = textSource === "whisper" ? null : (parsed.data.text ?? null);
@@ -58,8 +52,7 @@ export async function action({ request }: ActionFunctionArgs) {
     where: { id: trackId },
     select: { id: true },
   });
-  if (!track)
-    return data({ success: false, error: "Track not found" }, { status: 404 });
+  if (!track) return data({ success: false, error: "Track not found" }, { status: 404 });
 
   if (videoFileId) {
     const videoFile = await prisma.trackVideoFile.findUnique({
@@ -68,7 +61,7 @@ export async function action({ request }: ActionFunctionArgs) {
     });
     if (!videoFile || videoFile.trackId !== trackId) {
       return data(
-        { success: false, error: "videoFileId does not belong to this track" },
+        { success: false, error: "This video belongs to another track." },
         { status: 400 },
       );
     }
