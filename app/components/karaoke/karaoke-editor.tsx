@@ -719,13 +719,20 @@ export function KaraokeEditor({
   function uploadVideo(file: File) {
     const form = new FormData();
     form.set("trackId", trackId);
+    // The server checks this version (lock, job, track) before storing the video.
+    form.set("versionId", version.id);
     form.set("videoFile", file);
     void attachVideo(() => postBody("/api/upload-video", form), "Video upload failed");
   }
 
   function attachYoutube() {
     void attachVideo(
-      () => postForm("/resources/karaoke/attach-youtube", { trackId, url: youtubeUrl.trim() }),
+      () =>
+        postForm("/resources/karaoke/attach-youtube", {
+          trackId,
+          url: youtubeUrl.trim(),
+          versionId: version.id,
+        }),
       "Could not attach the YouTube video",
     );
   }

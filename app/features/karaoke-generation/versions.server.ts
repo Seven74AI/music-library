@@ -102,6 +102,26 @@ export async function casRepointCurrentVersion(
   }
 }
 
+/**
+ * Gate for Add/Replace video, run BEFORE any video is ingested (upload-video,
+ * attach-youtube) and again by attach-video: the version exists on `trackId`,
+ * its generation job is not running, and `userId` takes (or extends) the
+ * track's karaoke edit lock. Returns an error response, or null to proceed.
+ */
+export async function requireVideoAttachable(versionId: string, trackId: string, userId: string) {
+  const version = await prisma.trackKaraokeVersion.findUnique({
+    where: { id: versionId },
+    select: { trackId: true, generationJob: { select: { status: true } } },
+  });
+  if (!version) return jsonError("Version not found", 404);
+  if (version.trackId !== trackId) return jsonError("Version does not belong to this track", 400);
+  const jobStatus = version.generationJob?.status;
+  if (jobStatus && jobStatus !== "completed" && jobStatus !== "failed") {
+    return jsonError("Version generation has not completed", 409);
+  }
+  return requireKaraokeEditLock(trackId, userId);
+}
+
 export type EditorVersion = {
   id: string;
   trackId: string;

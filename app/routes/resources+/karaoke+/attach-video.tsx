@@ -2,7 +2,7 @@ import { data, type ActionFunctionArgs } from "react-router";
 import { z } from "zod";
 import {
   jsonError,
-  requireKaraokeEditLock,
+  requireVideoAttachable,
 } from "#app/features/karaoke-generation/versions.server.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
@@ -32,16 +32,8 @@ export async function action({ request }: ActionFunctionArgs) {
     return data({ success: false, errors: parsed.error.flatten().fieldErrors }, { status: 400 });
   }
   const { versionId, videoFileId } = parsed.data;
-  const source = await prisma.trackKaraokeVersion.findUnique({
-    where: { id: versionId },
-    include: { generationJob: { select: { status: true } } },
-  });
+  const source = await prisma.trackKaraokeVersion.findUnique({ where: { id: versionId } });
   if (!source) return jsonError("Version not found", 404);
-
-  const jobStatus = source.generationJob?.status;
-  if (jobStatus && jobStatus !== "completed" && jobStatus !== "failed") {
-    return jsonError("Version generation has not completed", 409);
-  }
 
   const videoFile = await prisma.trackVideoFile.findUnique({
     where: { id: videoFileId },
@@ -51,7 +43,9 @@ export async function action({ request }: ActionFunctionArgs) {
     return jsonError("videoFileId does not belong to this track", 400);
   }
 
-  const blocked = await requireKaraokeEditLock(source.trackId, userId);
+  // Same job and lock checks the ingest step already ran (the job may have
+  // been restarted or the lock taken in between).
+  const blocked = await requireVideoAttachable(source.id, source.trackId, userId);
   if (blocked) return blocked;
 
   const created = await prisma.trackKaraokeVersion.create({

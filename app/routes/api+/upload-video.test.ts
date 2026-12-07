@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { parseString } from "set-cookie-parser";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { isTranscodeCompliant, probeVideo } from "#app/features/track-video/transcode.server.ts";
+import { KARAOKE_LOCK_TYPE } from "#app/features/karaoke-generation/versions.server.ts";
 import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
+import { acquireLock } from "#app/utils/locks.server.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import { createUser } from "#tests/db-utils.ts";
 import { action } from "./upload-video.tsx";
@@ -167,6 +169,73 @@ describe("upload-video action (pre-ingest)", () => {
       await call(cookie, formFor("does-not-exist", Buffer.from("x"), "a.mp4", "video/mp4")),
     );
     expect(status).toBe(404);
+  });
+});
+
+describe("upload-video from the karaoke editor (versionId)", () => {
+  async function setup(job?: string) {
+    const cookie = await createCookie();
+    const track = await createTrack();
+    const service = await prisma.service.findUniqueOrThrow({ where: { name: "local" } });
+    const video = await prisma.trackVideoFile.create({
+      data: { trackId: track.id, serviceId: service.id, objectKey: `video/old-${track.id}.mp4` },
+    });
+    const version = await prisma.trackKaraokeVersion.create({
+      data: {
+        trackId: track.id,
+        language: "en",
+        source: "paste",
+        lyricsText: "hi",
+        lines: "[]",
+        status: "ready",
+        videoFileId: video.id,
+        ...(job ? { generationJob: { create: { status: job } } } : {}),
+      },
+    });
+    return { cookie, track, video, version };
+  }
+
+  function formWithVersion(trackId: string, versionId: string) {
+    const form = new FormData();
+    form.append("trackId", trackId);
+    form.append("versionId", versionId);
+    form.append("videoFile", new File([new Uint8Array(Buffer.from("x"))], "a.mp4"));
+    return form;
+  }
+
+  async function expectUntouched(trackId: string, videoId: string, objectKey: string) {
+    const row = await prisma.trackVideoFile.findUniqueOrThrow({ where: { trackId } });
+    expect(row).toMatchObject({ id: videoId, objectKey });
+    expect(await prisma.trackKaraokeVersion.count({ where: { trackId } })).toBe(1);
+  }
+
+  test("someone else's edit lock refuses with 409 before the video is touched", async () => {
+    const { cookie, track, video, version } = await setup();
+    const other = await prisma.user.create({ select: { id: true }, data: createUser() });
+    expect(await acquireLock(KARAOKE_LOCK_TYPE, track.id, other.id)).toBeTruthy();
+    const { status, body } = await unwrap(
+      await call(cookie, formWithVersion(track.id, version.id)),
+    );
+    expect(status).toBe(409);
+    expect(body).toMatchObject({ success: false });
+    await expectUntouched(track.id, video.id, video.objectKey);
+  });
+
+  test("a running generation job refuses with 409 before the video is touched", async () => {
+    const { cookie, track, video, version } = await setup("running");
+    const { status } = await unwrap(await call(cookie, formWithVersion(track.id, version.id)));
+    expect(status).toBe(409);
+    await expectUntouched(track.id, video.id, video.objectKey);
+  });
+
+  test("a version of another track or an unknown version is refused", async () => {
+    const { cookie, track, video } = await setup();
+    const other = await setup();
+    const foreign = await unwrap(await call(cookie, formWithVersion(track.id, other.version.id)));
+    expect(foreign.status).toBe(400);
+    const missing = await unwrap(await call(cookie, formWithVersion(track.id, "nope")));
+    expect(missing.status).toBe(404);
+    await expectUntouched(track.id, video.id, video.objectKey);
   });
 });
 
