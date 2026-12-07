@@ -8,7 +8,8 @@ import {
 } from "./heavy-rotation.ts";
 import { getPlayCompletedCountsByTrack } from "./play-completed-counts.server.ts";
 
-const HEAVY_ROTATION_TRACK_SELECT = {
+/** Track fields a ranked tile or row needs to render its cover and play. */
+export const HEAVY_ROTATION_TRACK_SELECT = {
   id: true,
   title: true,
   duration: true,
