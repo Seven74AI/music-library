@@ -11,6 +11,9 @@ vi.mock("#app/components/ui/use-toast.ts", () => ({
   toast: vi.fn(),
 }));
 
+// jsdom has no matchMedia; the karaoke song picker asks for the viewport.
+vi.mock("#app/utils/use-mobile.ts", () => ({ useIsMobile: () => false }));
+
 const baseParty = {
   room: null as null | Record<string, unknown>,
   loading: false,
@@ -158,5 +161,29 @@ describe("RoomsHub join copy", () => {
     renderHub();
     fireEvent.error(screen.getByRole("img", { name: /qr code to join room AB3K9Q/i }));
     expect(screen.getByRole("status")).toHaveTextContent("The join QR code could not be loaded.");
+  });
+});
+
+describe("RoomsHub karaoke song picker", () => {
+  const picker = () => screen.queryByRole("button", { name: "Add a karaoke song" });
+
+  it("shows only in karaoke rooms, and only to seats that can add tracks", () => {
+    openRoom({ kind: "karaoke" });
+    mockParty = { ...mockParty, canAddTracks: true };
+    const { unmount } = renderHub();
+    expect(picker()).toBeInTheDocument();
+    unmount();
+
+    openRoom({ kind: "party" });
+    mockParty = { ...mockParty, canAddTracks: true };
+    const party = renderHub();
+    expect(picker()).not.toBeInTheDocument();
+    party.unmount();
+
+    // A listener in a karaoke room cannot add tracks.
+    openRoom({ kind: "karaoke" });
+    mockParty = { ...mockParty, canAddTracks: false };
+    renderHub();
+    expect(picker()).not.toBeInTheDocument();
   });
 });
