@@ -39,6 +39,13 @@ type TrackDetailActionsProps = {
   /** Signed-in listener: karaoke and report actions. */
   signedIn: boolean;
   karaokeVersionId: string | null;
+  /** The current karaoke version can be sung: ⋯ › Karaoke starts with Sing. */
+  canSing?: boolean;
+  /** Why it cannot be sung yet, when versions exist ("Draft", "No video"). */
+  singBlockedReason?: string | null;
+  /** A Sing request is in flight. */
+  singPending?: boolean;
+  onSing?: () => void;
   onPlay: () => void;
   onPlayNext: () => void;
   onAddToUpNext: () => void;
@@ -65,6 +72,8 @@ type ActionItem =
       onSheetSelect?: () => Promise<unknown> | void;
     }
   | { key: string; kind: "link"; label: string; icon: IconName; to: string }
+  /** Muted, non-interactive line (e.g. why Sing is missing). */
+  | { key: string; kind: "note"; label: string }
   | { key: string; kind: "room-queue" };
 
 type ActionGroup = { key: string; heading: string; items: ActionItem[] };
@@ -303,6 +312,10 @@ export function buildActionGroups(
     downloadLabel,
     signedIn,
     karaokeVersionId,
+    canSing = false,
+    singBlockedReason = null,
+    singPending = false,
+    onSing,
   } = props;
 
   const queue: ActionItem[] = hasAudio
@@ -357,6 +370,22 @@ export function buildActionGroups(
   }
 
   const karaoke: ActionItem[] = [];
+  if (signedIn && canSing && onSing) {
+    karaoke.push({
+      key: "sing",
+      kind: "button",
+      label: singPending ? "Starting…" : "Sing",
+      icon: "microphone",
+      disabled: singPending,
+      onSelect: onSing,
+    });
+  } else if (signedIn && karaokeVersionId && singBlockedReason) {
+    karaoke.push({
+      key: "sing-blocked",
+      kind: "note",
+      label: `Can't sing yet: ${singBlockedReason}`,
+    });
+  }
   if (signedIn && karaokeVersionId) {
     karaoke.push({
       key: "edit-karaoke",
@@ -371,7 +400,7 @@ export function buildActionGroups(
       key: "new-karaoke",
       kind: "link",
       label: "New karaoke version",
-      icon: "microphone",
+      icon: "plus",
       to: `/library/${track.id}/karaoke/new`,
     });
   }
@@ -401,6 +430,8 @@ function DropdownItem({ item, trackId }: { item: ActionItem; trackId: string }) 
   switch (item.kind) {
     case "room-queue":
       return <AddToRoomQueueAction trackId={trackId} variant="dropdown" />;
+    case "note":
+      return <p className="px-2 py-1.5 text-sm text-muted-foreground">{item.label}</p>;
     case "link":
       return (
         <DropdownMenuItem asChild>
@@ -444,6 +475,8 @@ function SheetItem({
   switch (item.kind) {
     case "room-queue":
       return <AddToRoomQueueAction trackId={trackId} variant="sheet" onDone={close} />;
+    case "note":
+      return <p className="px-4 py-2 text-sm text-muted-foreground">{item.label}</p>;
     case "link":
       // Navigation unmounts the page and the sheet with it.
       return (

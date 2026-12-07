@@ -135,6 +135,24 @@ Implementation tickets: [On-Repeat Snapshots #198](https://github.com/mnlamart/m
 
 - **Room Play Event** — Room-scoped play start/complete for the speaker’s playback. Does **not** write personal `play_started` / `play_completed` **UsageEvent**s and does not feed personal listening insights.
 
+### Karaoke
+
+Owner-approved karaoke words (7 Dec 2026). Use them in UI copy, issue titles and tests. Some screens still show the old labels until their own stories rename them. Editor detail: [karaoke-editor.md](./karaoke-editor.md).
+
+- **Karaoke version** — One immutable take of a track's karaoke (`TrackKaraokeVersion`): language, source, lyrics text, timed lines and an optional video. Every edit saves a new version. The track's pointer (`TrackKaraoke.currentVersionId`) names its **current** version, the one rooms play.
+
+- **Draft / Ready** — A **Karaoke version**'s status. New and edited versions are **Draft**. **Mark ready** makes a version **Ready** and points the track at it, so a current version is always Ready.
+
+- **Can be sung** — A track can be sung only when its current version is **Ready** and has a video (`hasReadyKaraokeVersion` in `app/features/track-video/karaoke-ready.ts`). When it cannot, `singReason` says why: "No karaoke yet", "Draft" or "No video".
+
+- **Sing** — Start a **Karaoke room** with this track queued (`/resources/karaoke/start-room`) and go to it. Offered only for a track that **can be sung**: the Karaoke badge and ⋯ › Sing on Track detail, and Start room on the karaoke list.
+
+- **Karaoke room** — A **Party Room** of kind `karaoke`: the room plays each queued track's current **Karaoke version** with its video and the lyrics overlay.
+
+- **Re-time** — Time the lyrics text again against the audio, creating a new **Draft** version. Was "Re-align".
+
+- **Transcribe from audio** — Make new lyrics and timings from the track's audio alone, creating a new **Draft** version. Was "Whisper" / "Re-transcribe".
+
 ### Curator System
 
 - **Curator** — Trusted user role with permissions to edit track/artist/album metadata, merge duplicates, and manage data quality. Assigned by admins only. See ADR-031.
