@@ -271,12 +271,7 @@ export function CuratorNotes({ entityType, entityId, currentUserId }: CuratorNot
           <Icon name="update" className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : notes.length === 0 ? (
-        <div className="rounded-md border border-dashed border-border p-8 text-center">
-          <Icon name="file-text" className="mx-auto h-8 w-8 text-muted-foreground" />
-          <p className="mt-2 text-sm text-muted-foreground">
-            No notes yet. Be the first to add one!
-          </p>
-        </div>
+        <p className="text-sm text-muted-foreground">Nothing here yet.</p>
       ) : (
         <div className="space-y-4">
           {notes.map((note) => (

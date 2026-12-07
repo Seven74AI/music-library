@@ -12,7 +12,7 @@ describe("library.$trackId loader", () => {
     vi.clearAllMocks();
   });
 
-  test("omits audio file object keys when the viewer does not own the track", async () => {
+  test("omits audio file object keys but reports the audio file when the viewer does not own the track", async () => {
     const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const user = await prisma.user.create({
       data: {
@@ -59,10 +59,35 @@ describe("library.$trackId loader", () => {
     const payload = (response as { data: unknown }).data as {
       track: { audioFiles: Array<{ objectKey?: string }> };
       isInUserLibrary: boolean;
+      hasAudioFile: boolean;
     };
 
     expect(payload.isInUserLibrary).toBe(false);
     expect(payload.track.audioFiles).toEqual([]);
+    // The page tells "add it to play it" apart from "no audio yet".
+    expect(payload.hasAudioFile).toBe(true);
+  });
+
+  test("reports no audio file for a track without one, and 404 for an unknown id", async () => {
+    const { listener, createTrack } = await createHistoryFixture();
+    const silent = await createTrack("No audio");
+    vi.mocked(requireUserId).mockResolvedValue(listener.id);
+
+    const response = await loader({
+      request: new Request(`http://localhost/library/${silent.id}`),
+      params: { trackId: silent.id },
+    } as never);
+    expect((response as { data: { hasAudioFile: boolean } }).data.hasAudioFile).toBe(false);
+
+    const missing = await loader({
+      request: new Request("http://localhost/library/missing-track"),
+      params: { trackId: "missing-track" },
+    } as never).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(missing).toBeInstanceOf(Response);
+    expect((missing as Response).status).toBe(404);
   });
 });
 

@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState, type MouseEvent, type ReactNode } from "react";
-import { data, Link, useFetcher } from "react-router";
+import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { data, isRouteErrorResponse, Link, useFetcher, useRouteError } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
 import { type BreadcrumbHandle } from "#app/components/breadcrumbs.tsx";
 import { CoverArt } from "#app/components/cover-art.tsx";
@@ -7,13 +7,15 @@ import { CuratorNotes } from "#app/components/curator-notes.tsx";
 import { FlagForReviewDialog } from "#app/components/flag-for-review-dialog.tsx";
 import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
 import { OfflineRouteBlocker } from "#app/components/offline/offline-route-blocker.tsx";
+import { PageErrorBoundary } from "#app/components/page-error.tsx";
 import { ReportIssueDialog } from "#app/components/report-issue-dialog.tsx";
 import { TrackDetailsDialog } from "#app/components/track-details-dialog.tsx";
 import { TrackListItem } from "#app/components/track-list-item.tsx";
-import { TrackDetailActions } from "#app/components/track-detail-actions.tsx";
+import { type PlayBlocked, TrackDetailActions } from "#app/components/track-detail-actions.tsx";
 import { SHEET_CLOSE_MS } from "#app/components/ui/bottom-sheet.tsx";
 import { Button } from "#app/components/ui/button.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
+import { ToastAction } from "#app/components/ui/toast.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { selectBestAudioFile } from "#app/domain/audio-format.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
@@ -308,6 +310,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     track,
     isInUserLibrary,
     canDownload: canAccessAudio,
+    // Before the access filter: tells "no audio yet" apart from "add it to play it".
+    hasAudioFile: audioFiles.length > 0,
     karaokeVersionId: karaoke.editorVersionId,
     hasCurrentKaraoke: karaoke.hasCurrent,
     playlists,
@@ -715,15 +719,54 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [flagOpen, setFlagOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  // The fetcher result the failed-add toast was last raised for: one toast per result.
+  const handledLibraryResult = useRef<unknown>(null);
 
   useEffect(() => {
     setInLibrary(isInUserLibrary);
   }, [isInUserLibrary, track.id]);
 
+  // The track id of the add in flight: a failed result belongs to it, not to the track shown.
+  const submittedTrackId = useRef(track.id);
+  // Latest track and fetcher state, read by the toast's Retry after later renders.
+  const latest = useRef({ trackId: track.id, idle: libraryFetcher.state === "idle" });
+  latest.current = { trackId: track.id, idle: libraryFetcher.state === "idle" };
+
+  const submitAdd = (trackId: string) => {
+    submittedTrackId.current = trackId;
+    if (trackId === latest.current.trackId) setInLibrary(true);
+    // `toast: "client"`: this page shows its own failure toast (with Retry), so the server
+    // does not flash a second one.
+    void libraryFetcher.submit(
+      { trackId, action: "add", toast: "client" },
+      { method: "post", action: "/resources/track-library" },
+    );
+  };
+  const submitAddRef = useRef(submitAdd);
+  submitAddRef.current = submitAdd;
+
   useEffect(() => {
     const result = libraryFetcher.data;
     if (!result || typeof result !== "object" || !("status" in result)) return;
-    if (result.status === "error") setInLibrary(isInUserLibrary);
+    if (result.status !== "error" || handledLibraryResult.current === result) return;
+    handledLibraryResult.current = result;
+    setInLibrary(isInUserLibrary);
+    const failedTrackId = submittedTrackId.current;
+    toast({
+      description: "Couldn't add it. Try again.",
+      variant: "error",
+      action: (
+        <ToastAction
+          altText="Retry"
+          onClick={() => {
+            if (!latest.current.idle) return;
+            submitAddRef.current(failedTrackId);
+          }}
+        >
+          Retry
+        </ToastAction>
+      ),
+    });
   }, [libraryFetcher.data, isInUserLibrary]);
 
   const artist = track.artist ?? { id: "", name: "" };
@@ -737,6 +780,12 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
     coverImageUrl(track.coverImage?.objectKey, entityHeaderCoverPixelSize) || null;
   const lyrics = track.lyrics?.trim() ? track.lyrics.trim() : null;
   const libraryPending = libraryFetcher.state !== "idle";
+  const hasAudioFile = loaderData.hasAudioFile ?? false;
+  const playBlocked: PlayBlocked = hasAudio
+    ? null
+    : hasAudioFile && !canDownload
+      ? "no-access"
+      : "no-audio";
 
   const playable = {
     id: track.id,
@@ -759,16 +808,12 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const queueAndToast = (action: (trackToQueue: typeof playable) => void, description: string) => {
     if (!hasAudio) return;
     action(playable);
-    toast({ title: "Success", description, variant: "success" });
+    toast({ description, variant: "success" });
   };
 
   const addToLibrary = () => {
     if (libraryPending || inLibrary) return;
-    setInLibrary(true);
-    void libraryFetcher.submit(
-      { trackId: track.id, action: "add" },
-      { method: "post", action: "/resources/track-library" },
-    );
+    submitAdd(track.id);
   };
 
   const releaseFacts: ReleaseFacts = {
@@ -832,6 +877,8 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
           title={track.title}
           centerOnMobile
           imageUrl={headerCoverUrl}
+          // The title is the <h1> beside it: the artwork adds nothing for screen readers.
+          imageAlt=""
           coverArtist={artist.name}
           metadata={
             <div className="flex flex-col gap-4">
@@ -881,6 +928,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
                 track={{ id: track.id, title: track.title }}
                 playlists={playlists}
                 hasAudio={hasAudio}
+                playBlocked={playBlocked}
                 canDownload={canDownload}
                 inLibrary={inLibrary}
                 libraryPending={libraryPending}
@@ -890,11 +938,11 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
                 signedIn={Boolean(user)}
                 karaokeVersionId={loaderData.karaokeVersionId ?? null}
                 onPlay={handlePlay}
-                onPlayNext={() => queueAndToast(playNextTrack, `"${track.title}" will play next`)}
+                onPlayNext={() => queueAndToast(playNextTrack, `“${track.title}” will play next.`)}
                 onAddToUpNext={() =>
-                  queueAndToast(addToUpNext, `"${track.title}" added to up next`)
+                  queueAndToast(addToUpNext, `“${track.title}” added to up next.`)
                 }
-                onAddToQueue={() => queueAndToast(addToQueue, `"${track.title}" added to queue`)}
+                onAddToQueue={() => queueAndToast(addToQueue, `“${track.title}” added to queue.`)}
                 onAddToLibrary={addToLibrary}
                 onDownload={downloadAudioFile}
                 onReportIssue={openReportDialog}
@@ -902,12 +950,6 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
             </div>
           }
         />
-
-        {hasAudio ? null : (
-          <p className="mb-10 text-sm text-muted-foreground">
-            Audio is not available for this track yet.
-          </p>
-        )}
 
         {/* Mobile interleaves both columns, so the rail sections render twice: once in the main
             column below md and once in the rail from md. display:none drops the hidden copy from
@@ -1020,4 +1062,27 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
       </div>
     </OfflineRouteBlocker>
   );
+}
+
+/** A bad or removed track id: one line and two ways back, inside the library layout. */
+function TrackNotFound() {
+  return (
+    <div className="flex flex-col items-center gap-4 py-12 text-center">
+      <p className="text-base">This track isn't in the library any more.</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button asChild>
+          <Link to="/library">My Library</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/search">Search</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function ErrorBoundary() {
+  const error = useRouteError();
+  if (isRouteErrorResponse(error) && error.status === 404) return <TrackNotFound />;
+  return <PageErrorBoundary />;
 }

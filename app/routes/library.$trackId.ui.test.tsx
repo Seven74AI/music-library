@@ -1,13 +1,15 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { toast } from "#app/components/ui/use-toast.ts";
 import TrackRoute, {
   chooseRelatedTracks,
+  ErrorBoundary,
   mainGenreName,
   orderedGenreNames,
   playbackContextForTrack,
@@ -143,6 +145,7 @@ type LoaderData = {
   };
   isInUserLibrary: boolean;
   canDownload?: boolean;
+  hasAudioFile?: boolean;
   karaokeVersionId?: string | null;
   hasCurrentKaraoke?: boolean;
   playlists: Array<{
@@ -277,7 +280,12 @@ function userWith(role: string): MockUser {
   };
 }
 
-function renderTrack(data: LoaderData = makeData()) {
+function renderTrack(
+  data: LoaderData = makeData(),
+  {
+    libraryAction = () => ({ status: "success" }),
+  }: { libraryAction?: (args: { request: Request }) => unknown } = {},
+) {
   const router = createMemoryRouter(
     [
       {
@@ -293,7 +301,7 @@ function renderTrack(data: LoaderData = makeData()) {
       { path: "/artists/:artistId", element: <div>Artist page</div> },
       { path: "/albums/:albumId", element: <div>Album page</div> },
       { path: "/playlists/:playlistId", element: <div>Playlist page</div> },
-      { path: "/resources/track-library", action: () => ({ status: "success" }) },
+      { path: "/resources/track-library", action: libraryAction },
       { path: "/api/curator/notes", loader: () => ({ notes: [] }) },
       { path: "/library/:trackId/karaoke/:versionId", element: <div>Karaoke page</div> },
     ],
@@ -313,7 +321,22 @@ beforeEach(() => {
   download.downloadAudioFile.mockReset();
   download.isDownloading = false;
   download.label = "Download";
+  vi.mocked(toast).mockClear();
 });
+
+/** Page copy never shouts (EXPERIENCE.md > Voice and Tone). */
+function expectNoExclamation() {
+  expect(document.body.textContent).not.toContain("!");
+}
+
+/** Every image in the page header (real artwork and generated cover) is decorative. */
+function expectDecorativeHeaderArtwork() {
+  const header = screen.getByRole("heading", { level: 1 }).parentElement!.parentElement!;
+  const images = Array.from(header.querySelectorAll("img"));
+  expect(images.length).toBeGreaterThan(0);
+  for (const image of images) expect(image).toHaveAttribute("alt", "");
+  return images;
+}
 
 test("play on the track page stays on this track", () => {
   expect(playbackContextForTrack("track-1")).toEqual({ type: "track", trackId: "track-1" });
@@ -375,8 +398,9 @@ test("shows the track as a playable music page", async () => {
   renderTrack();
 
   expect(screen.getByRole("heading", { level: 1, name: "Midnight City" })).toBeInTheDocument();
-  expect(screen.getByRole("img", { name: "Midnight City" })).toHaveAttribute(
-    "src",
+  // The artwork does not repeat the <h1> as alt text.
+  const artwork = expectDecorativeHeaderArtwork();
+  expect(artwork.map((image) => image.getAttribute("src"))).toContain(
     "/resources/images?src=covers%2Fmidnight.jpg&w=384&h=384&fit=cover&format=webp",
   );
   expect(screen.getByRole("link", { name: "M83" })).toHaveAttribute("href", "/artists/artist-1");
@@ -389,7 +413,14 @@ test("shows the track as a playable music page", async () => {
   expect(screen.queryByRole("link", { name: "Back" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Track Information" })).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: "Play" }));
+  // Playable: Play works and carries no reason.
+  const play = screen.getByRole("button", { name: "Play" });
+  expect(play).not.toHaveAttribute("aria-describedby");
+  expect(screen.queryByText("No audio for this track yet.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Add it to your library to play it.")).not.toBeInTheDocument();
+  expectNoExclamation();
+
+  await user.click(play);
   expect(player.playTrack).toHaveBeenCalledWith(
     expect.objectContaining({ id: "track-1", title: "Midnight City" }),
     { type: "track", trackId: "track-1" },
@@ -397,6 +428,18 @@ test("shows the track as a playable music page", async () => {
 
   await user.click(screen.getByRole("button", { name: "Download" }));
   expect(download.downloadAudioFile).toHaveBeenCalledOnce();
+
+  // Queue actions confirm with a plain sentence, never a "Success" title.
+  for (const [item, description] of [
+    ["Play next", "“Midnight City” will play next."],
+    ["Add to up next", "“Midnight City” added to up next."],
+    ["Add to queue", "“Midnight City” added to queue."],
+  ] as const) {
+    vi.mocked(toast).mockClear();
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: item }));
+    expect(toast).toHaveBeenCalledExactlyOnceWith({ description, variant: "success" });
+  }
 });
 
 /** Text of the header meta lines; line 1 holds the artist link. */
@@ -445,6 +488,8 @@ test("shows a placeholder when the track has no cover", () => {
 
   expect(screen.queryByRole("img", { name: "Midnight City" })).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 1, name: "Midnight City" })).toBeInTheDocument();
+  // The generated cover is decorative too.
+  expectDecorativeHeaderArtwork();
 });
 
 test("lists other tracks by the artist when the track has no album", async () => {
@@ -477,28 +522,153 @@ test("lists other tracks by the artist when the track has no album", async () =>
   expect(screen.getByText("Wait")).toBeInTheDocument();
 });
 
-test("explains when the track cannot be played or downloaded", async () => {
+test("a disabled Play says why and offers one way forward", async () => {
   const user = userEvent.setup();
-  renderTrack(
+  const noAudio = renderTrack(
     makeData({
-      track: {
-        ...makeData().track,
-        audioFiles: [],
-        serviceUrl: null,
-        service: null,
-      },
+      hasAudioFile: false,
+      track: { ...makeData().track, audioFiles: [], serviceUrl: null, service: null },
     }),
   );
 
-  const play = screen.getByRole("button", { name: "Play" });
+  // No audio file at all: the reason names it and offers Report issue.
+  let play = screen.getByRole("button", { name: "Play" });
   expect(play).toBeDisabled();
   await user.click(play);
   expect(player.playTrack).not.toHaveBeenCalled();
-  expect(screen.getByText("Audio is not available for this track yet.")).toBeInTheDocument();
+  expect(play).toHaveAccessibleDescription("No audio for this track yet.");
+  expect(screen.queryByText(/Audio is not available/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Download" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add to library" })).not.toBeInTheDocument();
+  expectNoExclamation();
+  await user.click(screen.getByRole("button", { name: "Report issue" }));
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  noAudio.unmount();
+
+  // Audio exists but the listener cannot reach it: the reason offers Add to library.
+  renderTrack(
+    makeData({
+      isInUserLibrary: false,
+      canDownload: false,
+      hasAudioFile: true,
+      containingPlaylists: [],
+      track: { ...makeData().track, audioFiles: [] },
+    }),
+  );
+  play = screen.getByRole("button", { name: "Play" });
+  expect(play).toBeDisabled();
+  expect(play).toHaveAccessibleDescription("Add it to your library to play it.");
+  expect(screen.queryByRole("button", { name: "Report issue" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Add to library" }));
+  // The add is optimistic: once saved, the offer goes away.
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: /Add to library|Adding/ })).not.toBeInTheDocument(),
+  );
+});
+
+test("a failed add says so without a title, offers Retry and the add again", async () => {
+  const user = userEvent.setup();
+  const submissions: FormData[] = [];
+  let release: () => void = () => {};
+  renderTrack(
+    makeData({
+      isInUserLibrary: false,
+      canDownload: false,
+      hasAudioFile: true,
+      containingPlaylists: [],
+      track: { ...makeData().track, audioFiles: [] },
+    }),
+    {
+      libraryAction: async ({ request }) => {
+        submissions.push(await request.formData());
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { status: "error", message: "Failed" };
+      },
+    },
+  );
+
+  await user.click(screen.getByRole("button", { name: "Add to library" }));
+  // While pending the reason line keeps the offer, disabled, with a real ellipsis.
+  expect(await screen.findByRole("button", { name: "Adding…" })).toBeDisabled();
+  await waitFor(() => expect(submissions).toHaveLength(1));
+  // The page owns the failure toast, so the server is told not to flash one.
+  expect(submissions[0]?.get("toast")).toBe("client");
+  expect(submissions[0]?.get("trackId")).toBe("track-1");
+
+  await act(async () => release());
+  await waitFor(() => expect(toast).toHaveBeenCalledOnce());
+  const raised = vi.mocked(toast).mock.calls[0]![0] as unknown as {
+    title?: unknown;
+    description: string;
+    variant: string;
+    action: { props: { onClick: () => void } };
+  };
+  expect(raised.title).toBeUndefined();
+  expect(raised.description).toBe("Couldn't add it. Try again.");
+  expect(raised.variant).toBe("error");
+
+  // Add to library is offered again, next to Play and in ⋯.
+  expect(await screen.findByRole("button", { name: "Add to library" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "More actions" }));
-  expect(screen.getByRole("menuitem", { name: "Report issue" })).toBeInTheDocument();
-  expect(screen.queryByRole("menuitem", { name: "Play next" })).not.toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "Add to library" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(toast).toHaveBeenCalledOnce();
+
+  // Retry re-submits the add.
+  await act(async () => raised.action.props.onClick());
+  await waitFor(() => expect(submissions).toHaveLength(2));
+  expect(submissions[1]?.get("trackId")).toBe("track-1");
+  // While that retry is in flight, another Retry does not submit again.
+  await act(async () => raised.action.props.onClick());
+  expect(submissions).toHaveLength(2);
+  await act(async () => release());
+  await waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
+});
+
+test("Play shows Preparing… with a real ellipsis while the next track loads", () => {
+  player.isLoadingNext = true;
+  renderTrack();
+  expect(screen.getByRole("button", { name: "Preparing…" })).toBeDisabled();
+  expect(document.body.textContent).not.toContain("...");
+});
+
+test("an unknown track keeps the app frame and offers a way back", async () => {
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/library",
+        element: (
+          <main>
+            <nav aria-label="Breadcrumb">Library</nav>
+            <Outlet />
+          </main>
+        ),
+        children: [
+          {
+            path: ":trackId",
+            loader: () => {
+              throw new Response("Track not found", { status: 404 });
+            },
+            Component: TrackRoute as never,
+            ErrorBoundary,
+            HydrateFallback: () => null,
+          },
+        ],
+      },
+    ],
+    { initialEntries: ["/library/missing"] },
+  );
+  render(<RouterProvider router={router} />);
+
+  expect(await screen.findByText("This track isn't in the library any more.")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "My Library" })).toHaveAttribute("href", "/library");
+  expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("href", "/search");
+  expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeInTheDocument();
+  expect(screen.queryByText(/404/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Track not found")).not.toBeInTheDocument();
+  expectNoExclamation();
 });
 
 test("shows audio quality, details, lyrics, playlists, and album neighbors", async () => {
@@ -698,7 +868,9 @@ test("leaves out empty sections and the rail on a sparse track without audio", (
     }),
   );
 
-  expect(screen.getByText("Audio is not available for this track yet.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Play" })).toHaveAccessibleDescription(
+    "No audio for this track yet.",
+  );
   expect(screen.queryByText("File info")).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Release" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Credits & tags" })).not.toBeInTheDocument();
@@ -883,6 +1055,11 @@ test("shows curator tools on the track page", async () => {
 
   expect(screen.getByRole("heading", { name: "Curator notes" })).toBeInTheDocument();
   expect(screen.getByLabelText("Add a note")).toBeInTheDocument();
+  // No notes: one plain line, no dashed box, no icon.
+  const empty = await screen.findByText("Nothing here yet.");
+  expect(empty.closest(".border-dashed")).toBeNull();
+  expect(document.querySelector(".border-dashed")).toBeNull();
+  expectNoExclamation();
 
   const row = screen.getByTestId("track-detail-actions");
   expect(within(row).queryByRole("button", { name: /edit track/i })).not.toBeInTheDocument();

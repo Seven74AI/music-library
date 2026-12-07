@@ -117,7 +117,13 @@ Rules for every effect:
 
 ## Track detail
 
-The track page (`/library/:trackId`). Sections only appear when they have content: no empty headings, boxes or placeholders. "Audio is not available for this track yet." sits right under the header, above the sections.
+The track page (`/library/:trackId`). Sections only appear when they have content: no empty headings, boxes or placeholders.
+
+**Disabled Play.** When Play is disabled, one muted line under the action row says why, with one action beside it; Play points at the line with `aria-describedby` (none when Play works). The track has no audio file: "No audio for this track yet." with Report issue. The track has audio but the listener cannot play it (it is not in their library or one of their playlists): "Add it to your library to play it." with Add to library, which reads "Adding…" while it saves and goes away once the track is saved. The action's touch target is 44 px on mobile. A failed add shows the toast "Couldn't add it. Try again." with Retry, no title, and Add to library is offered again.
+
+**Not found.** An unknown or removed track id still answers 404 but keeps the app frame and breadcrumbs: "This track isn't in the library any more." with links to My Library and Search. Other errors show the inline page error with Retry.
+
+Header artwork is `alt=""`: the title sits beside it as the `<h1>`. Queue confirmations are plain sentences ("“{title}” will play next."), with no "Success" title. Curators see "Nothing here yet." when a track has no curator notes.
 
 **Header.** Cover, title, meta line and the action row. The meta line has two lines: artist · album (both links), then duration · year · main genre (the first genre alphabetically). Each part shows only when it exists, the second line is left out when empty, and it never reads "Unknown duration" or shows the file format. Below 768 px the cover and text are centred on the track page only; album, artist and playlist headers keep their left-aligned layout. From 768 px the cover sits on the left, with the Available-as badges and the action row under the title.
 
