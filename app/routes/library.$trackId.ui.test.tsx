@@ -90,6 +90,8 @@ beforeAll(() => {
   proto.hasPointerCapture ??= () => false;
   proto.setPointerCapture ??= () => {};
   proto.releasePointerCapture ??= () => {};
+  // jsdom has no scrollIntoView; the Lyrics badge calls it.
+  Element.prototype.scrollIntoView ??= () => {};
 
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -141,6 +143,7 @@ type LoaderData = {
   isInUserLibrary: boolean;
   canDownload?: boolean;
   karaokeVersionId?: string | null;
+  hasCurrentKaraoke?: boolean;
   playlists: Array<{
     id: string;
     title: string;
@@ -537,10 +540,8 @@ test("shows audio quality, details, lyrics, playlists, and album neighbors", asy
   await user.keyboard("{Escape}");
 
   await user.click(screen.getByRole("button", { name: "More actions" }));
-  expect(screen.getByRole("menuitem", { name: "Open on YouTube" })).toHaveAttribute(
-    "href",
-    "https://youtube.com/watch?v=abc",
-  );
+  // The source moved to the Available-as badges (#623).
+  expect(screen.queryByRole("menuitem", { name: /Open on/ })).not.toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Play next" }));
   expect(player.playNextTrack).toHaveBeenCalledWith(expect.objectContaining({ id: "track-1" }));
 });
@@ -986,10 +987,9 @@ test("mobile More actions opens a sheet grouped as Queue, Save, Karaoke and Help
     "Edit karaoke",
     "New karaoke version",
   ]);
-  expect(names(within(sheet).getByRole("group", { name: "Help" }))).toEqual([
-    "Open on YouTube",
-    "Report issue",
-  ]);
+  // The source moved to the Available-as badges (#623).
+  expect(names(within(sheet).getByRole("group", { name: "Help" }))).toEqual(["Report issue"]);
+  expect(within(sheet).queryByText(/Open on/)).not.toBeInTheDocument();
   expect(within(sheet).queryByText("New version")).not.toBeInTheDocument();
   expect(
     within(sheet)
@@ -1093,4 +1093,118 @@ test("Report issue from the mobile sheet closes the sheet before the dialog open
     await screen.findByRole("heading", { name: "Report Issue" }, { timeout: 2000 }),
   ).toBeInTheDocument();
   expect(screen.queryByRole("dialog", { name: "Track actions" })).not.toBeInTheDocument();
+});
+
+/** The page header: the h1's column, holding the meta lines, badges and action row. */
+function headerColumn() {
+  return screen.getByRole("heading", { level: 1 }).parentElement!;
+}
+
+/** Visible badge text and accessible name of each link in an Available-as list. */
+function badges(list: HTMLElement) {
+  return within(list)
+    .getAllByRole("link")
+    .map((link) => [link.textContent, link.getAttribute("aria-label")]);
+}
+
+test("Available-as badges link to karaoke, lyrics and the source in the header and the mobile column", async () => {
+  const user = userEvent.setup();
+  renderTrack(makeData({ hasCurrentKaraoke: true, karaokeVersionId: "kv-1" }));
+
+  // Desktop copy: in the header, after the meta lines and before the action row.
+  const header = headerColumn();
+  const desktop = within(header).getByRole("list", { name: "Available as" });
+  expect(desktop).toHaveClass("hidden", "md:flex");
+  expect(
+    desktop.compareDocumentPosition(within(header).getByTestId("track-detail-actions")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(badges(desktop)).toEqual([
+    ["Karaoke", "Open karaoke"],
+    ["Lyrics", "Go to lyrics"],
+    ["From YouTube", "Open on YouTube"],
+  ]);
+
+  const karaoke = within(desktop).getByRole("link", { name: "Open karaoke" });
+  expect(karaoke).toHaveAttribute("href", "/karaoke");
+  const source = within(desktop).getByRole("link", { name: "Open on YouTube" });
+  expect(source).toHaveAttribute("href", "https://youtube.com/watch?v=abc");
+  expect(source).toHaveAttribute("target", "_blank");
+  expect(source).toHaveAttribute("rel", "noopener noreferrer");
+  const lyricsLink = within(desktop).getByRole("link", { name: "Go to lyrics" });
+  expect(lyricsLink).toHaveAttribute("href", "#track-lyrics");
+
+  // Neutral slate pills, never indigo; icons hidden; 44 px hit area on coarse pointers.
+  for (const link of within(desktop).getAllByRole("link")) {
+    expect(link).toHaveClass(
+      "rounded-full",
+      "bg-secondary",
+      "text-secondary-foreground",
+      "pointer-coarse:after:min-h-11",
+      "pointer-coarse:after:min-w-11",
+    );
+    expect(link.className).not.toMatch(/indigo|primary|brand/);
+    expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  }
+  expect(screen.queryByText("Video")).not.toBeInTheDocument();
+
+  // Mobile copy: in the main column after Your history, before Lyrics.
+  const main = screen.getByRole("complementary", { name: "Track facts" })
+    .previousElementSibling as HTMLElement;
+  const mobile = within(main).getByRole("list", { name: "Available as" });
+  expect(mobile).toHaveClass("md:hidden");
+  expect(badges(mobile)).toEqual(badges(desktop));
+  const history = within(main).getByRole("heading", { name: "Your history" }).closest("section")!;
+  const lyricsSection = within(main).getByRole("heading", { name: "Lyrics" }).closest("section")!;
+  expect(history.compareDocumentPosition(mobile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    mobile.compareDocumentPosition(lyricsSection) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  // Keyboard: Tab walks Karaoke → Lyrics → From YouTube.
+  karaoke.focus();
+  await user.tab();
+  expect(lyricsLink).toHaveFocus();
+  await user.tab();
+  expect(source).toHaveFocus();
+
+  // Lyrics moves focus to the Lyrics section.
+  await user.click(lyricsLink);
+  expect(lyricsSection).toHaveAttribute("id", "track-lyrics");
+  expect(lyricsSection).toHaveAccessibleName("Lyrics");
+  expect(lyricsSection).toHaveFocus();
+});
+
+test("each Available-as badge shows only when true, and the row only when one is", () => {
+  const withoutSource = { serviceUrl: null, service: null };
+  // Draft-only karaoke: the editor still opens a version, but there is no Karaoke badge.
+  const draftOnly = renderTrack(
+    makeData({
+      hasCurrentKaraoke: false,
+      karaokeVersionId: "draft-1",
+      track: { ...makeData().track, lyrics: "  ", ...withoutSource },
+    }),
+  );
+  expect(screen.queryByRole("list", { name: "Available as" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Available as")).not.toBeInTheDocument();
+  draftOnly.unmount();
+
+  // Lyrics only.
+  const lyricsOnly = renderTrack(makeData({ track: { ...makeData().track, ...withoutSource } }));
+  expect(badges(within(headerColumn()).getByRole("list", { name: "Available as" }))).toEqual([
+    ["Lyrics", "Go to lyrics"],
+  ]);
+  lyricsOnly.unmount();
+
+  // Source without a service name; karaoke without lyrics.
+  renderTrack(
+    makeData({
+      hasCurrentKaraoke: true,
+      track: { ...makeData().track, lyrics: null, service: null },
+    }),
+  );
+  expect(badges(within(headerColumn()).getByRole("list", { name: "Available as" }))).toEqual([
+    ["Karaoke", "Open karaoke"],
+    ["Source", "Open source"],
+  ]);
 });
