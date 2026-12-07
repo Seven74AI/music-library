@@ -8,6 +8,7 @@
  * deny-by-default check in one module prevents the two routes from drifting on
  * access-rule changes.
  */
+import { prisma } from "./db.server.ts";
 import { ownedOrSharedPlaylistWhere } from "./shared-playlist-access.server.ts";
 
 /**
@@ -40,21 +41,50 @@ export function trackOwnershipAccessInclude(userId: string) {
   };
 }
 
+type TrackAccessRelations = {
+  userTracks: readonly unknown[];
+  servicePlaylistTracks: readonly unknown[];
+  playlists: readonly unknown[];
+};
+
+/**
+ * Whether a track loaded with {@link trackOwnershipAccessInclude} grants the
+ * caller access: any of the three ownership paths. The single source of the rule.
+ */
+export function hasTrackAccess(track: TrackAccessRelations): boolean {
+  return (
+    track.userTracks.length > 0 ||
+    track.servicePlaylistTracks.length > 0 ||
+    track.playlists.length > 0
+  );
+}
+
 /**
  * Deny-by-default access check for a track loaded with
  * {@link trackOwnershipAccessInclude}. Throws a 403 when the caller has no
  * ownership stake in the track.
  */
-export function assertTrackAccessOrThrow(track: {
-  userTracks: readonly unknown[];
-  servicePlaylistTracks: readonly unknown[];
-  playlists: readonly unknown[];
-}): void {
-  if (
-    track.userTracks.length === 0 &&
-    track.servicePlaylistTracks.length === 0 &&
-    track.playlists.length === 0
-  ) {
+export function assertTrackAccessOrThrow(track: TrackAccessRelations): void {
+  if (!hasTrackAccess(track)) {
     throw new Response("Access denied", { status: 403 });
   }
+}
+
+/**
+ * The subset of `trackIds` the user may play under the audio routes' rule, in
+ * one query. Read-only: it reports access, it never grants it.
+ */
+export async function getAccessibleTrackIds({
+  userId,
+  trackIds,
+}: {
+  userId: string;
+  trackIds: readonly string[];
+}): Promise<Set<string>> {
+  if (trackIds.length === 0) return new Set();
+  const tracks = await prisma.track.findMany({
+    where: { id: { in: [...trackIds] } },
+    select: { id: true, ...trackOwnershipAccessInclude(userId) },
+  });
+  return new Set(tracks.filter(hasTrackAccess).map((track) => track.id));
 }

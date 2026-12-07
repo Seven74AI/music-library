@@ -30,4 +30,8 @@ test("signed-in listening nav keeps every destination", () => {
     "Karaoke",
     "History",
   ]);
+  // The microphone means karaoke (Sing); the speaker stays with Party Room.
+  expect(listeningNavItemsFor(true).find((item) => item.to === "/karaoke")?.icon).toBe(
+    "microphone",
+  );
 });

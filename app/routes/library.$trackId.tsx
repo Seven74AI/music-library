@@ -1,5 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { data, isRouteErrorResponse, Link, useFetcher, useRouteError } from "react-router";
+import {
+  data,
+  isRouteErrorResponse,
+  Link,
+  useFetcher,
+  useNavigate,
+  useRouteError,
+} from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
 import { type BreadcrumbHandle } from "#app/components/breadcrumbs.tsx";
 import { CoverArt } from "#app/components/cover-art.tsx";
@@ -18,6 +25,7 @@ import { Icon } from "#app/components/ui/icon.tsx";
 import { ToastAction } from "#app/components/ui/toast.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { selectBestAudioFile } from "#app/domain/audio-format.ts";
+import { hasReadyKaraokeVersion, singReason } from "#app/features/track-video/karaoke-ready.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { getTrackTitle } from "#app/utils/breadcrumb-utils.ts";
 import { prisma } from "#app/utils/db.server.ts";
@@ -183,24 +191,39 @@ function withoutLibraryMembership(row: RelatedTrackRow) {
 
 /**
  * Karaoke state for the page: the version the editor should open (the current one, else the
- * newest version) and whether the track has a current version (pointer set).
+ * newest version), whether the track has a current version (pointer set), whether it can be
+ * sung (`hasReadyKaraokeVersion` on the current version) and, when versions exist but it cannot
+ * be sung, why (`singReason` on the version the editor opens).
  */
-async function loadKaraokeVersions(
-  trackId: string,
-): Promise<{ editorVersionId: string | null; hasCurrent: boolean }> {
+async function loadKaraokeVersions(trackId: string): Promise<{
+  editorVersionId: string | null;
+  hasCurrent: boolean;
+  canSing: boolean;
+  blockedReason: string | null;
+}> {
+  const versionSelect = { id: true, status: true, videoFileId: true } as const;
   const pointer = await prisma.trackKaraoke.findUnique({
     where: { trackId },
-    select: { currentVersionId: true },
+    select: { currentVersion: { select: versionSelect } },
   });
-  if (pointer?.currentVersionId) {
-    return { editorVersionId: pointer.currentVersionId, hasCurrent: true };
+  const current = pointer?.currentVersion ?? null;
+  const editorVersion =
+    current ??
+    (await prisma.trackKaraokeVersion.findFirst({
+      where: { trackId },
+      orderBy: { createdAt: "desc" },
+      select: versionSelect,
+    }));
+  if (!editorVersion) {
+    return { editorVersionId: null, hasCurrent: false, canSing: false, blockedReason: null };
   }
-  const latest = await prisma.trackKaraokeVersion.findFirst({
-    where: { trackId },
-    orderBy: { createdAt: "desc" },
-    select: { id: true },
-  });
-  return { editorVersionId: latest?.id ?? null, hasCurrent: false };
+  const canSing = hasReadyKaraokeVersion(current);
+  return {
+    editorVersionId: editorVersion.id,
+    hasCurrent: Boolean(current),
+    canSing,
+    blockedReason: canSing ? null : singReason(editorVersion),
+  };
 }
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -314,6 +337,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     hasAudioFile: audioFiles.length > 0,
     karaokeVersionId: karaoke.editorVersionId,
     hasCurrentKaraoke: karaoke.hasCurrent,
+    canSingKaraoke: karaoke.canSing,
+    karaokeBlockedReason: karaoke.blockedReason,
     playlists,
     containingPlaylists,
     // The signed-in listener's own history only (ADR-043).
@@ -589,14 +614,28 @@ const LYRICS_SECTION_ID = "track-lyrics";
 const LYRICS_HEADING_ID = "track-lyrics-heading";
 
 type AvailableAsProps = {
+  /** Track title, for the Karaoke badge's accessible name. */
+  title: string;
   hasKaraoke: boolean;
+  /** The current version can be sung: the badge starts a room instead of opening the editor. */
+  canSing: boolean;
+  singPending: boolean;
+  onSing: () => void;
+  /** Where the badge leads when the current version cannot be sung yet. */
+  editorHref: string | null;
   hasLyrics: boolean;
   source: { url: string; service: string | null } | null;
 };
 
 /** "Available as" badges: Karaoke, Lyrics and the source, each only when it exists (#623). */
 function AvailableAs({ className, ...props }: AvailableAsProps & { className?: string }) {
-  const { hasKaraoke, hasLyrics, source } = props;
+  const { title, hasKaraoke, canSing, singPending, onSing, editorHref, hasLyrics, source } = props;
+  const karaokeBadgeContent = (
+    <>
+      <Icon name="microphone" aria-hidden="true" className="h-3.5 w-3.5" />
+      Karaoke
+    </>
+  );
   if (!hasKaraoke && !hasLyrics && !source) return null;
 
   const goToLyrics = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -609,11 +648,29 @@ function AvailableAs({ className, ...props }: AvailableAsProps & { className?: s
 
   return (
     <ul aria-label="Available as" className={cn("flex flex-wrap gap-2", className)}>
-      {hasKaraoke ? (
+      {hasKaraoke && canSing ? (
         <li>
-          <Link to="/karaoke" aria-label="Open karaoke" className={availableAsBadgeClass}>
-            <Icon name="microphone" aria-hidden="true" className="h-3.5 w-3.5" />
-            Karaoke
+          <button
+            type="button"
+            aria-label={`Sing ${title}`}
+            className={cn(
+              availableAsBadgeClass,
+              "disabled:pointer-events-none disabled:opacity-50",
+            )}
+            disabled={singPending}
+            onClick={onSing}
+          >
+            {karaokeBadgeContent}
+          </button>
+        </li>
+      ) : hasKaraoke && editorHref ? (
+        <li>
+          <Link
+            to={editorHref}
+            aria-label={`Edit karaoke for ${title}`}
+            className={availableAsBadgeClass}
+          >
+            {karaokeBadgeContent}
           </Link>
         </li>
       ) : null}
@@ -695,6 +752,48 @@ function LyricsSection({ lyrics }: { lyrics: string }) {
   );
 }
 
+const SING_FAILED_MESSAGE = "Couldn't start the karaoke room. Try again.";
+
+type StartRoomResult = { success: boolean; code?: string; error?: string };
+
+/**
+ * Sing from the track page (#674): POSTs the track to the start-room action, goes to the new
+ * room on success and toasts the reason otherwise, once per result. Shared by the Karaoke badge
+ * and ⋯ › Sing so both see one pending state.
+ */
+function useSingKaraoke(trackId: string) {
+  const fetcher = useFetcher<StartRoomResult>();
+  const navigate = useNavigate();
+  // Set while a submission is in flight: its settled result is handled once, then cleared.
+  const inFlight = useRef(false);
+  const pending = fetcher.state !== "idle";
+
+  useEffect(() => {
+    if (fetcher.state !== "idle") {
+      inFlight.current = true;
+      return;
+    }
+    if (!inFlight.current) return;
+    inFlight.current = false;
+    const result = fetcher.data;
+    if (result?.success && result.code) {
+      void navigate(`/rooms/${result.code}`);
+      return;
+    }
+    toast({
+      variant: "destructive",
+      description: (result && !result.success && result.error) || SING_FAILED_MESSAGE,
+    });
+  }, [fetcher.state, fetcher.data, navigate]);
+
+  const sing = () => {
+    if (pending) return;
+    void fetcher.submit({ trackId }, { method: "post", action: "/resources/karaoke/start-room" });
+  };
+
+  return { sing, pending };
+}
+
 export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const { track } = loaderData;
   const isInUserLibrary = loaderData.isInUserLibrary ?? false;
@@ -715,6 +814,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
     title: track.title,
   });
   const libraryFetcher = useFetcher();
+  const { sing: singKaraoke, pending: singPending } = useSingKaraoke(track.id);
   const [inLibrary, setInLibrary] = useState(isInUserLibrary);
   const [editOpen, setEditOpen] = useState(false);
   const [flagOpen, setFlagOpen] = useState(false);
@@ -842,8 +942,15 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
     containingPlaylists.length > 0 ||
     hasAudio;
 
+  const karaokeVersionId = loaderData.karaokeVersionId ?? null;
+  const canSingKaraoke = loaderData.canSingKaraoke ?? false;
   const availableAs: AvailableAsProps = {
+    title: track.title,
     hasKaraoke: loaderData.hasCurrentKaraoke ?? false,
+    canSing: canSingKaraoke,
+    singPending,
+    onSing: singKaraoke,
+    editorHref: karaokeVersionId ? `/library/${track.id}/karaoke/${karaokeVersionId}` : null,
     hasLyrics: Boolean(lyrics),
     source: track.serviceUrl
       ? { url: track.serviceUrl, service: track.service?.displayName || null }
@@ -936,7 +1043,11 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
                 isDownloading={isDownloading}
                 downloadLabel={downloadLabel}
                 signedIn={Boolean(user)}
-                karaokeVersionId={loaderData.karaokeVersionId ?? null}
+                karaokeVersionId={karaokeVersionId}
+                canSing={canSingKaraoke}
+                singBlockedReason={loaderData.karaokeBlockedReason ?? null}
+                singPending={singPending}
+                onSing={singKaraoke}
                 onPlay={handlePlay}
                 onPlayNext={() => queueAndToast(playNextTrack, `“${track.title}” will play next.`)}
                 onAddToUpNext={() =>
