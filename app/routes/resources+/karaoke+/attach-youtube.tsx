@@ -11,6 +11,7 @@ import {
   VideoIngestError,
 } from "#app/features/track-video/ingest-video.server.ts";
 import { fetchYoutubeVideo } from "#app/features/track-video/youtube-video.server.ts";
+import { requireVideoAttachable } from "#app/features/karaoke-generation/versions.server.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { proxyClientActionToServer } from "#app/utils/server-proxy-client-action.ts";
@@ -19,6 +20,8 @@ import { type Route } from "./+types/attach-youtube.ts";
 export const AttachYoutubeSchema = z.object({
   trackId: z.string().min(1),
   url: z.string().min(1),
+  /** Set by the karaoke editor's Add/Replace video: gate on that version before ingest. */
+  versionId: z.string().min(1).optional(),
 });
 
 const inFlightAttaches = new Set<string>();
@@ -41,12 +44,20 @@ export async function action({ request }: ActionFunctionArgs) {
   const { trackId, url } = parsed.data;
   if (!isAllowedArchiveDownloadUrl(url)) {
     return data(
-      { success: false, error: "Only canonical https://www.youtube.com/watch?v=… URLs are allowed" },
+      {
+        success: false,
+        error: "Only canonical https://www.youtube.com/watch?v=… URLs are allowed",
+      },
       { status: 400 },
     );
   }
   const track = await prisma.track.findUnique({ where: { id: trackId }, select: { id: true } });
   if (!track) return data({ success: false, error: "Track not found" }, { status: 404 });
+  if (parsed.data.versionId) {
+    // Refuse before the track's single video file is touched.
+    const blocked = await requireVideoAttachable(parsed.data.versionId, trackId, userId);
+    if (blocked) return blocked;
+  }
 
   if (inFlightAttaches.has(userId)) {
     return data(

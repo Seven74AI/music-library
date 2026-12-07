@@ -56,6 +56,7 @@ const version: KaraokeEditorVersion = {
   source: "paste",
   lyricsText: "hello big\nbye",
   jobStatus: "completed",
+  video: { fileName: "clip.mp4" },
   lines: [
     [
       { word: "hello", start: 1, end: 1.5 },
@@ -224,7 +225,7 @@ test("the video takes no space until it loads, can be hidden, and is removed on 
   const video = container.querySelector("video")!;
   expect(video.getAttribute("src")).toBe("/resources/video/t1");
   expect(video).toHaveClass("hidden");
-  expect(screen.queryByRole("button", { name: /video/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^(hide|show) video$/i })).toBeNull();
 
   fireEvent.loadedMetadata(video);
   expect(video).not.toHaveClass("hidden");
@@ -235,7 +236,7 @@ test("the video takes no space until it loads, can be hidden, and is removed on 
 
   fireEvent.error(video);
   expect(container.querySelector("video")).toBeNull();
-  expect(screen.queryByRole("button", { name: /video/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^(hide|show) video$/i })).toBeNull();
 });
 
 test("header opens Re-align and Version history sheets; the pinned player holds audio, preview and timeline", async () => {
@@ -613,9 +614,141 @@ test("mark ready posts and surfaces a 409", async () => {
   const user = userEvent.setup();
   renderEditor();
   await user.click(screen.getByRole("button", { name: "Mark ready" }));
+  // With a video, Mark ready posts at once: no confirm dialog.
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Version generation has not completed",
   );
+  expect(bodyOf("/resources/karaoke/mark-ready").get("versionId")).toBe("v1");
+});
+
+test("the header says which video the version has, or that it cannot be sung without one", () => {
+  const { unmount } = renderEditor();
+  expect(screen.getByTestId("karaoke-video-state")).toHaveTextContent("clip.mp4");
+  expect(screen.getByRole("button", { name: "Replace video" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Add video" })).toBeNull();
+  unmount();
+
+  const youtube = renderEditor({ video: { fileName: null } });
+  expect(screen.getByTestId("karaoke-video-state")).toHaveTextContent("YouTube video");
+  youtube.unmount();
+
+  const none = renderEditor({ video: null });
+  expect(screen.getByTestId("karaoke-video-state")).toHaveTextContent(
+    "No video — this version cannot be sung yet",
+  );
+  expect(screen.getByRole("button", { name: "Add video" })).toBeEnabled();
+  none.unmount();
+
+  renderEditor({ video: null, jobStatus: "processing", lines: [] });
+  expect(screen.getByRole("button", { name: "Add video" })).toBeDisabled();
+});
+
+test("Add video: a failed YouTube attach stays in the sheet; an upload makes a new version and opens it", async () => {
+  fetchMock.mockImplementation((url: string) => {
+    if (url === "/resources/karaoke/attach-youtube")
+      return json({ success: false, error: "Could not fetch the YouTube video." }, 502);
+    if (url === "/api/upload-video") return json({ success: true, videoFile: { id: "vf1" } });
+    if (url === "/resources/karaoke/attach-video") return json({ success: true, versionId: "v5" });
+    return json({ success: false }, 500);
+  });
+  const user = userEvent.setup();
+  renderEditor({ video: null });
+  await user.click(screen.getByRole("button", { name: "Add video" }));
+  const sheet = await screen.findByRole("region", { name: "Add video" });
+
+  await user.type(
+    within(sheet).getByLabelText("YouTube URL"),
+    "https://www.youtube.com/watch?v=abc",
+  );
+  await user.click(within(sheet).getByRole("button", { name: "Attach YouTube" }));
+  expect(await within(sheet).findByRole("alert")).toBeInTheDocument();
+  expect(bodyOf("/resources/karaoke/attach-youtube").get("trackId")).toBe("t1");
+  expect(fetchMock.mock.calls.some(([u]) => u === "/resources/karaoke/attach-video")).toBe(false);
+  expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v1");
+
+  await user.upload(
+    within(sheet).getByLabelText("Upload video"),
+    new File(["x"], "clip.mp4", { type: "video/mp4" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v5"),
+  );
+  const upload = fetchMock.mock.calls.find(([u]) => u === "/api/upload-video")!;
+  const form = (upload[1] as RequestInit).body as FormData;
+  expect(form.get("trackId")).toBe("t1");
+  expect((form.get("videoFile") as File).name).toBe("clip.mp4");
+  const attach = bodyOf("/resources/karaoke/attach-video");
+  expect(attach.get("versionId")).toBe("v1");
+  expect(attach.get("videoFileId")).toBe("vf1");
+  expect(screen.queryByRole("region", { name: "Add video" })).toBeNull();
+});
+
+test("Replace video with unsaved edits asks to save or discard first; Cancel and closing the sheet keep the edits", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
+  const user = userEvent.setup();
+  renderEditor();
+  await deleteWord(user, "2.1");
+
+  await user.click(screen.getByRole("button", { name: "Replace video" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("Save or discard your edits first?");
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
+  expect(screen.queryByRole("region", { name: "Replace video" })).toBeNull();
+
+  // Discard opens the sheet; the edits go only once a new version opens.
+  await user.click(screen.getByRole("button", { name: "Replace video" }));
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: "Discard edits and replace video",
+    }),
+  );
+  expect(await screen.findByRole("region", { name: "Replace video" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Replace video" })).toBeNull());
+  expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // Save saves the edits as a new version.
+  await user.click(screen.getByRole("button", { name: "Replace video" }));
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v2"),
+  );
+  expect(JSON.parse(bodyOf("/resources/karaoke/save-edit").get("lines")!)).toHaveLength(1);
+});
+
+test("Mark ready without a video asks first and posts only on Mark ready anyway", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, currentVersionId: "v1" }));
+  const user = userEvent.setup();
+  renderEditor({ video: null });
+  const markReady = () => screen.getByRole("button", { name: "Mark ready" });
+
+  await user.click(markReady());
+  let dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("Mark ready without a video?");
+  expect(dialog).toHaveTextContent("It cannot be sung until it has one.");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // Add video opens the video sheet instead.
+  await user.click(markReady());
+  dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Add video" }));
+  expect(await screen.findByRole("region", { name: "Add video" })).toBeInTheDocument();
+  expect(fetchMock).not.toHaveBeenCalled();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Add video" })).toBeNull());
+
+  await user.click(markReady());
+  dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Mark ready anyway" }));
+  expect(await screen.findByText("Marked ready")).toBeInTheDocument();
   expect(bodyOf("/resources/karaoke/mark-ready").get("versionId")).toBe("v1");
 });
 

@@ -151,7 +151,7 @@ test("YouTube attach calls the attach action and shows attached video; id is sen
   expect(lastCreateBody().get("videoFileId")).toBe("vf1");
 });
 
-test("video upload posts to upload-video and records the video id", async () => {
+test("the video group says it is needed to sing; upload posts to upload-video and records the video id", async () => {
   fetchMock.mockImplementation((url: string) => {
     if (url === "/api/upload-video")
       return json({ success: true, videoFile: { id: "vf2", format: "mp4", fileSize: 5 } });
@@ -159,6 +159,12 @@ test("video upload posts to upload-video and records the video id", async () => 
   });
   const user = userEvent.setup();
   renderForm();
+  // The video group says the video is needed to sing, not optional.
+  expect(screen.getByText("Video")).toBeInTheDocument();
+  expect(
+    screen.getByText("Needed to sing. You can add it later in the editor."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/optional/i)).toBeNull();
   const file = new File(["x"], "clip.mp4", { type: "video/mp4" });
   await user.upload(screen.getByLabelText(/upload video/i), file);
   expect(await screen.findByText(/video attached/i)).toBeInTheDocument();
@@ -174,7 +180,9 @@ test("video upload posts to upload-video and records the video id", async () => 
 });
 
 test("create error is surfaced and form stays editable", async () => {
-  fetchMock.mockImplementation(() => json({ success: false, error: "Karaoke generation is disabled" }, 503));
+  fetchMock.mockImplementation(() =>
+    json({ success: false, error: "Karaoke generation is disabled" }, 503),
+  );
   const user = userEvent.setup();
   renderForm();
   await user.click(screen.getByRole("button", { name: /whisper/i }));

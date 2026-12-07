@@ -18,6 +18,10 @@ describe("/karaoke loader", () => {
     const ready = await createKaraokeTrack("K Ready", { version: { status: "ready" } });
     const orphan = await createKaraokeTrack("K NoVersion", { version: null });
     const plain = await createTrack("K Plain");
+    const draft = await createKaraokeTrack("K Draft", { version: { status: "draft" } });
+    const noVideo = await createKaraokeTrack("K NoVideo", {
+      version: { status: "ready", video: false },
+    });
 
     const { items } = await load(cookie);
     const ids = items.map((i) => i.trackId);
@@ -28,10 +32,21 @@ describe("/karaoke loader", () => {
       status: null,
       language: null,
       canStart: false,
+      reason: "No karaoke yet",
     });
     expect(items.find((i) => i.trackId === ready.id)).toMatchObject({
       status: "ready",
       canStart: true,
+      reason: null,
+    });
+    // Every row that cannot start says why.
+    expect(items.find((i) => i.trackId === draft.id)).toMatchObject({
+      canStart: false,
+      reason: "Draft",
+    });
+    expect(items.find((i) => i.trackId === noVideo.id)).toMatchObject({
+      canStart: false,
+      reason: "No video",
     });
   });
 

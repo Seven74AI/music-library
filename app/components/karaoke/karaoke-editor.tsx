@@ -12,6 +12,7 @@ import {
 } from "#app/components/ui/alert-dialog.tsx";
 import { Badge } from "#app/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#app/components/ui/button.tsx";
+import { Input } from "#app/components/ui/input.tsx";
 import { Label } from "#app/components/ui/label.tsx";
 import {
   Sheet,
@@ -36,7 +37,7 @@ import {
   validateKaraokeLines,
   type KaraokeLines,
 } from "#app/features/track-video/karaoke-lines.ts";
-import { errorMessage, postForm } from "./karaoke-api.ts";
+import { errorMessage, postBody, postForm } from "./karaoke-api.ts";
 import { formatVersionDate, languageName, sourceName, statusLabel } from "./karaoke-format.ts";
 import { KaraokeLineList } from "./karaoke-line-list.tsx";
 import { KaraokeWaveform, type FlatWord, type TimelineStatus } from "./karaoke-waveform.tsx";
@@ -50,6 +51,8 @@ export type KaraokeEditorVersion = {
   lines: KaraokeLines;
   /** Generation job status; null for versions without a job (manual edits). */
   jobStatus: string | null;
+  /** The version's video (`fileName` null for a YouTube attach); null when it has none. */
+  video: { fileName: string | null } | null;
 };
 
 export type KaraokeVersionSummary = {
@@ -184,7 +187,17 @@ export function KaraokeEditor({
   const [video, setVideo] = useState<"loading" | "ready" | "error">("loading");
   const [videoHidden, setVideoHidden] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [sheet, setSheet] = useState<"realign" | "versions" | "shortcuts" | null>(null);
+  const [sheet, setSheet] = useState<"realign" | "versions" | "shortcuts" | "video" | null>(null);
+  const sheetRef = useRef(sheet);
+  sheetRef.current = sheet;
+  /** Add/Replace video: upload or YouTube attach running, its error, the typed URL. */
+  const [videoBusy, setVideoBusy] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [youtubeUrl, setYoutubeUrl] = useState("");
+  /** Add/Replace video pressed with unsaved edits: ask to save or discard first. */
+  const [confirmVideoEdits, setConfirmVideoEdits] = useState(false);
+  /** Mark ready pressed on a version without a video. */
+  const [confirmNoVideo, setConfirmNoVideo] = useState(false);
   /** Undo history: whole `lines` snapshots. Resets with the editor (remount per version). */
   const [past, setPast] = useState<KaraokeLines[]>([]);
   const [future, setFuture] = useState<KaraokeLines[]>([]);
@@ -432,7 +445,14 @@ export function KaraokeEditor({
 
   /** Shared guard: should a key event on this target run editor shortcuts? */
   function shortcutsActive(e: KeyboardEvent) {
-    if (generating || sheet !== null || confirmRegen !== null || blocker.state === "blocked") {
+    if (
+      generating ||
+      sheet !== null ||
+      confirmRegen !== null ||
+      confirmVideoEdits ||
+      confirmNoVideo ||
+      blocker.state === "blocked"
+    ) {
       return false;
     }
     if (e.isComposing || e.keyCode === 229) return false;
@@ -635,6 +655,89 @@ export function KaraokeEditor({
     else regenerate(kind);
   }
 
+  function markReady() {
+    void run(
+      "/resources/karaoke/mark-ready",
+      { versionId: version.id },
+      "Could not mark ready",
+      () => {
+        setNotice("Marked ready");
+        navigate(versionPath(version.id));
+      },
+    );
+  }
+
+  function openVideoSheet() {
+    setVideoError(null);
+    setSheet("video");
+  }
+
+  /** Add/Replace video: with unsaved edits, ask to save or discard them first. */
+  function requestVideo() {
+    if (dirty) setConfirmVideoEdits(true);
+    else openVideoSheet();
+  }
+
+  /**
+   * Ingest the video for the track (upload or YouTube), then make a new draft
+   * version of this one with it (copy-on-write) and open that version.
+   */
+  async function attachVideo(ingest: () => Promise<{ ok: boolean; json: any }>, fallback: string) {
+    setVideoError(null);
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    setVideoBusy(true);
+    const fail = (message: string) => {
+      setBusy(false);
+      setVideoBusy(false);
+      // A closed sheet cannot show it, so the error goes to the page instead.
+      if (sheetRef.current === "video") setVideoError(message);
+      else setError(message);
+    };
+    const ingested = await ingest();
+    const videoFileId = ingested.json?.videoFile?.id;
+    if (!ingested.ok || typeof videoFileId !== "string") {
+      fail(errorMessage(ingested.json, fallback));
+      return;
+    }
+    const attached = await postForm("/resources/karaoke/attach-video", {
+      versionId: version.id,
+      videoFileId,
+    });
+    if (!attached.ok || typeof attached.json?.versionId !== "string") {
+      fail(errorMessage(attached.json, "Could not add the video to a new version"));
+      return;
+    }
+    setBusy(false);
+    setVideoBusy(false);
+    setSheet(null);
+    leavingRef.current = true;
+    void navigate(versionPath(attached.json.versionId));
+  }
+
+  function uploadVideo(file: File) {
+    const form = new FormData();
+    form.set("trackId", trackId);
+    // The server checks this version (lock, job, track) before storing the video.
+    form.set("versionId", version.id);
+    form.set("videoFile", file);
+    void attachVideo(() => postBody("/api/upload-video", form), "Video upload failed");
+  }
+
+  function attachYoutube() {
+    void attachVideo(
+      () =>
+        postForm("/resources/karaoke/attach-youtube", {
+          trackId,
+          url: youtubeUrl.trim(),
+          versionId: version.id,
+        }),
+      "Could not attach the YouTube video",
+    );
+  }
+
+  const videoAction = version.video ? "Replace video" : "Add video";
   const view = playhead === null ? null : selectKaraokeView(lines, playhead);
   // Drags replace `lines` directly, so binding to the reference clears it on any change.
   const shownProblem = problem?.lines === lines ? problem : null;
@@ -657,6 +760,16 @@ export function KaraokeEditor({
         <span className="text-sm">
           {languageName(version.language)} · {sourceName(version.source)}
         </span>
+        <span
+          data-testid="karaoke-video-state"
+          className={
+            version.video ? "min-w-0 text-sm break-all" : "text-muted-foreground min-w-0 text-sm"
+          }
+        >
+          {version.video
+            ? `Video: ${version.video.fileName ?? "YouTube video"}`
+            : "No video — this version cannot be sung yet"}
+        </span>
         <Button type="button" disabled={busy || generating} onClick={save} {...lockProps}>
           Save
         </Button>
@@ -667,19 +780,21 @@ export function KaraokeEditor({
           // While dirty, the unsaved-edits reason replaces the lock reason.
           {...(dirty ? {} : lockProps)}
           title={dirty ? "Save your changes first" : lockProps.title}
-          onClick={() =>
-            void run(
-              "/resources/karaoke/mark-ready",
-              { versionId: version.id },
-              "Could not mark ready",
-              () => {
-                setNotice("Marked ready");
-                navigate(versionPath(version.id));
-              },
-            )
-          }
+          onClick={() => {
+            if (version.video) markReady();
+            else setConfirmNoVideo(true);
+          }}
         >
           Mark ready
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy || generating}
+          {...lockProps}
+          onClick={requestVideo}
+        >
+          {videoAction}
         </Button>
         <Button type="button" variant="outline" onClick={() => setSheet("realign")}>
           Re-align…
@@ -707,8 +822,9 @@ export function KaraokeEditor({
         ) : null}
         {editLocked ? (
           <p id={LOCK_MESSAGE_ID} role="status" className="text-sm font-medium">
-            Someone else is editing this karaoke. Save, Mark ready, Re-align, Re-transcribe and
-            Restore will be refused until they finish (an idle edit lock expires after 30 minutes).
+            Someone else is editing this karaoke. Save, Mark ready, Re-align, Re-transcribe, Restore
+            and {videoAction} will be refused until they finish (an idle edit lock expires after 30
+            minutes).
           </p>
         ) : null}
         {generating ? (
@@ -1012,6 +1128,70 @@ export function KaraokeEditor({
         </SheetContent>
       </Sheet>
 
+      <Sheet open={sheet === "video"} onOpenChange={(open) => setSheet(open ? "video" : null)}>
+        <SheetContent side="right" className="overflow-y-auto">
+          <section aria-label={videoAction} className="space-y-4">
+            <SheetHeader>
+              <SheetTitle>{videoAction}</SheetTitle>
+              <SheetDescription>
+                Upload a video file or attach a YouTube link. A new draft version is made with the
+                video; this version stays as it is. The track keeps one video, so every version that
+                has a video plays the new one too.
+              </SheetDescription>
+            </SheetHeader>
+            <div className="space-y-1">
+              <Label htmlFor="karaoke-editor-video-file">Upload video</Label>
+              <Input
+                id="karaoke-editor-video-file"
+                type="file"
+                accept="video/*"
+                className="h-11 sm:h-10 pointer-coarse:h-11"
+                disabled={busy || generating}
+                {...lockProps}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  // Clear it so picking the same file again after an error still fires.
+                  e.target.value = "";
+                  if (file) uploadVideo(file);
+                }}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="karaoke-editor-youtube-url">YouTube URL</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="karaoke-editor-youtube-url"
+                  type="url"
+                  placeholder="https://www.youtube.com/watch?v=…"
+                  className="h-11 sm:h-10 pointer-coarse:h-11"
+                  value={youtubeUrl}
+                  onChange={(e) => setYoutubeUrl(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || generating || !youtubeUrl.trim()}
+                  {...lockProps}
+                  onClick={attachYoutube}
+                >
+                  Attach YouTube
+                </Button>
+              </div>
+            </div>
+            {videoBusy ? (
+              <p role="status" className="text-sm">
+                Processing video…
+              </p>
+            ) : null}
+            {videoError ? (
+              <p role="alert" className="text-destructive text-sm">
+                {videoError}
+              </p>
+            ) : null}
+          </section>
+        </SheetContent>
+      </Sheet>
+
       <Sheet
         open={sheet === "shortcuts"}
         onOpenChange={(open) => setSheet(open ? "shortcuts" : null)}
@@ -1064,6 +1244,49 @@ export function KaraokeEditor({
                 ? "Discard edits and re-transcribe"
                 : "Discard edits and re-align"}
             </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmVideoEdits} onOpenChange={setConfirmVideoEdits}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Save or discard your edits first?</AlertDialogTitle>
+            <AlertDialogDescription>
+              A new version is made from the saved lines. Your unsaved edits in Lines would be lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction className={buttonVariants({ variant: "outline" })} onClick={save}>
+              Save
+            </AlertDialogAction>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              // Edits are dropped only when the new version opens; closing the sheet keeps them.
+              onClick={openVideoSheet}
+            >
+              {version.video ? "Discard edits and replace video" : "Discard edits and add video"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmNoVideo} onOpenChange={setConfirmNoVideo}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Mark ready without a video?</AlertDialogTitle>
+            <AlertDialogDescription>It cannot be sung until it has one.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "outline" })}
+              onClick={openVideoSheet}
+            >
+              Add video
+            </AlertDialogAction>
+            <AlertDialogAction onClick={markReady}>Mark ready anyway</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
