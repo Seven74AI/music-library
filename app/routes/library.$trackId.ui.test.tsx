@@ -448,25 +448,26 @@ test("shows audio quality, details, lyrics, playlists, and album neighbors", asy
   const user = userEvent.setup();
   renderTrack();
 
-  const flac = screen.getByText("FLAC · 900 kbps · 44.1 kHz · 10.0 MB").closest("li");
-  const mp3 = screen.getByText("MP3 · 320 kbps · 44.1 kHz · 5.0 MB").closest("li");
+  const rail = within(screen.getByRole("complementary", { name: "Track facts" }));
+  const flac = rail.getByText("FLAC · 900 kbps · 44.1 kHz · 10.0 MB").closest("li");
+  const mp3 = rail.getByText("MP3 · 320 kbps · 44.1 kHz · 5.0 MB").closest("li");
   expect(flac).not.toBeNull();
   expect(mp3).not.toBeNull();
   expect(flac).toHaveTextContent("Playback");
   expect(mp3).not.toHaveTextContent("Playback");
 
-  expect(screen.getByText("3 of 22")).toBeInTheDocument();
-  expect(screen.getByText("Anthony Gonzalez")).toBeInTheDocument();
-  expect(screen.getByText("128")).toBeInTheDocument();
-  expect(screen.getByText("Naïve")).toBeInTheDocument();
-  expect(screen.getByText("USAAA1234567")).toBeInTheDocument();
-  expect(screen.getByText("Oct 17, 2011")).toBeInTheDocument();
+  expect(rail.getByText("3 of 22")).toBeInTheDocument();
+  expect(rail.getByText("Anthony Gonzalez")).toBeInTheDocument();
+  expect(rail.getByText("128")).toBeInTheDocument();
+  expect(rail.getByText("Naïve")).toBeInTheDocument();
+  expect(rail.getByText("USAAA1234567")).toBeInTheDocument();
+  expect(rail.getByText("Oct 17, 2011")).toBeInTheDocument();
   expect(screen.queryByText("Jan 2, 2024")).not.toBeInTheDocument();
   expect(screen.queryByText("Added")).not.toBeInTheDocument();
   expect(screen.getByText(/Waiting in the car/)).toBeInTheDocument();
   expect(screen.getByText(/The city is my church/)).toBeInTheDocument();
 
-  expect(screen.getByRole("link", { name: "Night Drive" })).toHaveAttribute(
+  expect(rail.getByRole("link", { name: "Night Drive" })).toHaveAttribute(
     "href",
     "/playlists/pl-1",
   );
@@ -489,6 +490,81 @@ test("shows audio quality, details, lyrics, playlists, and album neighbors", asy
   );
   await user.click(screen.getByRole("menuitem", { name: "Play next" }));
   expect(player.playNextTrack).toHaveBeenCalledWith(expect.objectContaining({ id: "track-1" }));
+});
+
+/** Section order inside a column: h2 headings and the File info summary, in DOM order. */
+function sectionNames(container: HTMLElement) {
+  return Array.from(container.querySelectorAll("h2, summary")).map((node) => {
+    const section = node.closest("section, details");
+    const mobileOnly = section?.classList.contains("md:hidden") ?? false;
+    return `${node.textContent}${mobileOnly ? " (mobile)" : ""}`;
+  });
+}
+
+test("lays out the main column and the fact rail in the agreed order", () => {
+  userState.current = userWith("curator");
+  renderTrack();
+
+  expect(screen.queryByRole("heading", { name: "Audio" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Audio is not available for this track yet.")).not.toBeInTheDocument();
+
+  const railElement = screen.getByRole("complementary", { name: "Track facts" });
+  expect(sectionNames(railElement)).toEqual(["Details", "In your playlists", "File info"]);
+
+  // Mobile copies of the rail sections sit in the main column, interleaved in stacked order.
+  const main = railElement.previousElementSibling as HTMLElement;
+  expect(sectionNames(main)).toEqual([
+    "Lyrics",
+    "Details (mobile)",
+    "More from Hurry Up, We're Dreaming",
+    "In your playlists (mobile)",
+    "File info (mobile)",
+    "Curator notes",
+  ]);
+
+  // File info is collapsed by default and holds the audio specs.
+  const fileInfo = within(railElement).getByText("File info", { selector: "summary" });
+  const details = fileInfo.closest("details")!;
+  expect(details).not.toHaveAttribute("open");
+  expect(within(details).getByText("FLAC · 900 kbps · 44.1 kHz · 10.0 MB")).toBeInTheDocument();
+});
+
+test("leaves out empty sections and the rail on a sparse track without audio", () => {
+  renderTrack(
+    makeData({
+      track: {
+        ...makeData().track,
+        audioFiles: [],
+        lyrics: null,
+        trackNumber: null,
+        totalTracks: null,
+        albumArtist: null,
+        bpm: null,
+        label: null,
+        isrc: null,
+        releaseDate: null,
+      },
+      containingPlaylists: [],
+      related: null,
+    }),
+  );
+
+  expect(screen.getByText("Audio is not available for this track yet.")).toBeInTheDocument();
+  expect(screen.queryByText("File info")).not.toBeInTheDocument();
+  expect(screen.queryByRole("complementary", { name: "Track facts" })).not.toBeInTheDocument();
+  expect(screen.queryAllByRole("heading", { level: 2 })).toEqual([]);
+});
+
+test("shows no File info without audio while the rail keeps the other facts", () => {
+  renderTrack(
+    makeData({ track: { ...makeData().track, audioFiles: [], lyrics: null }, related: null }),
+  );
+
+  const rail = screen.getByRole("complementary", { name: "Track facts" });
+  expect(sectionNames(rail)).toEqual(["Details", "In your playlists"]);
+  expect(screen.queryByText("File info")).not.toBeInTheDocument();
+  // Only rail content: no empty flexible column beside the rail on desktop.
+  expect(rail.parentElement!.className).not.toContain("md:grid-cols-");
 });
 
 test("hides library actions when the track is already saved", async () => {
