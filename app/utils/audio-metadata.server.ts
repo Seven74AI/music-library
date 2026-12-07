@@ -100,9 +100,10 @@ export async function extractAudioMetadata(
         ? metadata.common.artists[0]
         : undefined);
     const album = extractString(metadata.common.album);
-    const albumArtist = extractString(metadata.common.albumartist);
-    const genre = extractArray(metadata.common.genre);
-    const composer = extractString(metadata.common.composer);
+    const albumArtist =
+      extractString(metadata.common.albumArtist) || extractString(metadata.common.albumArtists);
+    const genre = extractArray(metadata.common.genres);
+    const composer = extractString(metadata.common.composers);
 
     // Extract date/year
     const date = extractString(metadata.common.date); // YYYY-MM-DD format
@@ -112,46 +113,33 @@ export async function extractAudioMetadata(
         : parseInt(String(metadata.common.year), 10)
       : undefined;
 
-    // Extract track and disk numbers
-    // Handle null values in track/disk objects
+    // Extract track and disk numbers (music-metadata 13 exposes flat
+    // trackNumber/trackTotal and discNumber/discTotal fields)
+    const { trackNumber, trackTotal, discNumber, discTotal } = metadata.common;
     const track =
-      metadata.common.track && metadata.common.track.no !== null
-        ? {
-            no: metadata.common.track.no,
-            ...(metadata.common.track.of !== null && metadata.common.track.of !== undefined
-              ? { of: metadata.common.track.of }
-              : {}),
-          }
+      typeof trackNumber === "number"
+        ? { no: trackNumber, ...(typeof trackTotal === "number" ? { of: trackTotal } : {}) }
         : undefined;
     const disk =
-      metadata.common.disk && metadata.common.disk.no !== null
-        ? {
-            no: metadata.common.disk.no,
-            ...(metadata.common.disk.of !== null && metadata.common.disk.of !== undefined
-              ? { of: metadata.common.disk.of }
-              : {}),
-          }
+      typeof discNumber === "number"
+        ? { no: discNumber, ...(typeof discTotal === "number" ? { of: discTotal } : {}) }
         : undefined;
 
     // Extract additional metadata fields
     const bpm = metadata.common.bpm;
-    const label = extractString(metadata.common.label);
-    const isrc = extractString(metadata.common.isrc);
-    const originalDate = extractString(metadata.common.originaldate);
-    const originalYear = metadata.common.originalyear
-      ? typeof metadata.common.originalyear === "number"
-        ? metadata.common.originalyear
-        : parseInt(String(metadata.common.originalyear), 10)
+    const label = extractString(metadata.common.labels);
+    const isrc = extractString(metadata.common.isrcs);
+    const originalDate = extractString(metadata.common.originalDate);
+    const originalYear = metadata.common.originalYear
+      ? typeof metadata.common.originalYear === "number"
+        ? metadata.common.originalYear
+        : parseInt(String(metadata.common.originalYear), 10)
       : undefined;
-    const releaseDate = extractString(metadata.common.releasedate);
+    const releaseDate = extractString(metadata.common.releaseDate);
 
-    // Extract totalTracks from track.of or totaltracks field
-    const totalTracksRaw = track?.of || metadata.common.totaltracks;
-    const totalTracks = typeof totalTracksRaw === "number" ? totalTracksRaw : undefined;
-
-    // Extract totalDiscs from disk.of or totaldiscs field
-    const totalDiscsRaw = disk?.of || metadata.common.totaldiscs;
-    const totalDiscs = typeof totalDiscsRaw === "number" ? totalDiscsRaw : undefined;
+    // Totals stay set even when the track/disc number itself is missing
+    const totalTracks = typeof trackTotal === "number" ? trackTotal : undefined;
+    const totalDiscs = typeof discTotal === "number" ? discTotal : undefined;
 
     // Extract lyrics (take first element if array, or combine if multiple)
     // lyrics can be ILyricsTag[] which has text property
