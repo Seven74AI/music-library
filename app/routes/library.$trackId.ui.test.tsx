@@ -146,6 +146,12 @@ type LoaderData = {
     _count: { tracks: number };
   }>;
   containingPlaylists: Array<{ id: string; title: string }>;
+  history?: {
+    playCount: number;
+    lastPlayedAt: string | null;
+    addedAt: string | null;
+    playlistCount: number;
+  } | null;
   related: {
     source: "album" | "artist";
     id: string;
@@ -226,8 +232,18 @@ function makeData(overrides: Partial<LoaderData> = {}): LoaderData {
     ...overrides.track,
   };
 
+  const containingPlaylists = overrides.containingPlaylists ?? [
+    { id: "pl-1", title: "Night Drive" },
+  ];
   return {
     isInUserLibrary: false,
+    // The loader always returns the listener's history.
+    history: {
+      playCount: 0,
+      lastPlayedAt: null,
+      addedAt: null,
+      playlistCount: containingPlaylists.length,
+    },
     playlists: [
       {
         id: "pl-1",
@@ -236,7 +252,7 @@ function makeData(overrides: Partial<LoaderData> = {}): LoaderData {
         _count: { tracks: 12 },
       },
     ],
-    containingPlaylists: [{ id: "pl-1", title: "Night Drive" }],
+    containingPlaylists,
     related: {
       source: "album",
       id: "album-1",
@@ -509,11 +525,17 @@ test("lays out the main column and the fact rail in the agreed order", () => {
   expect(screen.queryByText("Audio is not available for this track yet.")).not.toBeInTheDocument();
 
   const railElement = screen.getByRole("complementary", { name: "Track facts" });
-  expect(sectionNames(railElement)).toEqual(["Details", "In your playlists", "File info"]);
+  expect(sectionNames(railElement)).toEqual([
+    "Your history",
+    "Details",
+    "In your playlists",
+    "File info",
+  ]);
 
   // Mobile copies of the rail sections sit in the main column, interleaved in stacked order.
   const main = railElement.previousElementSibling as HTMLElement;
   expect(sectionNames(main)).toEqual([
+    "Your history (mobile)",
     "Lyrics",
     "Details (mobile)",
     "More from Hurry Up, We're Dreaming",
@@ -527,6 +549,84 @@ test("lays out the main column and the fact rail in the agreed order", () => {
   const details = fileInfo.closest("details")!;
   expect(details).not.toHaveAttribute("open");
   expect(within(details).getByText("FLAC · 900 kbps · 44.1 kHz · 10.0 MB")).toBeInTheDocument();
+});
+
+/** Term → description pairs of the Your history card inside `container`. */
+function historyFacts(container: HTMLElement) {
+  const section = within(container)
+    .getByRole("heading", { name: "Your history" })
+    .closest("section")!;
+  const list = section.querySelector("dl");
+  expect(list).not.toBeNull();
+  return Array.from(list!.querySelectorAll("dt")).map((term) => [
+    term.textContent,
+    term.nextElementSibling?.textContent,
+  ]);
+}
+
+test("Your history leads the rail and the mobile column with the listener's facts", () => {
+  vi.useFakeTimers({ now: new Date("2024-06-10T12:00:00.000Z"), toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  renderTrack(
+    makeData({
+      isInUserLibrary: true,
+      history: {
+        playCount: 3,
+        lastPlayedAt: "2024-06-10T09:00:00.000Z",
+        addedAt: "2024-01-02T00:00:00.000Z",
+        playlistCount: 2,
+      },
+    }),
+  );
+
+  const rail = screen.getByRole("complementary", { name: "Track facts" });
+  expect(sectionNames(rail)[0]).toBe("Your history");
+  expect(historyFacts(rail)).toEqual([
+    ["Added", "Jan 2, 2024"],
+    ["Plays", "3 plays"],
+    ["Last played", "3h ago"],
+    ["Playlists", "In 2 playlists"],
+  ]);
+
+  // Mobile: first section under the header, facts in two columns.
+  const main = rail.previousElementSibling as HTMLElement;
+  expect(sectionNames(main)[0]).toBe("Your history (mobile)");
+  expect(historyFacts(main)).toEqual(historyFacts(rail));
+  expect(main.querySelector("section dl")).toHaveClass("grid-cols-2");
+});
+
+test("Your history uses singular forms and leaves out rows without data", () => {
+  const history = { playCount: 1, lastPlayedAt: null, addedAt: null, playlistCount: 1 };
+  const one = renderTrack(
+    makeData({
+      history: {
+        ...history,
+        lastPlayedAt: "2024-03-05T23:30:00.000Z",
+        addedAt: "2024-01-02T00:00:00.000Z",
+      },
+    }),
+  );
+  const rail = () => screen.getByRole("complementary", { name: "Track facts" });
+  // A play older than a week reads as a date in the same format as Added.
+  expect(historyFacts(rail())).toEqual([
+    ["Added", "Jan 2, 2024"],
+    ["Plays", "1 play"],
+    ["Last played", "Mar 5, 2024"],
+    ["Playlists", "In 1 playlist"],
+  ]);
+  one.unmount();
+
+  // Never played, not in the library and in no playlist.
+  renderTrack(
+    makeData({ containingPlaylists: [], history: { ...history, playCount: 0, playlistCount: 0 } }),
+  );
+  expect(historyFacts(rail())).toEqual([["Plays", "Not played yet"]]);
+  expect(screen.queryByText(/0 plays/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Last played")).not.toBeInTheDocument();
+  expect(screen.queryByText("Added")).not.toBeInTheDocument();
+  expect(screen.queryByText("Playlists")).not.toBeInTheDocument();
 });
 
 test("leaves out empty sections and the rail on a sparse track without audio", () => {
@@ -551,8 +651,10 @@ test("leaves out empty sections and the rail on a sparse track without audio", (
 
   expect(screen.getByText("Audio is not available for this track yet.")).toBeInTheDocument();
   expect(screen.queryByText("File info")).not.toBeInTheDocument();
-  expect(screen.queryByRole("complementary", { name: "Track facts" })).not.toBeInTheDocument();
-  expect(screen.queryAllByRole("heading", { level: 2 })).toEqual([]);
+  const rail = screen.getByRole("complementary", { name: "Track facts" });
+  expect(sectionNames(rail)).toEqual(["Your history"]);
+  const main = rail.previousElementSibling as HTMLElement;
+  expect(sectionNames(main)).toEqual(["Your history (mobile)"]);
 });
 
 test("shows no File info without audio while the rail keeps the other facts", () => {
@@ -561,7 +663,7 @@ test("shows no File info without audio while the rail keeps the other facts", ()
   );
 
   const rail = screen.getByRole("complementary", { name: "Track facts" });
-  expect(sectionNames(rail)).toEqual(["Details", "In your playlists"]);
+  expect(sectionNames(rail)).toEqual(["Your history", "Details", "In your playlists"]);
   expect(screen.queryByText("File info")).not.toBeInTheDocument();
   // Only rail content: no empty flexible column beside the rail on desktop.
   expect(rail.parentElement!.className).not.toContain("md:grid-cols-");
