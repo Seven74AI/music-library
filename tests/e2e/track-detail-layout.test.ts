@@ -122,6 +122,7 @@ test.describe("Track detail layout", () => {
     expect(moreFromBox.x + moreFromBox.width).toBeLessThanOrEqual(railBox.x);
 
     await expect(rail.getByRole("heading", { level: 2 })).toHaveText([
+      "Your history",
       "Details",
       "In your playlists",
     ]);
@@ -158,6 +159,7 @@ test.describe("Track detail layout", () => {
 
     await expect(page.getByRole("complementary", { name: "Track facts" })).toBeHidden();
     expect(await visibleSections(page)).toEqual([
+      "Your history",
       "Lyrics",
       "Details",
       `More from ${artist}`,
@@ -165,6 +167,18 @@ test.describe("Track detail layout", () => {
       "File info",
       "Curator notes",
     ]);
+
+    // Your history facts sit in two columns: the first two share a row.
+    const historyTerms = page
+      .locator("section:visible", { has: page.getByRole("heading", { name: "Your history" }) })
+      .locator("dt");
+    await expect(historyTerms.first()).toHaveText("Added");
+    const [firstTerm, secondTerm] = await Promise.all([
+      historyTerms.nth(0).boundingBox(),
+      historyTerms.nth(1).boundingBox(),
+    ]);
+    expect(Math.abs(firstTerm!.y - secondTerm!.y)).toBeLessThan(2);
+    expect(secondTerm!.x).toBeGreaterThan(firstTerm!.x);
 
     const row = page.getByTestId("track-detail-actions");
     const lyricsBox = (await page.getByRole("heading", { name: "Lyrics" }).boundingBox())!;

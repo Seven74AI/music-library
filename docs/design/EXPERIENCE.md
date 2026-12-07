@@ -1,7 +1,7 @@
 ---
 name: 7D Music
 status: final
-updated: 2026-12-06
+updated: 2026-12-07
 sources:
   - https://claude.ai/artifact/6yvdDjgeU11ThRM3xUTiAk
   - ./DESIGN.md
@@ -145,6 +145,8 @@ The track page (`/library/:trackId`). Sections only appear when they have conten
 |                               | File info                                          |
 
 The rail is not rendered when it has no sections. Keyboard focus covers the whole main column, then the whole rail, never alternating. On mobile it follows the stacked order. The rail sections render twice (main column below 768 px, rail from 768 px) with the hidden copy removed by `display: none`; never reorder focusable content with CSS `order`, and never pick the column or section layout with JavaScript viewport checks.
+
+**Your history.** The signed-in listener's own history with the track, never anyone else's: a `<dl>` of facts in two columns (also on mobile). Plays counts completed plays (`play_completed`, [ADR-043](../decisions/043-profile-stats-privacy.md)) and reads "{n} plays", "1 play" or "Not played yet", never "0 plays". Added (library entry date) shows only while the track is in the library, Last played (relative time) only after a play, and Playlists ("In {n} playlists" / "In 1 playlist") only when one of the listener's playlists holds the track. Neutral text, no indigo. It is the first rail section on desktop and the first section under the header on mobile.
 
 **File info.** A collapsed disclosure (`<details>`) at the end of the facts, closed by default, holding format, bitrate, sample rate and size for each audio file. Its summary is at least 44 px tall and its chevron rotates with `transform` (no animation under reduced motion). No File info without audio.
 
