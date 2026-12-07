@@ -130,7 +130,17 @@ describe("room playback anchor store", () => {
       isPlaying: true,
       serverTimeMs: 5_000,
     });
-    expect(events).toEqual([{ type: "position", anchor }]);
+    expect(events).toEqual([{ type: "position", anchor, serverTimeMs: expect.any(Number) }]);
+
+    // An older report that finishes later (stamped before the stored one) is dropped.
+    const late = await reportPlaybackPosition({
+      roomId: room.id,
+      actor: host,
+      report: { trackId: first!.id, positionMs: 1, playbackRate: 1, isPlaying: false },
+      now: 4_000,
+    });
+    expect(late).toEqual(anchor);
+    expect(events).toHaveLength(1);
     const after = await prisma.room.findUniqueOrThrow({ where: { id: room.id } });
     expect(after.roomVersion).toBe(before.roomVersion);
     expect(after.updatedAt).toEqual(before.updatedAt);

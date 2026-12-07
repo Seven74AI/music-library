@@ -7,6 +7,7 @@ import {
 import {
   anchorRoomStateFromSnapshot,
   getLiveRoomPlaybackAnchor,
+  positionEvent,
 } from "#app/features/party-room/playback-anchor.server.ts";
 import { partyRoomErrorResponse, resolveActor } from "#app/features/party-room/request.server.ts";
 import {
@@ -53,7 +54,7 @@ export async function loader({
           controller.enqueue(encodeSseData({ type: "room_snapshot", ...snapshot }));
         }
         if (anchor) {
-          controller.enqueue(encodeSseData({ type: "position", anchor }));
+          controller.enqueue(encodeSseData(positionEvent(anchor)));
         }
 
         unsubscribe = subscribeRoomEvents(room.id, controller);

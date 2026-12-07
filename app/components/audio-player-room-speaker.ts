@@ -48,12 +48,43 @@ export function reportRoomSpeakerPosition(options: {
   const rateUsable = Number.isFinite(rate) && rate > 0 && rate <= MAX_ROOM_PLAYBACK_RATE;
   const isPlaying =
     rateUsable && !audio.paused && !audio.seeking && audio.readyState >= HAVE_FUTURE_DATA;
-  void sendPlaybackPosition(roomSpeaker.code, {
+  queueRoomPositionReport(roomSpeaker.code, {
     trackId,
     positionMs: Math.round(currentTime * 1000),
     playbackRate: rateUsable ? rate : 1,
     isPlaying,
-  }).catch(() => {});
+  });
+}
+
+type PositionReport = Parameters<typeof sendPlaybackPosition>[1];
+
+/** Per room code: whether a report is in flight, and the latest one waiting behind it. */
+const positionReportQueues = new Map<string, { pending: PositionReport | null }>();
+
+/**
+ * At most one report in flight per room. While one is in flight only the
+ * latest report is kept and sent when it settles, so scrubbing cannot exhaust
+ * the rate limit and the final seeked/pause state is always delivered.
+ */
+function queueRoomPositionReport(code: string, report: PositionReport): void {
+  const queue = positionReportQueues.get(code);
+  if (queue) {
+    queue.pending = report;
+    return;
+  }
+  const state: { pending: PositionReport | null } = { pending: null };
+  positionReportQueues.set(code, state);
+  const send = (next: PositionReport) => {
+    void sendPlaybackPosition(code, next)
+      .catch(() => {})
+      .finally(() => {
+        const trailing = state.pending;
+        state.pending = null;
+        if (trailing) send(trailing);
+        else positionReportQueues.delete(code);
+      });
+  };
+  send(report);
 }
 
 export function runRoomSpeakerProgressHeartbeat(options: {

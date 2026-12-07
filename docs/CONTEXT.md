@@ -125,6 +125,8 @@ Implementation tickets: [On-Repeat Snapshots #198](https://github.com/mnlamart/m
 
 - **Room Speaker** — The single device that outputs audio for the room (v1: current Host’s device). Personal **PlayerState** is suspended on that device while the room is live.
 
+- **Playback anchor** — The **Room Speaker**'s last known position in the current song (`positionMs`, rate, playing/paused), stamped with the server clock and sent to the room over SSE so other devices can follow it without playing audio. Memory only: no DB write, no `roomVersion` bump; cleared when the song or the Host changes. See [ADR-047](./decisions/047-room-playback-anchor.md).
+
 - **Room Code** — Six-character join code (`ABCDEFGHJKLMNPQRSTUVWXYZ123456789`). The only identity of a **Party Room** (no display name). Same value appears in the join URL. Host UI shows code, copy-link, and a QR encoding the **full URL**. **Smart join:** logged-in users become linked participants; logged-out users enter the **Guest Shell**.
 
 - **Away** — A **RoomParticipant** seat that is still in the room (`leftAt` null) but whose page is gone. The speaker is not Away while that device is playing, nor for ~30s after the sound stops. An open page is not Away, even while paused. See [ADR-030](./decisions/030-party-room.md).

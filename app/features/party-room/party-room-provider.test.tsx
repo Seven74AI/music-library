@@ -1130,7 +1130,8 @@ describe("PartyRoomProvider playback position", () => {
     );
   }
 
-  function send(payload: unknown) {
+  function send(payload: Record<string, unknown>) {
+    if (payload.type === "position") payload = { serverTimeMs: Date.now(), ...payload };
     return act(async () => {
       MockEventSource.latest!.onmessage!({ data: JSON.stringify(payload) });
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -1214,6 +1215,16 @@ describe("PartyRoomProvider playback position", () => {
       room: roomPayload({ queue, roomVersion: 2, currentIndex: 1 }),
     });
     expect(screen.getByTestId("anchor-item").textContent).toBe("");
+    // Jumping back to that item does not revive the old anchor.
+    await send({
+      type: "room_snapshot",
+      room: roomPayload({ queue, roomVersion: 3, currentIndex: 0 }),
+    });
+    expect(screen.getByTestId("anchor-item").textContent).toBe("");
+    await send({
+      type: "room_snapshot",
+      room: roomPayload({ queue, roomVersion: 4, currentIndex: 1 }),
+    });
 
     // A new speaker: the previous speaker's anchor is dropped even for the same item.
     await send({ type: "position", anchor: makeAnchor({ trackId: "t2", queueItemId: "q2" }) });
@@ -1222,7 +1233,7 @@ describe("PartyRoomProvider playback position", () => {
       type: "room_snapshot",
       room: roomPayload({
         queue,
-        roomVersion: 3,
+        roomVersion: 5,
         currentIndex: 1,
         currentHostParticipantId: "dj-1",
         participants: [

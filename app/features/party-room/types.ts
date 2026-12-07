@@ -92,7 +92,8 @@ export type RoomPlaybackAnchor = {
 export type RoomSseEvent =
   | { type: "snapshot"; roomVersion: number; room: RoomSnapshot }
   | { type: "version"; roomVersion: number }
-  | { type: "position"; anchor: RoomPlaybackAnchor };
+  /** `serverTimeMs`: server clock when the event was sent (absent on older servers). */
+  | { type: "position"; anchor: RoomPlaybackAnchor; serverTimeMs?: number };
 
 export type CreateRoomInput = {
   defaultJoinRole?: RoomDefaultJoinRole;

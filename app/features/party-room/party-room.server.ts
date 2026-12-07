@@ -1203,7 +1203,7 @@ export async function heartbeat({ roomId, actor }: { roomId: string; actor: Part
     lastSeenAt: now.toISOString(),
     ...presence,
     // Server clock for the client's playback-anchor offset estimate (ADR-047).
-    serverTimeMs: Date.now(),
+    serverTimeMs: now.getTime(),
   };
 }
 

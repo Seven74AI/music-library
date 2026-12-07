@@ -389,10 +389,15 @@ export function PartyRoomProvider({
           const anchor = parseRoomPlaybackAnchor(payload.anchor);
           if (!anchor) return;
           const receivedAt = serverClockRef.current!.now();
+          // The envelope stamp is the send time; the anchor's own may be seconds old (replay).
+          const sentAtServer =
+            typeof payload.serverTimeMs === "number" ? payload.serverTimeMs : null;
           const messageGeneration = syncGenerationRef.current;
           pending = pending.then(() => {
             if (cancelled || messageGeneration !== syncGenerationRef.current) return;
-            serverClockRef.current!.addOneWay(anchor.serverTimeMs, receivedAt);
+            if (sentAtServer !== null) {
+              serverClockRef.current!.addOneWay(sentAtServer, receivedAt);
+            }
             setReceivedAnchor({ anchor });
           });
           return;
@@ -718,6 +723,13 @@ export function PartyRoomProvider({
     receivedAnchor.anchor.queueItemId === currentQueueItemId(room)
       ? receivedAnchor.anchor
       : null;
+  // Drop (not just hide) a stale anchor, so jumping back to that item cannot revive it.
+  const staleAnchor =
+    receivedAnchor !== null && room !== null && liveAnchor === null ? receivedAnchor : null;
+  useEffect(() => {
+    if (!staleAnchor) return;
+    setReceivedAnchor((prev) => (prev === staleAnchor ? null : prev));
+  }, [staleAnchor]);
   const serverNowMs = useCallback(() => serverClockRef.current!.serverNowMs(), []);
   const playbackValue = useMemo<RoomPlaybackContextValue>(
     () => ({ anchor: liveAnchor, serverNowMs }),

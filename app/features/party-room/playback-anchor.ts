@@ -44,17 +44,15 @@ export function parseRoomPlaybackAnchor(value: unknown): RoomPlaybackAnchor | nu
   };
 }
 
-function defaultLocalNow(): number {
-  return typeof performance !== "undefined" ? performance.now() : Date.now();
-}
-
 /** Round-trip samples kept for the min-RTT offset estimate. */
 const CLOCK_SAMPLE_WINDOW = 8;
 
 type RoundTripSample = { offsetMs: number; rttMs: number };
 
 /**
- * Estimate of the server clock from a monotonic local clock.
+ * Estimate of the server clock from the local wall clock. `Date.now()` keeps
+ * running while a phone sleeps (`performance.now()` can pause), and samples
+ * refresh every heartbeat, so a clock adjustment ages out of the window.
  *
  * Round trips (heartbeat): `offset = serverTimeMs − (sentAt + receivedAt) / 2`;
  * the sample with the smallest RTT among the last 8 wins. Before any round
@@ -66,11 +64,11 @@ export class ServerClock {
   private roundTrips: RoundTripSample[] = [];
   private oneWay: number[] = [];
 
-  constructor(localNow: () => number = defaultLocalNow) {
+  constructor(localNow: () => number = Date.now) {
     this.localNow = localNow;
   }
 
-  /** Current local monotonic time, for stamping `sentAt` / `receivedAt`. */
+  /** Current local time, for stamping `sentAt` / `receivedAt`. */
   now(): number {
     return this.localNow();
   }

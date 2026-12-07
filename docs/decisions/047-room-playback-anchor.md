@@ -50,13 +50,14 @@ Any device computes the speaker's position from it:
 
 - The server sets `serverTimeMs` to its own receive time. Clients never send a timestamp the server trusts.
 - The anchor lives in process memory (one per room). It never writes the database, never bumps `roomVersion`, and does not survive a restart.
-- Each accepted report is sent to the room as an SSE event `{ type: "position", anchor }`. A device that opens the stream later receives the stored anchor right after `room_snapshot`, unless it is stale.
+- Each accepted report is sent to the room as an SSE event `{ type: "position", anchor, serverTimeMs }`; the envelope `serverTimeMs` is the send time. A device that opens the stream later receives the stored anchor right after `room_snapshot`, unless it is stale.
+- A report whose receive stamp is older than the stored anchor's (an earlier request that finished later) is dropped, so a late heartbeat cannot undo a pause.
 - The server clears the anchor when the current item changes (skip, jump, removal), when the speaker changes (Become host, Reclaim host, leave, kick) and when the room ends. The check runs in the two snapshot emitters, so every path that changes the current item or the Host is covered.
 - Clients ignore an anchor whose `queueItemId` is not the current item, or that arrived from a speaker who is no longer Host. Older clients ignore the unknown `position` event.
 
 ### Client clock
 
-- Heartbeat responses carry an additive `serverTimeMs`. The client estimates `offset = serverTimeMs − (sentAt + receivedAt) / 2` and keeps the sample with the smallest round trip among the last 8 (`ServerClock`). Before any round trip, one-way SSE samples (`serverTimeMs − receivedAt`) are the fallback.
+- Heartbeat responses carry an additive `serverTimeMs`. The client estimates `offset = serverTimeMs − (sentAt + receivedAt) / 2` and keeps the sample with the smallest round trip among the last 8 (`ServerClock`). Before any round trip, one-way SSE samples (envelope `serverTimeMs − receivedAt`) are the fallback; the anchor's own stamp is never used, since a replayed anchor can be seconds old. The local clock is `Date.now()`, which keeps running while a phone sleeps.
 - `useRoomPlaybackPosition()` exposes the live anchor and a `getPositionMs()` that extrapolates with that clock. It sits in its own context so position events do not re-render `usePartyRoom` consumers.
 
 ### Accepted lag

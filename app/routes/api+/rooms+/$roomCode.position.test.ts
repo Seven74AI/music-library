@@ -174,6 +174,8 @@ describe("POST /api/rooms/:code/position", () => {
     const events = await initialEvents(room.code, guest.cookie);
     expect(events.map((e) => e.type)).toEqual(["connected", "room_snapshot", "position"]);
     expect(events[2]!.anchor).toEqual(anchor);
+    // The replay carries a fresh send stamp for the client's clock sample.
+    expect(events[2]!.serverTimeMs as number).toBeGreaterThanOrEqual(anchor.serverTimeMs as number);
 
     // The heartbeat carries the server clock for the follower's offset estimate.
     const beat = await heartbeatAction({

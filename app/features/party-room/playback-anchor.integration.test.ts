@@ -178,7 +178,8 @@ class Follower {
     if (payload.type !== "position") return;
     const anchor = parseRoomPlaybackAnchor(payload.anchor);
     if (!anchor) return;
-    this.clock.addOneWay(anchor.serverTimeMs, receivedAt);
+    if (typeof payload.serverTimeMs === "number")
+      this.clock.addOneWay(payload.serverTimeMs, receivedAt);
     this.anchor = { anchor, hostId: this.currentHostId };
   }
 

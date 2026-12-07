@@ -101,9 +101,21 @@ export async function reportPlaybackPosition({
     isPlaying: report.isPlaying,
     serverTimeMs: now,
   };
+  // An older report that was still in flight must not overwrite a newer one
+  // (e.g. a playing heartbeat landing after the pause report).
+  const stored = anchors.get(roomId);
+  if (stored && stored.anchor.serverTimeMs > now) return stored.anchor;
   anchors.set(roomId, { anchor, speakerParticipantId: participant.id });
-  publishRoomEvent(roomId, { type: "position", anchor });
+  publishRoomEvent(roomId, positionEvent(anchor));
   return anchor;
+}
+
+/**
+ * SSE envelope. `serverTimeMs` is the send time, so a replayed anchor (whose
+ * own stamp may be seconds old) still gives clients a fresh clock sample.
+ */
+export function positionEvent(anchor: RoomPlaybackAnchor) {
+  return { type: "position" as const, anchor, serverTimeMs: Date.now() };
 }
 
 type AnchorRoomState = {
