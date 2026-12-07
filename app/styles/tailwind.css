@@ -106,6 +106,9 @@
   /* text on a selected (solid) word block */
   --timeline-word-label: oklch(100% 0 0);
   --timeline-playhead: oklch(76.86% 0.1647 70.08);
+
+  /* Sung word and lead-in dots on the karaoke overlay (always over dark video). */
+  --karaoke-highlight: #fde047;
 }
 
 .dark {
@@ -150,6 +153,8 @@
   --timeline-word-b: oklch(71.8% 0.202 349.76);
   --timeline-word-label: oklch(13.71% 0.036 258.53);
   --timeline-playhead: oklch(82.8% 0.189 84.43);
+
+  --karaoke-highlight: #facc15;
 }
 
 @theme inline {
@@ -180,6 +185,7 @@
   --color-input-invalid: var(--input-invalid);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-foreground-destructive: var(--foreground-destructive);
+  --color-karaoke-highlight: var(--karaoke-highlight);
 }
 
 @theme {

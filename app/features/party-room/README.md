@@ -37,3 +37,14 @@ This package mixes:
 - Home **Got a code?**
 - In-room chip, Add to room queue, Become/Reclaim host
 - Speaker suspend/restore + room play events (no personal `UsageEvent`)
+
+## Karaoke room (host)
+
+On the host's device, a song with ready karaoke shows the lyrics overlay (`app/components/party-room/karaoke-overlay.tsx`): the muted karaoke video with word-highlighted lyrics, timed by the `<audio>` element (the overlay never controls audio). It is mounted app-wide by `RoomSpeakerBridge` so the lyrics are fetched once per track start, but it is only on screen on the room page (`/rooms` or `/rooms/<code>`) and while the host has not hidden it.
+
+- **Hide and show.** Hide lyrics (or Escape) hides the overlay for the current song; focus moves to the main content. The player bar then shows **Show lyrics**, which brings the overlay back without refetching. On any other page, Show lyrics opens the room page with lyrics up. A new song always starts with lyrics shown. The shared state lives in `karaoke-lyrics-store.ts` (host-device UI only, not room state).
+- **Before play.** While the audio is paused at the start, the overlay shows the title, the artist and "Press play to start." instead of lyric lines.
+- **Lead-in.** Three dots count down over the last 3 s before the first lyric line, and before any line that follows more than 5 s of silence (`selectKaraokeLeadIn`). Under reduced motion all three dots show, static.
+- **Fallback.** A blurred cover sits behind the video (a neutral dark backdrop without a cover); if the video fails to load, it is hidden and the cover shows through.
+- **Invite.** The room code and a small join QR code sit in the top-left corner so guests can join from the screen; without a QR code, only the code shows.
+- **Colours.** The sung word and the lead-in dots use the `--karaoke-highlight` token; the Karaoke badge is a neutral slate pill (`secondary`).

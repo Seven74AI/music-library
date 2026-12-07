@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RoomSpeakerBridge } from "#app/components/party-room/room-speaker-bridge.tsx";
 import { type RoomAutoplayOutcome } from "#app/components/audio-player-room-playback.ts";
 import { reportRoomPlayEvent } from "#app/features/party-room/api.client.ts";
+import { getKaraokeLyricsState } from "#app/features/party-room/karaoke-lyrics-store.ts";
 
 const transport = vi.fn();
 const setRoomPlaybackPlaying = vi.fn();
@@ -110,9 +111,9 @@ function roomFixture({ meId, isPlaying }: { meId: string; isPlaying: boolean }) 
   };
 }
 
-function renderBridge() {
-  const router = createMemoryRouter([{ path: "/", element: <RoomSpeakerBridge /> }], {
-    initialEntries: ["/"],
+function renderBridge(path = "/") {
+  const router = createMemoryRouter([{ path: "*", element: <RoomSpeakerBridge /> }], {
+    initialEntries: [path],
   });
   return render(<RouterProvider router={router} />);
 }
@@ -156,7 +157,7 @@ describe("RoomSpeakerBridge", () => {
     expect(transport).toHaveBeenCalledWith({ action: "pause" });
   });
 
-  it("host shows the karaoke overlay only for a ready-karaoke current track", async () => {
+  it("host shows the karaoke overlay on the room page only, for a ready-karaoke current track", async () => {
     const fetchMock = vi.fn(async () =>
       Response.json({ versionId: "v1", lines: [[{ word: "Hi", start: 0, end: 1 }]] }),
     );
@@ -164,7 +165,7 @@ describe("RoomSpeakerBridge", () => {
     try {
       const plain = roomFixture({ meId: "host-1", isPlaying: true });
       mockParty = { room: plain, transport };
-      const first = renderBridge();
+      const first = renderBridge("/rooms/AB3K9Q");
       expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
       first.unmount();
@@ -175,9 +176,21 @@ describe("RoomSpeakerBridge", () => {
         versionId: "v1",
       };
       mockParty = { room: karaoke, transport };
-      renderBridge();
+      const onRoom = renderBridge("/rooms/AB3K9Q");
       await waitFor(() => expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument());
-      expect(fetchMock).toHaveBeenCalledWith("/resources/rooms/karaoke/track-q0", expect.anything());
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/resources/rooms/karaoke/track-q0",
+        expect.anything(),
+      );
+      expect(screen.getByTestId("karaoke-invite")).toHaveTextContent("AB3K9Q");
+      onRoom.unmount();
+
+      // Any other page: the lyrics load (the player bar can offer them) but stay off screen.
+      fetchMock.mockClear();
+      renderBridge("/");
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(getKaraokeLyricsState().available).toBe(true));
+      expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -187,7 +200,7 @@ describe("RoomSpeakerBridge", () => {
     const karaoke = roomFixture({ meId: "listener-1", isPlaying: true });
     (karaoke.queue[0]!.track as { karaoke: unknown }).karaoke = { hasReady: true, versionId: "v1" };
     mockParty = { room: karaoke, transport };
-    renderBridge();
+    renderBridge("/rooms/AB3K9Q");
     expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
   });
 

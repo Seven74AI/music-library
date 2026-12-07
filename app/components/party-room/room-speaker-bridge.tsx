@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { roomStateAfterAutoplay } from "#app/components/audio-player-room-playback.ts";
 import { useAudioPlayer } from "#app/components/audio-player-provider";
 import { KaraokeOverlay } from "#app/components/party-room/karaoke-overlay.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 import { isCurrentHost, splitRoomQueue } from "#app/features/party-room/index.ts";
+import { isKaraokeRoomPath } from "#app/features/party-room/karaoke-lyrics-store.ts";
 import { useOptionalPartyRoom } from "#app/features/party-room/party-room-provider.tsx";
 import {
   suspendPersonalPlayerSnapshot,
@@ -22,6 +23,7 @@ import { type FullTrack } from "#app/types/frontend/shared";
 export function RoomSpeakerBridge() {
   const party = useOptionalPartyRoom();
   const audio = useAudioPlayer();
+  const { pathname } = useLocation();
   const wasSpeakerRef = useRef(false);
   const blockedAttemptRef = useRef<string | null>(null);
   const partyRef = useRef(party);
@@ -172,7 +174,9 @@ export function RoomSpeakerBridge() {
   }
 
   // Host: karaoke overlay only when the current track has a ready version;
-  // otherwise the existing audio-only player bar is all that shows.
+  // otherwise the existing audio-only player bar is all that shows. It stays
+  // mounted on every page (one lyrics fetch per track start) but only shows on
+  // the room page; the player bar's Show lyrics button brings it back.
   const hostNowPlaying = splitRoomQueue(room).nowPlaying;
   if (!hostNowPlaying) return null;
   return (
@@ -181,6 +185,12 @@ export function RoomSpeakerBridge() {
       startKey={karaokeStartKey}
       hasReady={hostNowPlaying.track.karaoke?.hasReady === true}
       getAudioElement={() => audio.audioElementRef?.current ?? null}
+      roomCode={room.code}
+      qrDataUrl={room.qrDataUrl ?? null}
+      title={hostNowPlaying.track.title}
+      artistName={hostNowPlaying.track.artistName}
+      coverObjectKey={hostNowPlaying.track.coverObjectKey}
+      visible={isKaraokeRoomPath(pathname, room.code)}
     />
   );
 }

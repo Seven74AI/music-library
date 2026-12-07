@@ -1,9 +1,14 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KaraokeOverlay } from "#app/components/party-room/karaoke-overlay.tsx";
+import {
+  getKaraokeLyricsState,
+  setKaraokeLyricsAvailability,
+  showKaraokeLyrics,
+} from "#app/features/party-room/karaoke-lyrics-store.ts";
 
 const LINES = [
   [
@@ -44,6 +49,8 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   fetchMock = vi.fn(async () => Response.json({ versionId: "v1", lines: LINES }));
   vi.stubGlobal("fetch", fetchMock);
+  setKaraokeLyricsAvailability(null);
+  showKaraokeLyrics();
 });
 
 afterEach(() => {
@@ -51,17 +58,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderOverlay(
-  props: Partial<{ trackId: string; startKey: string; hasReady: boolean }> = {},
-) {
-  return render(
-    <KaraokeOverlay
-      trackId={props.trackId ?? "t1"}
-      startKey={props.startKey ?? "room:t1:0"}
-      hasReady={props.hasReady ?? true}
-      getAudioElement={() => audio as unknown as HTMLAudioElement}
-    />,
-  );
+type OverlayProps = React.ComponentProps<typeof KaraokeOverlay>;
+
+function overlayProps(props: Partial<OverlayProps> = {}): OverlayProps {
+  return {
+    trackId: "t1",
+    startKey: "room:t1:0",
+    hasReady: true,
+    getAudioElement: () => audio as unknown as HTMLAudioElement,
+    roomCode: "AB3K9Q",
+    qrDataUrl: "data:image/png;base64,qr",
+    title: "Night Drive",
+    artistName: "Artist",
+    coverObjectKey: null,
+    visible: true,
+    ...props,
+  };
+}
+
+function renderOverlay(props: Partial<OverlayProps> = {}) {
+  return render(<KaraokeOverlay {...overlayProps(props)} />);
+}
+
+async function waitForOverlay() {
+  await waitFor(() => expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument());
 }
 
 describe("KaraokeOverlay", () => {
@@ -83,28 +103,159 @@ describe("KaraokeOverlay", () => {
   });
 
   it("does not refetch or hide when hasReady toggles mid-song", async () => {
-    const getAudio = () => audio as unknown as HTMLAudioElement;
-    const { rerender } = render(
-      <KaraokeOverlay trackId="t1" startKey="k" hasReady getAudioElement={getAudio} />,
-    );
-    await waitFor(() => expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument());
-    rerender(
-      <KaraokeOverlay trackId="t1" startKey="k" hasReady={false} getAudioElement={getAudio} />,
-    );
+    const { rerender } = renderOverlay({ startKey: "k" });
+    await waitForOverlay();
+    rerender(<KaraokeOverlay {...overlayProps({ startKey: "k", hasReady: false })} />);
     expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("hide-lyrics button dismisses the overlay; a new track start brings it back", async () => {
-    const getAudio = () => audio as unknown as HTMLAudioElement;
-    const { rerender } = render(
-      <KaraokeOverlay trackId="t1" startKey="k1" hasReady getAudioElement={getAudio} />,
-    );
-    await waitFor(() => expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument());
+  it("hide and show toggle the overlay within one song without refetching; a new song starts shown", async () => {
+    const { rerender } = renderOverlay({ startKey: "k1" });
+    await waitForOverlay();
+    expect(getKaraokeLyricsState()).toEqual({ roomCode: "AB3K9Q", available: true, hidden: false });
+    expect(screen.getByTestId("karaoke-hide").textContent).not.toContain("✕");
+
+    for (let i = 0; i < 3; i++) {
+      act(() => screen.getByTestId("karaoke-hide").click());
+      expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
+      expect(getKaraokeLyricsState().hidden).toBe(true);
+      act(() => showKaraokeLyrics());
+      expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
     act(() => screen.getByTestId("karaoke-hide").click());
+    rerender(<KaraokeOverlay {...overlayProps({ trackId: "t2", startKey: "k2" })} />);
+    await waitForOverlay();
+    expect(getKaraokeLyricsState().hidden).toBe(false);
+  });
+
+  it("stays mounted but invisible off the room page, keeping its snapshot and availability", async () => {
+    const { rerender, unmount } = renderOverlay({ visible: false });
+    await waitFor(() => expect(getKaraokeLyricsState().available).toBe(true));
     expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
-    rerender(<KaraokeOverlay trackId="t2" startKey="k2" hasReady getAudioElement={getAudio} />);
-    await waitFor(() => expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument());
+    rerender(<KaraokeOverlay {...overlayProps({ visible: true })} />);
+    expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(getKaraokeLyricsState().available).toBe(false);
+  });
+
+  it("Escape hides the lyrics and moves focus to the main content", async () => {
+    const main = document.createElement("div");
+    main.id = "main-content";
+    document.body.append(main);
+    try {
+      renderOverlay();
+      await waitForOverlay();
+      screen.getByTestId("karaoke-hide").focus();
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
+      expect(getKaraokeLyricsState().hidden).toBe(true);
+      expect(document.activeElement).toBe(main);
+    } finally {
+      main.remove();
+    }
+  });
+
+  it("shows the before-play card while paused at the start, then the lyrics once playing", async () => {
+    audio.paused = true;
+    audio.currentTime = 0;
+    renderOverlay();
+    await waitForOverlay();
+    await waitFor(() => {
+      tick();
+      expect(screen.getByTestId("karaoke-before-play")).toBeInTheDocument();
+    });
+    const card = screen.getByTestId("karaoke-before-play");
+    expect(card).toHaveTextContent("Night Drive");
+    expect(card).toHaveTextContent("Artist");
+    expect(screen.queryAllByTestId("karaoke-line")).toHaveLength(0);
+
+    audio.paused = false;
+    audio.currentTime = 1.2;
+    tick();
+    expect(screen.queryByTestId("karaoke-before-play")).toBeNull();
+    expect(screen.getAllByTestId("karaoke-line").length).toBeGreaterThan(0);
+  });
+
+  it("counts lead-in dots down before the first line, and shows them static under reduced motion", async () => {
+    const { unmount } = renderOverlay();
+    await waitForOverlay();
+    const litDots = () =>
+      screen.getByTestId("karaoke-lead-in").querySelectorAll('[data-dot-lit="true"]').length;
+
+    audio.currentTime = 0;
+    await waitFor(() => {
+      tick();
+      expect(litDots()).toBe(1);
+    });
+    audio.currentTime = 1.5;
+    tick();
+    expect(screen.queryByTestId("karaoke-lead-in")).toBeNull();
+    unmount();
+
+    const lateStart = [[{ word: "late", start: 10, end: 11 }]];
+    fetchMock.mockResolvedValueOnce(Response.json({ versionId: "v1", lines: lateStart }));
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      renderOverlay({ startKey: "late" });
+      await waitForOverlay();
+      audio.currentTime = 8.5;
+      await waitFor(() => {
+        tick();
+        expect(screen.getByTestId("karaoke-lead-in")).toHaveAttribute(
+          "data-reduced-motion",
+          "true",
+        );
+      });
+      expect(litDots()).toBe(3);
+    } finally {
+      window.matchMedia = matchMedia;
+    }
+  });
+
+  it("falls back to the blurred cover when the video fails", async () => {
+    renderOverlay({ coverObjectKey: "covers/night.jpg" });
+    await waitForOverlay();
+    const cover = screen.getByTestId("karaoke-cover");
+    expect(cover.getAttribute("src")).toContain(encodeURIComponent("covers/night.jpg"));
+    fireEvent.error(screen.getByTestId("karaoke-video"));
+    expect(screen.queryByTestId("karaoke-video")).toBeNull();
+    expect(screen.getByTestId("karaoke-cover")).toBeInTheDocument();
+  });
+
+  it("shows a neutral backdrop when there is no cover", async () => {
+    renderOverlay({ coverObjectKey: null });
+    await waitForOverlay();
+    expect(screen.queryByTestId("karaoke-cover")).toBeNull();
+    expect(screen.getByTestId("karaoke-cover-fallback")).toBeInTheDocument();
+  });
+
+  it("shows the room code and a small join QR in a corner, code only without a QR", async () => {
+    const { unmount } = renderOverlay();
+    await waitForOverlay();
+    const invite = screen.getByTestId("karaoke-invite");
+    expect(invite).toHaveTextContent("AB3K9Q");
+    expect(screen.getByAltText("QR code to join room AB3K9Q")).toHaveAttribute(
+      "src",
+      "data:image/png;base64,qr",
+    );
+    unmount();
+
+    renderOverlay({ qrDataUrl: null, startKey: "no-qr" });
+    await waitForOverlay();
+    expect(screen.getByTestId("karaoke-invite")).toHaveTextContent("AB3K9Q");
+    expect(screen.getByTestId("karaoke-invite").querySelector("img")).toBeNull();
   });
 
   it("stops seeking and calling play() once the video has ended", async () => {
@@ -134,6 +285,7 @@ describe("KaraokeOverlay", () => {
       expect(screen.getAllByTestId("karaoke-line")).toHaveLength(3);
     });
     expect(screen.getByText("Hello")).toHaveAttribute("data-word-state", "active");
+    expect(screen.getByText("Hello").className).toContain("text-karaoke-highlight");
     expect(screen.getByText("world")).toHaveAttribute("data-word-state", "upcoming");
     expect(screen.queryByText("fourth")).toBeNull();
 
