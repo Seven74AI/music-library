@@ -5,8 +5,7 @@ import { Input } from "#app/components/ui/input.tsx";
 import { Label } from "#app/components/ui/label.tsx";
 import { Textarea } from "#app/components/ui/textarea.tsx";
 
-export type KaraokeTextSource =
-  "paste" | "track-lyrics" | "whisper" | "az-genius";
+export type KaraokeTextSource = "paste" | "track-lyrics" | "whisper" | "az-genius";
 type Language = "en" | "fr";
 
 export type CreateKaraokeTrack = {
@@ -44,8 +43,7 @@ function errorMessage(json: any, fallback: string): string {
   const fieldErrors = json?.errors;
   if (fieldErrors && typeof fieldErrors === "object") {
     const parts = Object.entries(fieldErrors).map(
-      ([field, msgs]) =>
-        field + ": " + (Array.isArray(msgs) ? msgs.join(", ") : String(msgs)),
+      ([field, msgs]) => field + ": " + (Array.isArray(msgs) ? msgs.join(", ") : String(msgs)),
     );
     if (parts.length) return parts.join("; ");
   }
@@ -88,8 +86,7 @@ export function CreateKaraokeForm({ track }: { track: CreateKaraokeTrack }) {
     form.set("videoFile", file);
     const { ok, json } = await postJson("/api/upload-video", form);
     setBusy(null);
-    if (ok && json?.videoFile?.id)
-      setVideo({ id: json.videoFile.id, label: file.name });
+    if (ok && json?.videoFile?.id) setVideo({ id: json.videoFile.id, label: file.name });
     else setError(errorMessage(json, "Video upload failed"));
   }
 
@@ -101,8 +98,7 @@ export function CreateKaraokeForm({ track }: { track: CreateKaraokeTrack }) {
       new URLSearchParams({ trackId: track.id, url: youtubeUrl.trim() }),
     );
     setBusy(null);
-    if (ok && json?.videoFile?.id)
-      setVideo({ id: json.videoFile.id, label: "YouTube" });
+    if (ok && json?.videoFile?.id) setVideo({ id: json.videoFile.id, label: "YouTube" });
     else setError(errorMessage(json, "Could not attach YouTube video"));
   }
 
@@ -128,8 +124,8 @@ export function CreateKaraokeForm({ track }: { track: CreateKaraokeTrack }) {
       <div className="space-y-2" role="status">
         <p className="font-medium">Generating draft…</p>
         <p className="text-muted-foreground text-sm">
-          Word timings are being generated for “{track.title}”. The draft will
-          not be playable until it is marked ready.
+          Word timings are being generated for “{track.title}”. The draft will not be playable until
+          it is marked ready.
         </p>
         <Link
           className="text-sm underline"
@@ -146,10 +142,7 @@ export function CreateKaraokeForm({ track }: { track: CreateKaraokeTrack }) {
   }
 
   const needsText = textSource !== null && textSource !== "whisper";
-  const canSubmit =
-    textSource !== null &&
-    busy === null &&
-    (!needsText || text.trim().length > 0);
+  const canSubmit = textSource !== null && busy === null && (!needsText || text.trim().length > 0);
 
   return (
     <form
@@ -166,10 +159,7 @@ export function CreateKaraokeForm({ track }: { track: CreateKaraokeTrack }) {
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Language</legend>
         {(["en", "fr"] as const).map((value) => (
-          <label
-            key={value}
-            className="mr-4 inline-flex items-center gap-2 text-sm"
-          >
+          <label key={value} className="mr-4 inline-flex items-center gap-2 text-sm">
             <input
               type="radio"
               name="language"
@@ -191,10 +181,7 @@ export function CreateKaraokeForm({ track }: { track: CreateKaraokeTrack }) {
               type="button"
               variant={textSource === value ? "default" : "outline"}
               aria-pressed={textSource === value}
-              disabled={
-                (value === "track-lyrics" && !track.lyrics?.trim()) ||
-                busy === "lyrics"
-              }
+              disabled={(value === "track-lyrics" && !track.lyrics?.trim()) || busy === "lyrics"}
               onClick={() => void chooseSource(value)}
             >
               {label}
@@ -220,7 +207,10 @@ export function CreateKaraokeForm({ track }: { track: CreateKaraokeTrack }) {
       </div>
 
       <div className="space-y-2">
-        <p className="text-sm font-medium">Video (optional)</p>
+        <p className="text-sm font-medium">Video</p>
+        <p className="text-muted-foreground text-sm">
+          Needed to sing. You can add it later in the editor.
+        </p>
         <div className="space-y-1">
           <Label htmlFor="karaoke-video-file">Upload video</Label>
           <Input
@@ -255,9 +245,7 @@ export function CreateKaraokeForm({ track }: { track: CreateKaraokeTrack }) {
           </div>
         </div>
         {busy === "video" ? <p className="text-sm">Processing video…</p> : null}
-        {video ? (
-          <p className="text-sm">Video attached: {video.label}</p>
-        ) : null}
+        {video ? <p className="text-sm">Video attached: {video.label}</p> : null}
       </div>
 
       {error ? (

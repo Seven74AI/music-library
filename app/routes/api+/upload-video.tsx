@@ -10,6 +10,7 @@ import {
   ingestTrackVideoFromPath,
   VideoIngestError,
 } from "#app/features/track-video/ingest-video.server.ts";
+import { requireVideoAttachable } from "#app/features/karaoke-generation/versions.server.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { proxyClientActionToServer } from "#app/utils/server-proxy-client-action.ts";
@@ -34,7 +35,7 @@ export async function clientAction(args: Route.ClientActionArgs) {
 }
 
 export async function action({ request }: ActionFunctionArgs) {
-  await requireUserId(request);
+  const userId = await requireUserId(request);
   const maxBytes = getMaxVideoUploadBytes();
 
   const workDir = mkdtempSync(join(tmpdir(), "video-upload-"));
@@ -83,6 +84,14 @@ export async function action({ request }: ActionFunctionArgs) {
     const track = await prisma.track.findUnique({ where: { id: trackId }, select: { id: true } });
     if (!track) {
       return data({ success: false, error: "Track not found" }, { status: 404 });
+    }
+
+    // Add/Replace video from the karaoke editor: refuse before the track's
+    // single video file is touched (edit lock, running job, wrong track).
+    const versionId = formData.get("versionId");
+    if (typeof versionId === "string" && versionId) {
+      const blocked = await requireVideoAttachable(versionId, trackId, userId);
+      if (blocked) return blocked;
     }
 
     try {

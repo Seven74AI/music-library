@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Form, Link, useFetcher, useNavigate, useSubmit } from "react-router";
 import { Button } from "#app/components/ui/button.tsx";
-import { hasReadyKaraokeVersion } from "#app/features/track-video/karaoke-ready.ts";
+import { hasReadyKaraokeVersion, singReason } from "#app/features/track-video/karaoke-ready.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { type Route } from "./+types/karaoke.ts";
@@ -48,22 +48,47 @@ export async function loader({ request }: Route.LoaderArgs) {
     language: row.currentVersion?.language ?? null,
     status: row.currentVersion?.status ?? null,
     canStart: hasReadyKaraokeVersion(row.currentVersion),
+    reason: singReason(row.currentVersion),
   }));
   return { items, language, status };
 }
 
-function StartRoomButton({ trackId, disabled }: { trackId: string; disabled: boolean }) {
+function StartRoomButton({
+  trackId,
+  disabled,
+  reason,
+}: {
+  trackId: string;
+  disabled: boolean;
+  /** Why the room cannot start, shown beside the disabled button. */
+  reason: string | null;
+}) {
   const fetcher = useFetcher<{ success: boolean; code?: string; error?: string }>();
   const navigate = useNavigate();
   const code = fetcher.data?.success ? fetcher.data.code : undefined;
+  const reasonId = `karaoke-reason-${trackId}`;
   useEffect(() => {
     if (code) void navigate(`/rooms/${code}`);
   }, [code, navigate]);
   return (
     <div className="flex flex-col items-end gap-1">
-      <fetcher.Form method="POST" action="/resources/karaoke/start-room">
+      <fetcher.Form
+        method="POST"
+        action="/resources/karaoke/start-room"
+        className="flex items-center gap-2"
+      >
         <input type="hidden" name="trackId" value={trackId} />
-        <Button type="submit" size="sm" disabled={disabled || fetcher.state !== "idle"}>
+        {disabled && reason ? (
+          <span id={reasonId} className="text-muted-foreground text-xs">
+            {reason}
+          </span>
+        ) : null}
+        <Button
+          type="submit"
+          size="sm"
+          disabled={disabled || fetcher.state !== "idle"}
+          aria-describedby={disabled && reason ? reasonId : undefined}
+        >
           Start room
         </Button>
       </fetcher.Form>
@@ -117,7 +142,11 @@ export default function KaraokePage({ loaderData }: Route.ComponentProps) {
                 <p className="text-muted-foreground truncate text-sm">{item.artist}</p>
               </div>
               <span className="rounded border px-2 py-0.5 text-xs">{item.status ?? "—"}</span>
-              <StartRoomButton trackId={item.trackId} disabled={!item.canStart} />
+              <StartRoomButton
+                trackId={item.trackId}
+                disabled={!item.canStart}
+                reason={item.reason}
+              />
             </li>
           ))}
         </ul>
