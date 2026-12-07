@@ -20,8 +20,10 @@ import { getTrackTitle } from "#app/utils/breadcrumb-utils.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { FILE_SIZE_DETAIL_FORMAT, formatBytes } from "#app/utils/format-bytes.ts";
 import { formatDuration } from "#app/utils/format-duration.ts";
+import { formatRelativeTime } from "#app/utils/format-relative-time.ts";
 import { isPlayableTrack } from "#app/utils/playable-track.ts";
 import { loadUserPlaylists } from "#app/utils/track-list-loader.server.ts";
+import { getUserTrackPlayHistory } from "#app/utils/track-popularity.server.ts";
 import { useTrackAudioFileDownload } from "#app/hooks/use-track-audio-file-download.ts";
 import { coverImageUrl, entityHeaderCoverPixelSize } from "#app/utils/cover-image-url.ts";
 import { cn } from "#app/utils/misc.tsx";
@@ -200,7 +202,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       },
       userTracks: {
         where: { userId, isActive: true, deletedAt: null },
-        select: { id: true },
+        select: { id: true, createdAt: true },
         take: 1,
       },
       servicePlaylistTracks: {
@@ -221,7 +223,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   const relatedSelect = relatedTrackSelect(userId);
   const noRelatedTracks: RelatedTrackRow[] = [];
-  const [playlists, containingPlaylists, albumTracks, artistTracks, karaokeVersionId] =
+  const [playlists, containingPlaylists, albumTracks, artistTracks, karaokeVersionId, plays] =
     await Promise.all([
       loadUserPlaylists(userId),
       prisma.userPlaylist.findMany({
@@ -248,6 +250,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         select: relatedSelect,
       }),
       loadKaraokeEditorVersionId(trackRaw.id),
+      getUserTrackPlayHistory(userId, trackRaw.id),
     ]);
 
   const { userTracks, servicePlaylistTracks, audioFiles, ...trackRest } = trackRaw;
@@ -266,6 +269,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     karaokeVersionId,
     playlists,
     containingPlaylists,
+    // The signed-in listener's own history only (ADR-043).
+    history: {
+      playCount: plays.playCount,
+      lastPlayedAt: plays.lastPlayedAt,
+      addedAt: userTracks[0]?.createdAt ?? null,
+      playlistCount: containingPlaylists.length,
+    },
     related: chooseRelatedTracks({
       album: track.albumRecord,
       artist: track.artist,
@@ -332,6 +342,66 @@ function PlaylistsSection({
   );
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+type TrackHistory = {
+  playCount: number;
+  lastPlayedAt: string | Date | null;
+  addedAt: string | Date | null;
+  playlistCount: number;
+};
+
+function YourHistory({ history, className }: { history: TrackHistory; className?: string }) {
+  const added = formatTrackDate(history.addedAt);
+  const plays =
+    history.playCount === 0
+      ? "Not played yet"
+      : `${history.playCount} ${history.playCount === 1 ? "play" : "plays"}`;
+  const lastPlayedAt =
+    history.playCount > 0 && history.lastPlayedAt ? new Date(history.lastPlayedAt) : null;
+  // Within a week: relative time. Older: the same en-US UTC date format as Added.
+  const lastPlayedIsRecent = lastPlayedAt !== null && Date.now() - lastPlayedAt.getTime() < WEEK_MS;
+  const lastPlayed = lastPlayedAt
+    ? lastPlayedIsRecent
+      ? formatRelativeTime(lastPlayedAt)
+      : formatTrackDate(lastPlayedAt)
+    : null;
+  const factLabel = "text-sm font-medium text-muted-foreground";
+  return (
+    <section className={className}>
+      <h2 className="heading-section mb-4">Your history</h2>
+      <dl className="grid grid-cols-2 gap-4">
+        {added ? (
+          <div>
+            <dt className={factLabel}>Added</dt>
+            <dd className="text-base">{added}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt className={factLabel}>Plays</dt>
+          <dd className="text-base">{plays}</dd>
+        </div>
+        {lastPlayed ? (
+          <div>
+            <dt className={factLabel}>Last played</dt>
+            <dd className="text-base" suppressHydrationWarning={lastPlayedIsRecent}>
+              {lastPlayed}
+            </dd>
+          </div>
+        ) : null}
+        {history.playlistCount > 0 ? (
+          <div>
+            <dt className={factLabel}>Playlists</dt>
+            <dd className="text-base">
+              In {history.playlistCount} {history.playlistCount === 1 ? "playlist" : "playlists"}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+    </section>
+  );
+}
+
 type FileInfoAudioFile = Parameters<typeof formatAudioDetails>[0] & { id: string };
 
 function FileInfo({
@@ -375,6 +445,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const containingPlaylists = loaderData.containingPlaylists ?? [];
   const canDownload = loaderData.canDownload ?? (isInUserLibrary || containingPlaylists.length > 0);
   const related = loaderData.related ?? null;
+  const history = loaderData.history ?? null;
   const user = useOptionalUser();
   const canCurate = userIsCuratorOrAdmin(user);
   const { playTrack, playNextTrack, addToUpNext, addToQueue, isLoadingNext } = useAudioPlayer();
@@ -458,7 +529,8 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
     { label: "Released", value: formatTrackDate(track.releaseDate) },
   ].filter((fact): fact is Fact => Boolean(fact.value));
 
-  const hasRail = facts.length > 0 || containingPlaylists.length > 0 || hasAudio;
+  const hasRail =
+    Boolean(history) || facts.length > 0 || containingPlaylists.length > 0 || hasAudio;
 
   const sourceLabel = track.service?.displayName
     ? `Open on ${track.service.displayName}`
@@ -587,6 +659,8 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
           )}
         >
           <div className="flex min-w-0 flex-col gap-10">
+            {history ? <YourHistory history={history} className="md:hidden" /> : null}
+
             {lyrics ? (
               <section>
                 <h2 className="heading-section mb-4">Lyrics</h2>
@@ -655,6 +729,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
 
           {hasRail ? (
             <aside aria-label="Track facts" className="hidden min-w-0 flex-col gap-8 md:flex">
+              {history ? <YourHistory history={history} /> : null}
               <DetailsSection facts={facts} />
               <PlaylistsSection playlists={containingPlaylists} />
               <FileInfo audioFiles={audioFiles} bestAudioId={bestAudio?.id} />
