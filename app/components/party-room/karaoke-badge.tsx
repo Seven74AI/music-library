@@ -6,7 +6,7 @@ export function KaraokeBadge({ className }: { className?: string }) {
     <span
       data-testid="karaoke-badge"
       className={cn(
-        "inline-flex items-center rounded-full bg-fuchsia-600 px-2.5 py-0.5 text-xs font-semibold text-white",
+        "inline-flex items-center rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-secondary-foreground",
         className,
       )}
     >
