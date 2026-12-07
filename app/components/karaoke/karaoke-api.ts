@@ -1,7 +1,12 @@
 /** POST form-encoded params to a karaoke resource route; never throws. */
-export async function postForm(url: string, params: Record<string, string>) {
+export function postForm(url: string, params: Record<string, string>) {
+  return postBody(url, new URLSearchParams(params));
+}
+
+/** POST any body (form-encoded or multipart) and read `{success, ...}` JSON; never throws. */
+export async function postBody(url: string, body: BodyInit) {
   try {
-    const res = await fetch(url, { method: "POST", body: new URLSearchParams(params) });
+    const res = await fetch(url, { method: "POST", body });
     let json: any = null;
     try {
       json = await res.json();

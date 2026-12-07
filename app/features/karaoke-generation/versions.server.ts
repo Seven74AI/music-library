@@ -112,6 +112,8 @@ export type EditorVersion = {
   lines: KaraokeLines;
   /** Generation job status, or null for versions without a job (manual edits). */
   jobStatus: string | null;
+  /** The version's video; `fileName` is null for a YouTube attach. Null when it has none. */
+  video: { fileName: string | null } | null;
 };
 
 /**
@@ -124,7 +126,10 @@ export async function loadEditorVersion(
 ): Promise<EditorVersion | null> {
   const row = await prisma.trackKaraokeVersion.findUnique({
     where: { id: versionId },
-    include: { generationJob: { select: { status: true } } },
+    include: {
+      generationJob: { select: { status: true } },
+      videoFile: { select: { fileName: true } },
+    },
   });
   if (!row || row.trackId !== trackId) return null;
   return {
@@ -136,6 +141,7 @@ export async function loadEditorVersion(
     lyricsText: row.lyricsText,
     lines: parseKaraokeLines(row.lines) ?? [],
     jobStatus: row.generationJob?.status ?? null,
+    video: row.videoFile ? { fileName: row.videoFile.fileName } : null,
   };
 }
 
