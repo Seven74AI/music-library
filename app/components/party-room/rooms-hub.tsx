@@ -4,6 +4,7 @@ import { AddPlaylistToRoom } from "#app/components/party-room/add-playlist-to-ro
 import { EndRoomButton } from "#app/components/party-room/end-room-button.tsx";
 import { HostFailoverControls } from "#app/components/party-room/host-failover-controls.tsx";
 import { KaraokeBadge } from "#app/components/party-room/karaoke-badge.tsx";
+import { KaraokeSongPicker } from "#app/components/party-room/karaoke-song-picker.tsx";
 import { RoomQueuePanel } from "#app/components/party-room/room-queue-panel.tsx";
 import { Button } from "#app/components/ui/button.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
@@ -261,6 +262,10 @@ export function RoomsHub() {
         </section>
 
         {party.canManage ? <AddPlaylistToRoom /> : null}
+
+        {room.kind === "karaoke" && party.canAddTracks ? (
+          <KaraokeSongPicker code={room.code} onAdd={party.addTrack} showKaraokeListLink />
+        ) : null}
 
         <RoomQueuePanel />
       </div>
