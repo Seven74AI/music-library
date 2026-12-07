@@ -45,10 +45,11 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
 
   const [topTracks, topArtists, totals, heavyRotation, recentlyPlayed, playlistRows] =
     await Promise.all([
-      privacy.showTopTracks ? getTopTracks({ userId: user.id }) : undefined,
+      // One "Most played" switch gates both Top tracks and Heavy rotation (ADR-046).
+      privacy.showMostPlayed ? getTopTracks({ userId: user.id }) : undefined,
       privacy.showTopArtists ? getTopArtists({ userId: user.id }) : undefined,
       privacy.showTotals ? getProfileStats({ userId: user.id }) : undefined,
-      privacy.showHeavyRotation
+      privacy.showMostPlayed
         ? getHeavyRotationTracks({ userId: user.id, window: "month", limit: 10 })
         : undefined,
       privacy.showRecentlyPlayed
@@ -87,10 +88,9 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
     ...(isOwner
       ? {
           hiddenBlocks: {
-            topTracks: !privacy.showTopTracks,
+            mostPlayed: !privacy.showMostPlayed,
             topArtists: !privacy.showTopArtists,
             totals: !privacy.showTotals,
-            heavyRotation: !privacy.showHeavyRotation,
             recentlyPlayed: !privacy.showRecentlyPlayed,
             playlists: !privacy.showPlaylists,
           },
@@ -235,7 +235,7 @@ export default function ProfileRoute() {
               ))}
             </ol>
           </section>
-        ) : data.hiddenBlocks?.topTracks ? (
+        ) : data.hiddenBlocks?.mostPlayed ? (
           <HiddenPlaceholder label="Top tracks" />
         ) : null}
 
@@ -267,7 +267,7 @@ export default function ProfileRoute() {
             </h2>
             <TrackCardGrid tracks={data.heavyRotation.map((item) => item.track as CardTrack)} />
           </section>
-        ) : data.hiddenBlocks?.heavyRotation ? (
+        ) : data.hiddenBlocks?.mostPlayed ? (
           <HiddenPlaceholder label="Heavy rotation" />
         ) : null}
 

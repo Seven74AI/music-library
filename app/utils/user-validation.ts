@@ -38,6 +38,14 @@ export const NameSchema = z
   .min(3, { message: "Name is too short" })
   .max(40, { message: "Name is too long" });
 
+export const BIO_MAX_LENGTH = 160;
+
+/** Optional plain-text "About you" line. Never rendered as HTML. */
+export const BioSchema = z
+  .string()
+  .trim()
+  .max(BIO_MAX_LENGTH, { message: `About you must be at most ${BIO_MAX_LENGTH} characters` });
+
 export const EmailSchema = z
   .string({ error: "Email is required" })
   .email({ message: "Email is invalid" })

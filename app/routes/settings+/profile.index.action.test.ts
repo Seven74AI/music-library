@@ -39,37 +39,37 @@ function submitPrivacy(cookie: string, checked: string[]) {
   );
 }
 
+const ALL_OFF = {
+  showMostPlayed: false,
+  showTopArtists: false,
+  showRecentlyPlayed: false,
+  showPlaylists: false,
+  showTotals: false,
+};
+const ALL_ON = {
+  showMostPlayed: true,
+  showTopArtists: true,
+  showRecentlyPlayed: true,
+  showPlaylists: true,
+  showTotals: true,
+};
+
 describe("privacy-update action", () => {
-  test("an unchecked box persists false; checked boxes persist true", async () => {
+  test("Most played off and the rest on persists exactly that; an empty submit turns all off", async () => {
     const { userId, cookie } = await createAccount();
     await submitPrivacy(cookie, [
-      "showTopTracks",
-      "showTotals",
+      "showTopArtists",
       "showRecentlyPlayed",
       "showPlaylists",
+      "showTotals",
     ]);
 
     const row = await prisma.profilePrivacy.findUnique({ where: { userId } });
-    expect(row).toMatchObject({
-      showTopTracks: true,
-      showTopArtists: false,
-      showTotals: true,
-      showHeavyRotation: false,
-      showRecentlyPlayed: true,
-      showPlaylists: true,
-    });
+    expect(row).toMatchObject({ ...ALL_ON, showMostPlayed: false });
 
-    // Subsequent submit with nothing checked updates all five to false.
     await submitPrivacy(cookie, []);
     const updated = await prisma.profilePrivacy.findUnique({ where: { userId } });
-    expect(updated).toMatchObject({
-      showTopTracks: false,
-      showTopArtists: false,
-      showTotals: false,
-      showHeavyRotation: false,
-      showRecentlyPlayed: false,
-      showPlaylists: false,
-    });
+    expect(updated).toMatchObject(ALL_OFF);
   });
 
   test("user A cannot write user B's row", async () => {
@@ -91,42 +91,77 @@ describe("privacy-update action", () => {
     );
 
     const bRow = await prisma.profilePrivacy.findUnique({ where: { userId: b.userId } });
-    expect(bRow).toMatchObject({
-      showTopTracks: true,
-      showTopArtists: true,
-      showTotals: true,
-      showHeavyRotation: true,
-      showRecentlyPlayed: true,
-    });
+    expect(bRow).toMatchObject(ALL_ON);
     const aRow = await prisma.profilePrivacy.findUnique({ where: { userId: a.userId } });
-    expect(aRow).toMatchObject({
-      showTopTracks: false,
-      showTopArtists: false,
-      showTotals: false,
-      showHeavyRotation: false,
-      showRecentlyPlayed: false,
-    });
+    expect(aRow).toMatchObject(ALL_OFF);
   });
 
-  test("loader returns current settings, defaulting to all-true when no row exists", async () => {
+  test("loader returns current settings, defaulting to all five true when no row exists", async () => {
     const { userId, cookie } = await createAccount();
     const request = new Request(`http://localhost${PATH}`, { headers: { cookie } });
     const result = (await loader(args(request) as never)) as {
       profilePrivacy: Record<string, boolean>;
     };
-    expect(result.profilePrivacy).toEqual({
-      showTopTracks: true,
-      showTopArtists: true,
-      showTotals: true,
-      showHeavyRotation: true,
-      showRecentlyPlayed: true,
-      showPlaylists: true,
-    });
+    expect(result.profilePrivacy).toEqual(ALL_ON);
 
     await prisma.profilePrivacy.create({ data: { userId, showTopArtists: false } });
     const after = (await loader(args(request) as never)) as {
       profilePrivacy: Record<string, boolean>;
     };
     expect(after.profilePrivacy.showTopArtists).toBe(false);
+  });
+});
+
+function submitProfile(cookie: string, fields: Record<string, string>) {
+  const body = new FormData();
+  body.set("intent", "update-profile");
+  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  return action(
+    args(new Request(`http://localhost${PATH}`, { method: "POST", body, headers: { cookie } })),
+  );
+}
+
+describe("update-profile action: About you (bio)", () => {
+  async function accountWithUsername() {
+    const account = await createAccount();
+    const { username } = await prisma.user.findUniqueOrThrow({
+      where: { id: account.userId },
+      select: { username: true },
+    });
+    return { ...account, username };
+  }
+
+  test("stores a 160-character bio", async () => {
+    const { userId, cookie, username } = await accountWithUsername();
+    const bio = "a".repeat(160);
+    await submitProfile(cookie, { username, bio });
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.bio).toBe(bio);
+  });
+
+  test("rejects a 161-character bio with a field error and saves nothing", async () => {
+    const { userId, cookie, username } = await accountWithUsername();
+    await prisma.user.update({ where: { id: userId }, data: { bio: "before" } });
+
+    const response = (await submitProfile(cookie, { username, bio: "a".repeat(161) })) as {
+      init: ResponseInit | null;
+      data: { result: { error?: Record<string, string[] | null> } };
+    };
+
+    expect(response.init?.status).toBe(400);
+    expect(response.data.result.error?.bio?.length).toBeGreaterThan(0);
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.bio).toBe("before");
+  });
+
+  test("an empty bio clears it to null", async () => {
+    const { userId, cookie, username } = await accountWithUsername();
+    await prisma.user.update({ where: { id: userId }, data: { bio: "before" } });
+
+    await submitProfile(cookie, { username, bio: "" });
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.bio).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Superseded in part by [ADR-046](./046-profile-rework.md): `showTopTracks` and `showHeavyRotation` merged into `showMostPlayed`, and the profile non-goals it lists are lifted.
 
 **Date:** 2026-11-19
 
