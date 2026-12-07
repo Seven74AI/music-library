@@ -19,7 +19,7 @@ import { getUserImgSrc, useDoubleCheck } from "#app/utils/misc.tsx";
 import { proxyClientActionToServer } from "#app/utils/server-proxy-client-action.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import { redirectWithToast } from "#app/utils/toast.server.ts";
-import { NameSchema, UsernameSchema } from "#app/utils/user-validation.ts";
+import { BioSchema, NameSchema, UsernameSchema } from "#app/utils/user-validation.ts";
 import { type Route } from "./+types/profile.index.ts";
 import { twoFAVerificationType } from "./profile.two-factor.tsx";
 
@@ -30,6 +30,8 @@ export const handle: SEOHandle = {
 const ProfileFormSchema = z.object({
   name: NameSchema.nullable().default(null),
   username: UsernameSchema,
+  // Conform turns an empty field into undefined; the action stores it as null.
+  bio: BioSchema.optional(),
 });
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -40,6 +42,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       id: true,
       name: true,
       username: true,
+      bio: true,
       email: true,
       image: {
         select: { objectKey: true },
@@ -78,12 +81,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 const checkboxSchema = z.preprocess((value) => value === "on", z.boolean());
 const PrivacyFormSchema = z.object({
-  showTopTracks: checkboxSchema,
+  showMostPlayed: checkboxSchema,
   showTopArtists: checkboxSchema,
-  showTotals: checkboxSchema,
-  showHeavyRotation: checkboxSchema,
   showRecentlyPlayed: checkboxSchema,
   showPlaylists: checkboxSchema,
+  showTotals: checkboxSchema,
 });
 
 async function privacyUpdateAction({ userId, formData }: ProfileActionArgs) {
@@ -91,33 +93,11 @@ async function privacyUpdateAction({ userId, formData }: ProfileActionArgs) {
   if (submission.status !== "success") {
     return data({ result: submission.reply() }, { status: 400 });
   }
-  const {
-    showTopTracks,
-    showTopArtists,
-    showTotals,
-    showHeavyRotation,
-    showRecentlyPlayed,
-    showPlaylists,
-  } = submission.value;
+  const settings = submission.value;
   await prisma.profilePrivacy.upsert({
     where: { userId },
-    create: {
-      userId,
-      showTopTracks,
-      showTopArtists,
-      showTotals,
-      showHeavyRotation,
-      showRecentlyPlayed,
-      showPlaylists,
-    },
-    update: {
-      showTopTracks,
-      showTopArtists,
-      showTotals,
-      showHeavyRotation,
-      showRecentlyPlayed,
-      showPlaylists,
-    },
+    create: { userId, ...settings },
+    update: settings,
   });
   return { result: submission.reply() };
 }
@@ -292,7 +272,7 @@ async function profileUpdateAction({ userId, formData }: ProfileActionArgs) {
     );
   }
 
-  const { username, name } = submission.value;
+  const { username, name, bio } = submission.value;
 
   await prisma.user.update({
     select: { username: true },
@@ -300,6 +280,7 @@ async function profileUpdateAction({ userId, formData }: ProfileActionArgs) {
     data: {
       name: name,
       username: username,
+      bio: bio || null,
     },
   });
 
@@ -321,6 +302,7 @@ function UpdateProfile({ loaderData }: { loaderData: Route.ComponentProps["loade
     defaultValue: {
       username: loaderData.user.username,
       name: loaderData.user.name,
+      bio: loaderData.user.bio,
     },
   });
 
@@ -341,6 +323,11 @@ function UpdateProfile({ loaderData }: { loaderData: Route.ComponentProps["loade
           errors={fields.name.errors}
         />
       </div>
+      <Field
+        labelProps={{ htmlFor: fields.bio.id, children: "About you" }}
+        inputProps={getInputProps(fields.bio, { type: "text" })}
+        errors={fields.bio.errors}
+      />
 
       <ErrorList errors={form.errors} id={form.errorId} />
 
@@ -391,36 +378,15 @@ function ProfilePrivacyForm({
 }) {
   const fetcher = useFetcher<typeof privacyUpdateAction>();
   const toggles = [
-    {
-      name: "showTopTracks",
-      label: "Show top tracks",
-      checked: settings.showTopTracks,
-    },
-    {
-      name: "showTopArtists",
-      label: "Show top artists",
-      checked: settings.showTopArtists,
-    },
-    {
-      name: "showTotals",
-      label: "Show listening totals",
-      checked: settings.showTotals,
-    },
-    {
-      name: "showHeavyRotation",
-      label: "Show heavy rotation",
-      checked: settings.showHeavyRotation,
-    },
+    { name: "showMostPlayed", label: "Most played", checked: settings.showMostPlayed },
+    { name: "showTopArtists", label: "Top artists", checked: settings.showTopArtists },
     {
       name: "showRecentlyPlayed",
-      label: "Show recently played",
+      label: "Recently played",
       checked: settings.showRecentlyPlayed,
     },
-    {
-      name: "showPlaylists",
-      label: "Show playlists",
-      checked: settings.showPlaylists,
-    },
+    { name: "showPlaylists", label: "Playlists", checked: settings.showPlaylists },
+    { name: "showTotals", label: "Listening totals", checked: settings.showTotals },
   ] as const;
 
   return (
