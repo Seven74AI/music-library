@@ -29,13 +29,15 @@ describe("extractAudioMetadata", () => {
         title: "Test Song",
         artist: "Test Artist",
         album: "Test Album",
-        albumartist: "Test Album Artist",
-        genre: ["Rock"],
-        composer: "Test Composer",
+        albumArtist: "Test Album Artist",
+        genres: ["Rock"],
+        composers: ["Test Composer"],
         year: 2023,
         date: "2023-01-15",
-        track: { no: 1, of: 12 },
-        disk: { no: 1, of: 2 },
+        trackNumber: 1,
+        trackTotal: 12,
+        discNumber: 1,
+        discTotal: 2,
       },
       native: {},
       quality: { warnings: [] },
@@ -64,6 +66,28 @@ describe("extractAudioMetadata", () => {
     expect(result.lossless).toBe(false);
     expect(result.numberOfChannels).toBe(2);
     expect(result.bitsPerSample).toBe(16);
+  });
+
+  test("falls back to the first album artist when the album artist credit is missing", async () => {
+    const { parseBuffer } = await import("music-metadata");
+
+    const mockMetadata = {
+      format: { container: "mp3" },
+      common: {
+        title: "Test Song",
+        artist: "Test Artist",
+        albumArtists: ["First Album Artist", "Second Album Artist"],
+      },
+      native: {},
+      quality: { warnings: [] },
+    } as unknown as IAudioMetadata;
+
+    vi.mocked(parseBuffer).mockResolvedValue(mockMetadata);
+
+    const buffer = Buffer.from("fake audio data");
+    const result = await extractAudioMetadata(buffer);
+
+    expect(result.albumArtist).toBe("First Album Artist");
   });
 
   test("extracts BPM field", async () => {
@@ -96,7 +120,7 @@ describe("extractAudioMetadata", () => {
       common: {
         title: "Test Song",
         artist: "Test Artist",
-        label: ["Test Label"],
+        labels: ["Test Label"],
       },
       native: {},
       quality: { warnings: [] },
@@ -118,7 +142,7 @@ describe("extractAudioMetadata", () => {
       common: {
         title: "Test Song",
         artist: "Test Artist",
-        isrc: ["USRC17607839"],
+        isrcs: ["USRC17607839"],
       },
       native: {},
       quality: { warnings: [] },
@@ -140,8 +164,8 @@ describe("extractAudioMetadata", () => {
       common: {
         title: "Test Song",
         artist: "Test Artist",
-        originaldate: "2020-06-15",
-        originalyear: 2020,
+        originalDate: "2020-06-15",
+        originalYear: 2020,
       },
       native: {},
       quality: { warnings: [] },
@@ -164,7 +188,7 @@ describe("extractAudioMetadata", () => {
       common: {
         title: "Test Song",
         artist: "Test Artist",
-        releasedate: "2023-01-15",
+        releaseDate: "2023-01-15",
       },
       native: {},
       quality: { warnings: [] },
@@ -178,7 +202,7 @@ describe("extractAudioMetadata", () => {
     expect(result.releaseDate).toBe("2023-01-15");
   });
 
-  test("extracts totalTracks from track.of", async () => {
+  test("extracts totalTracks alongside the track number", async () => {
     const { parseBuffer } = await import("music-metadata");
 
     const mockMetadata = {
@@ -186,7 +210,8 @@ describe("extractAudioMetadata", () => {
       common: {
         title: "Test Song",
         artist: "Test Artist",
-        track: { no: 5, of: 12 },
+        trackNumber: 5,
+        trackTotal: 12,
       },
       native: {},
       quality: { warnings: [] },
@@ -200,7 +225,7 @@ describe("extractAudioMetadata", () => {
     expect(result.totalTracks).toBe(12);
   });
 
-  test("extracts totalTracks from totaltracks field", async () => {
+  test("extracts totalTracks when the track number is missing", async () => {
     const { parseBuffer } = await import("music-metadata");
 
     const mockMetadata = {
@@ -208,7 +233,7 @@ describe("extractAudioMetadata", () => {
       common: {
         title: "Test Song",
         artist: "Test Artist",
-        totaltracks: 15,
+        trackTotal: 15,
       },
       native: {},
       quality: { warnings: [] },
@@ -222,7 +247,7 @@ describe("extractAudioMetadata", () => {
     expect(result.totalTracks).toBe(15);
   });
 
-  test("extracts totalDiscs from disk.of", async () => {
+  test("extracts totalDiscs alongside the disc number", async () => {
     const { parseBuffer } = await import("music-metadata");
 
     const mockMetadata = {
@@ -230,7 +255,8 @@ describe("extractAudioMetadata", () => {
       common: {
         title: "Test Song",
         artist: "Test Artist",
-        disk: { no: 1, of: 2 },
+        discNumber: 1,
+        discTotal: 2,
       },
       native: {},
       quality: { warnings: [] },
@@ -244,7 +270,7 @@ describe("extractAudioMetadata", () => {
     expect(result.totalDiscs).toBe(2);
   });
 
-  test("extracts totalDiscs from totaldiscs field", async () => {
+  test("extracts totalDiscs when the disc number is missing", async () => {
     const { parseBuffer } = await import("music-metadata");
 
     const mockMetadata = {
@@ -252,7 +278,7 @@ describe("extractAudioMetadata", () => {
       common: {
         title: "Test Song",
         artist: "Test Artist",
-        totaldiscs: 3,
+        discTotal: 3,
       },
       native: {},
       quality: { warnings: [] },
@@ -378,8 +404,8 @@ describe("extractAudioMetadata", () => {
       common: {
         title: "Test Song",
         artist: "Test Artist",
-        label: ["Label 1", "Label 2"],
-        isrc: ["ISRC1", "ISRC2"],
+        labels: ["Label 1", "Label 2"],
+        isrcs: ["ISRC1", "ISRC2"],
       },
       native: {},
       quality: { warnings: [] },
@@ -433,16 +459,18 @@ describe("extractAudioMetadata", () => {
         title: "Complete Test Song",
         artist: "Complete Test Artist",
         album: "Complete Test Album",
-        albumartist: "Complete Album Artist",
-        genre: ["Electronic", "House"],
+        albumArtist: "Complete Album Artist",
+        genres: ["Electronic", "House"],
         bpm: 128,
-        label: ["Test Records"],
-        isrc: ["USRC17607839"],
-        originaldate: "2020-06-15",
-        originalyear: 2020,
-        releasedate: "2023-01-15",
-        track: { no: 5, of: 12 },
-        disk: { no: 1, of: 2 },
+        labels: ["Test Records"],
+        isrcs: ["USRC17607839"],
+        originalDate: "2020-06-15",
+        originalYear: 2020,
+        releaseDate: "2023-01-15",
+        trackNumber: 5,
+        trackTotal: 12,
+        discNumber: 1,
+        discTotal: 2,
         lyrics: ["These are the lyrics", "More lyrics here"],
       },
       native: {},
