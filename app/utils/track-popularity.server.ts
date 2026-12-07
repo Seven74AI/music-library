@@ -149,6 +149,22 @@ export async function getUserTrackPlayCounts(
 }
 
 /**
+ * One listener's completed plays of one track (ADR-043: a play is a `play_completed` event).
+ * Count and last played come from a single uncached aggregate, so they never disagree.
+ */
+export async function getUserTrackPlayHistory(
+  userId: string,
+  trackId: string,
+): Promise<{ playCount: number; lastPlayedAt: Date | null }> {
+  const result = await prisma.usageEvent.aggregate({
+    where: { type: "play_completed", userId, trackId },
+    _count: { id: true },
+    _max: { createdAt: true },
+  });
+  return { playCount: result._count.id, lastPlayedAt: result._max.createdAt ?? null };
+}
+
+/**
  * Get comprehensive popularity stats for multiple tracks
  * Fetches global play counts, like counts, and user-specific play counts in parallel
  *
