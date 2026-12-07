@@ -3,7 +3,12 @@ import { fetchPlaybackTracks } from "#app/features/queue/queue-playback.server.t
 import { fetchQueueSpine } from "#app/features/queue/queue-spine.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { createTrack } from "#tests/db-utils.ts";
-import { assertTrackAccessOrThrow, trackOwnershipAccessInclude } from "./track-ownership.server.ts";
+import {
+  assertTrackAccessOrThrow,
+  getAccessibleTrackIds,
+  hasTrackAccess,
+  trackOwnershipAccessInclude,
+} from "./track-ownership.server.ts";
 
 type Visibility = "PRIVATE" | "PUBLIC" | "UNLISTED";
 
@@ -86,6 +91,31 @@ describe("track access via shared playlists", () => {
       data: { title: `default ${playlist.id}`, ownerId: playlist.ownerId },
     });
     expect(row.visibility).toBe("PRIVATE");
+  });
+});
+
+describe("getAccessibleTrackIds follows the audio route rule", () => {
+  test("matches the assert for owner, shared and private playlists, in one call", async () => {
+    const shared = await setup("UNLISTED");
+    const privateSetup = await setup("PRIVATE");
+    const trackIds = [shared.track.id, privateSetup.track.id];
+
+    // The private playlist's owner reaches their own track and the shared one.
+    const ownerIds = await getAccessibleTrackIds({ userId: privateSetup.owner.id, trackIds });
+    expect([...ownerIds].sort()).toEqual([...trackIds].sort());
+
+    const viewerIds = await getAccessibleTrackIds({ userId: privateSetup.viewer.id, trackIds });
+    expect([...viewerIds]).toEqual([shared.track.id]);
+    for (const trackId of trackIds) {
+      const loaded = await loadAccess(trackId, privateSetup.viewer.id);
+      expect(hasTrackAccess(loaded)).toBe(viewerIds.has(trackId));
+      if (viewerIds.has(trackId)) expect(() => assertTrackAccessOrThrow(loaded)).not.toThrow();
+      else expect(() => assertTrackAccessOrThrow(loaded)).toThrow();
+    }
+
+    expect(
+      (await getAccessibleTrackIds({ userId: privateSetup.viewer.id, trackIds: [] })).size,
+    ).toBe(0);
   });
 });
 

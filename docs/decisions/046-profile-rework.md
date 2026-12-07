@@ -20,16 +20,16 @@ Accepted
 
 `ProfilePrivacy` has exactly five fields, all `Boolean @default(true)`, shown on `/settings/profile` in this order with these labels:
 
-| Field                | Label            | Gates                             |
-| -------------------- | ---------------- | --------------------------------- |
-| `showMostPlayed`     | Most played      | Top tracks **and** Heavy rotation |
-| `showTopArtists`     | Top artists      | Top artists                       |
-| `showRecentlyPlayed` | Recently played  | Recently played                   |
-| `showPlaylists`      | Playlists        | PUBLIC playlists (ADR-045)        |
-| `showTotals`         | Listening totals | Totals stat row                   |
+| Field                | Label            | Gates                      |
+| -------------------- | ---------------- | -------------------------- |
+| `showMostPlayed`     | Most played      | The Most played section    |
+| `showTopArtists`     | Top artists      | Top artists                |
+| `showRecentlyPlayed` | Recently played  | Recently played            |
+| `showPlaylists`      | Playlists        | PUBLIC playlists (ADR-045) |
+| `showTotals`         | Listening totals | Totals stat row            |
 
-- `showMostPlayed` replaces `showTopTracks` and `showHeavyRotation`. With it off, the loader calls neither `getTopTracks` nor `getHeavyRotationTracks` and returns neither `topTracks` nor `heavyRotation`.
-- The owner's `hiddenBlocks` has a single `mostPlayed` key in place of `topTracks` and `heavyRotation`; until the new layout lands, both existing placeholders read it.
+- `showMostPlayed` replaces `showTopTracks` and `showHeavyRotation`. With it off, the loader calls neither `getTopTracks` nor `getHeavyRotationTracks` and returns no `mostPlayed`.
+- The owner's `hiddenBlocks` has a single `mostPlayed` key in place of `topTracks` and `heavyRotation`; the one Most played placeholder reads it.
 - **Migration** (`20261207000000_profile_most_played_and_bio`, hand-written): `showMostPlayed = showTopTracks AND showHeavyRotation`. The stricter choice wins, so nothing a listener hid becomes visible. The other four columns are copied unchanged; users without a row get no row.
 
 ### Listener bio

@@ -1,6 +1,8 @@
 import { USAGE_EVENT_TYPES } from "#app/features/usage-analytics/record-usage.server.ts";
 import { chunkArray } from "#app/utils/chunk-array.ts";
 import { prisma } from "#app/utils/db.server.ts";
+import { type HeavyRotationTrack } from "./heavy-rotation.ts";
+import { HEAVY_ROTATION_TRACK_SELECT } from "./heavy-rotation.server.ts";
 import { PROFILE_TOP_LIST_CAP } from "./top-artists.server.ts";
 
 export type ProfileStats = {
@@ -11,7 +13,7 @@ export type ProfileStats = {
 
 export type TopTrack = {
   count: number;
-  track: { id: string; title: string; artist: { id: string; name: string } };
+  track: HeavyRotationTrack["track"];
 };
 
 /**
@@ -38,7 +40,8 @@ export async function getProfileStats({ userId }: { userId: string }): Promise<P
 
 /**
  * Top tracks by `play_completed` count (all-time), LIMIT pushed into SQL.
- * Tie-break: count desc → latest play desc → track id asc. Static rows only.
+ * Tie-break: count desc → latest play desc → track id asc. Rows carry the full
+ * tile shape (cover, audio files) so they can render and play.
  */
 export async function getTopTracks({
   userId,
@@ -62,7 +65,7 @@ export async function getTopTracks({
   for (const idChunk of chunkArray(rows.map((r) => r.trackId))) {
     const tracks = await prisma.track.findMany({
       where: { id: { in: idChunk } },
-      select: { id: true, title: true, artist: { select: { id: true, name: true } } },
+      select: HEAVY_ROTATION_TRACK_SELECT,
     });
     for (const track of tracks) trackById.set(track.id, track);
   }

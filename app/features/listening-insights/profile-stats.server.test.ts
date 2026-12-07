@@ -83,7 +83,7 @@ describe("getProfileStats", () => {
 });
 
 describe("getTopTracks", () => {
-  test("ranks by count with static rows and ignores play_started/dangling", async () => {
+  test("ranks by count with full track rows and ignores play_started/dangling", async () => {
     const user = await prisma.user.create({ data: createUser() });
     const hot = await createTrack("Hot");
     const warm = await createTrack("Warm");
@@ -97,8 +97,10 @@ describe("getTopTracks", () => {
     expect(rows.map((r) => r.count)).toEqual([4, 2]);
     expect(rows[0]?.track.title).toBe("Hot");
     expect(rows[0]?.track.artist.name).toBeTruthy();
-    expect(rows[0]?.track).not.toHaveProperty("audioFiles");
-    expect(rows[0]?.track).not.toHaveProperty("serviceUrl");
+    // Rows carry the tile shape so all-time rows can show a cover and play.
+    expect(rows[0]?.track).toHaveProperty("audioFiles");
+    expect(rows[0]?.track).toHaveProperty("coverImage");
+    expect(rows[0]?.track).toHaveProperty("duration");
   });
 
   test("tie-breaks by latest play then track id", async () => {

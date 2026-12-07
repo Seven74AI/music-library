@@ -215,25 +215,57 @@ test("The user profile when logged in as self", async () => {
 // Profile stats + per-block privacy
 // ---------------------------------------------------------------------------
 
-async function seedListener() {
+async function seedListener({ audio = true }: { audio?: boolean } = {}) {
   const user = await prisma.user.create({
     select: { id: true, username: true, name: true },
     data: createUser(),
   });
   const track = await createTrack("Profile Hit");
+  if (audio) await addAudio(track);
   await prisma.userTrack.create({
     data: { userId: user.id, trackId: track.id },
   });
-  for (let i = 0; i < 3; i++) {
-    await prisma.usageEvent.create({
-      data: { type: "play_completed", userId: user.id, trackId: track.id },
-    });
-  }
+  await seedPlays(user.id, track.id, 3);
   return { user, track };
 }
 
-function callLoader(username: string) {
-  const request = new Request(`http://localhost/users/${username}`);
+async function addAudio(track: { id: string; serviceId: string }) {
+  await prisma.trackAudioFile.create({
+    data: {
+      trackId: track.id,
+      serviceId: track.serviceId,
+      format: "mp3",
+      objectKey: `audio/${track.id}.mp3`,
+    },
+  });
+}
+
+async function seedPlays(userId: string, trackId: string, count: number, createdAt?: Date) {
+  for (let i = 0; i < count; i++) {
+    await prisma.usageEvent.create({
+      data: { type: "play_completed", userId, trackId, ...(createdAt ? { createdAt } : {}) },
+    });
+  }
+}
+
+async function sessionCookie(userId: string) {
+  const session = await prisma.session.create({
+    select: { id: true },
+    data: { expirationDate: getSessionExpirationDate(), userId },
+  });
+  const authSession = await authSessionStorage.getSession();
+  authSession.set(sessionKey, session.id);
+  const parsed = parseString(await authSessionStorage.commitSession(authSession))!;
+  return new URLSearchParams({ [parsed.name]: parsed.value }).toString();
+}
+
+function callLoader(
+  username: string,
+  { search = "", cookie }: { search?: string; cookie?: string } = {},
+) {
+  const request = new Request(`http://localhost/users/${username}${search}`, {
+    headers: cookie ? { cookie } : {},
+  });
   return loader({
     params: { username },
     request,
@@ -265,15 +297,14 @@ describe("profile loader privacy (data-time omission)", () => {
   test("missing ProfilePrivacy row means all blocks public", async () => {
     const { user } = await seedListener();
     const result = await callLoader(user.username);
-    expect(result.topTracks).toHaveLength(1);
+    expect(result.mostPlayed?.tracks).toHaveLength(1);
     expect(result.topArtists).toHaveLength(1);
     expect(result.totals).toMatchObject({ plays: 3, librarySize: 1 });
-    expect(result.heavyRotation).toHaveLength(1);
     expect(result.recentlyPlayed).toHaveLength(1);
   });
 
   test.each([
-    ["showMostPlayed", ["topTracks", "heavyRotation"]],
+    ["showMostPlayed", ["mostPlayed"]],
     ["showTopArtists", ["topArtists"]],
     ["showTotals", ["totals"]],
     ["showRecentlyPlayed", ["recentlyPlayed"]],
@@ -287,31 +318,103 @@ describe("profile loader privacy (data-time omission)", () => {
     // visitors never learn which blocks are hidden
     expect(result).not.toHaveProperty("hiddenBlocks");
     // the other blocks still come through
-    for (const other of [
-      "topTracks",
-      "topArtists",
-      "totals",
-      "heavyRotation",
-      "recentlyPlayed",
-    ].filter((k) => !(keys as readonly string[]).includes(k))) {
+    for (const other of ["mostPlayed", "topArtists", "totals", "recentlyPlayed"].filter(
+      (k) => !(keys as readonly string[]).includes(k),
+    )) {
       expect(result).toHaveProperty(other);
     }
   });
 
-  test("showMostPlayed=false never runs the top tracks or heavy rotation query", async () => {
+  test("showMostPlayed=false runs neither most played query, for any period or viewer", async () => {
     const { user } = await seedListener();
     await prisma.profilePrivacy.create({
       data: { userId: user.id, showMostPlayed: false },
     });
-    vi.mocked(listeningInsights.getTopTracks).mockClear();
-    vi.mocked(listeningInsights.getHeavyRotationTracks).mockClear();
+    const ownerCookie = await sessionCookie(user.id);
 
-    const result = await callLoader(user.username);
+    for (const options of [
+      {},
+      { search: "?period=all" },
+      { search: "?period=all", cookie: ownerCookie },
+    ]) {
+      vi.mocked(listeningInsights.getTopTracks).mockClear();
+      vi.mocked(listeningInsights.getHeavyRotationTracks).mockClear();
 
-    expect(result).not.toHaveProperty("topTracks");
-    expect(result).not.toHaveProperty("heavyRotation");
-    expect(listeningInsights.getTopTracks).not.toHaveBeenCalled();
-    expect(listeningInsights.getHeavyRotationTracks).not.toHaveBeenCalled();
+      const result = await callLoader(user.username, options);
+
+      expect(result).not.toHaveProperty("mostPlayed");
+      expect(listeningInsights.getTopTracks).not.toHaveBeenCalled();
+      expect(listeningInsights.getHeavyRotationTracks).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("profile loader most played", () => {
+  test("a row plays only for a signed-in viewer who may play the track", async () => {
+    const { user, track } = await seedListener();
+    const visitorWithTrack = await prisma.user.create({ select: { id: true }, data: createUser() });
+    await prisma.userTrack.create({ data: { userId: visitorWithTrack.id, trackId: track.id } });
+    const visitorWithout = await prisma.user.create({ select: { id: true }, data: createUser() });
+
+    const cases = [
+      { cookie: await sessionCookie(user.id), playable: true },
+      { cookie: await sessionCookie(visitorWithTrack.id), playable: true },
+      { cookie: await sessionCookie(visitorWithout.id), playable: false },
+      { cookie: undefined, playable: false },
+    ];
+    for (const { cookie, playable } of cases) {
+      const result = await callLoader(user.username, { cookie });
+      const [row] = result.mostPlayed?.tracks ?? [];
+      expect(row).toMatchObject({ count: 3, playable, track: { id: track.id } });
+      // Tracks the viewer cannot play ship no audio object keys.
+      expect(row?.track.audioFiles).toHaveLength(playable ? 1 : 0);
+    }
+  });
+
+  test("a track without audio links even for its owner", async () => {
+    const { user } = await seedListener({ audio: false });
+    const result = await callLoader(user.username, { cookie: await sessionCookie(user.id) });
+    expect(result.mostPlayed?.tracks[0]?.playable).toBe(false);
+  });
+
+  test("period: month by default, all time on request or when the month is empty", async () => {
+    const { user, track: monthHit } = await seedListener();
+    const oldHit = await createTrack("Old Favourite");
+    await seedPlays(user.id, oldHit.id, 5, new Date("2020-01-15T12:00:00Z"));
+
+    const byDefault = await callLoader(user.username);
+    expect(byDefault.mostPlayed?.period).toBe("month");
+    expect(byDefault.mostPlayed?.tracks.map((row) => row.track.id)).toEqual([monthHit.id]);
+    // Unknown values count as no choice.
+    expect((await callLoader(user.username, { search: "?period=xyz" })).mostPlayed).toEqual(
+      byDefault.mostPlayed,
+    );
+
+    const allTime = await callLoader(user.username, { search: "?period=all" });
+    expect(allTime.mostPlayed?.period).toBe("all");
+    expect(allTime.mostPlayed?.tracks.map((row) => [row.track.id, row.count])).toEqual([
+      [oldHit.id, 5],
+      [monthHit.id, 3],
+    ]);
+
+    // A listener with only old plays falls back to all time, unless the month was asked for.
+    const quiet = await prisma.user.create({
+      select: { id: true, username: true },
+      data: createUser(),
+    });
+    await seedPlays(quiet.id, oldHit.id, 2, new Date("2020-01-15T12:00:00Z"));
+    const fallback = await callLoader(quiet.username);
+    expect(fallback.mostPlayed?.period).toBe("all");
+    expect(fallback.mostPlayed?.tracks.map((row) => row.track.id)).toEqual([oldHit.id]);
+    const explicitMonth = await callLoader(quiet.username, { search: "?period=month" });
+    expect(explicitMonth.mostPlayed).toEqual({ period: "month", tracks: [] });
+  });
+
+  test("no plays at all means no section", async () => {
+    const user = await prisma.user.create({ select: { username: true }, data: createUser() });
+    for (const search of ["", "?period=all", "?period=month"]) {
+      expect(await callLoader(user.username, { search })).not.toHaveProperty("mostPlayed");
+    }
   });
 });
 
@@ -341,17 +444,6 @@ describe("profile stats UI", () => {
     return render(<App initialEntries={[`/users/${username}`]} />);
   }
 
-  async function sessionCookie(userId: string) {
-    const session = await prisma.session.create({
-      select: { id: true },
-      data: { expirationDate: getSessionExpirationDate(), userId },
-    });
-    const authSession = await authSessionStorage.getSession();
-    authSession.set(sessionKey, session.id);
-    const parsed = parseString(await authSessionStorage.commitSession(authSession))!;
-    return new URLSearchParams({ [parsed.name]: parsed.value }).toString();
-  }
-
   test("visitor sees enabled blocks, and nothing for hidden ones", async () => {
     const { user } = await seedListener();
     await prisma.profilePrivacy.create({
@@ -359,7 +451,7 @@ describe("profile stats UI", () => {
     });
     renderProfile(user.username);
 
-    await screen.findByRole("heading", { level: 2, name: /top tracks/i }, { timeout: 5000 });
+    await screen.findByRole("heading", { level: 2, name: "Most played" }, { timeout: 5000 });
     expect(screen.getAllByText("Profile Hit").length).toBeGreaterThan(0);
     // Rail copy (md+): Listening heading with four facts.
     expect(screen.getByRole("complementary", { name: "Listening" })).toBeInTheDocument();
@@ -384,21 +476,31 @@ describe("profile stats UI", () => {
     });
     renderProfile(user.username);
 
-    await screen.findByRole("heading", { level: 2, name: /top tracks/i }, { timeout: 5000 });
+    await screen.findByRole("heading", { level: 2, name: "Most played" }, { timeout: 5000 });
     expect(screen.queryByRole("heading", { name: "Listening" })).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Listening" })).not.toBeInTheDocument();
     expect(screen.queryByText("Plays")).not.toBeInTheDocument();
     expect(screen.queryByText(/hidden from visitors/i)).not.toBeInTheDocument();
   });
 
-  test("visitor sees heavy rotation and recently played cards when enabled", async () => {
-    const { user } = await seedListener();
+  test("signed-out visitor gets most played links and recently played cards", async () => {
+    const { user, track } = await seedListener();
     renderProfile(user.username);
 
-    await screen.findByRole("heading", { level: 2, name: /heavy rotation/i }, { timeout: 5000 });
+    await screen.findByRole("heading", { level: 2, name: "Most played" }, { timeout: 5000 });
+    expect(
+      screen.queryByRole("heading", { name: /top tracks|heavy rotation/i }),
+    ).not.toBeInTheDocument();
+    // A visitor who cannot play gets a link to the track page, never a play control.
+    const row = screen.getByRole("link", { name: /profile hit by artist.*3 plays/i });
+    expect(row).toHaveAttribute("href", `/library/${track.id}`);
+    expect(screen.queryByRole("button", { name: /play profile hit/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "This month" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
     expect(screen.getByRole("heading", { level: 2, name: /recently played/i })).toBeInTheDocument();
-    // one card per section (tracks without audio render as "(archiving)")
-    expect(screen.getAllByRole("button", { name: /profile hit by artist/i })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /profile hit by artist/i })).toHaveLength(1);
     // profile-specific: no strip links
     expect(screen.queryByRole("link", { name: /view all/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /view history/i })).not.toBeInTheDocument();
@@ -416,8 +518,7 @@ describe("profile stats UI", () => {
     renderProfile(user.username);
 
     await screen.findByRole("heading", { level: 2, name: /top artists/i }, { timeout: 5000 });
-    expect(screen.queryByRole("heading", { name: /top tracks/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /heavy rotation/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /most played/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /recently played/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/hidden from visitors/i)).not.toBeInTheDocument();
   });
@@ -433,11 +534,10 @@ describe("profile stats UI", () => {
     });
     renderProfile(user.username, await sessionCookie(user.id));
 
-    await screen.findByRole("heading", { level: 2, name: "Heavy rotation" }, { timeout: 5000 });
-    // One switch hides both Top tracks and Heavy rotation; each keeps its heading.
-    expect(screen.getByRole("heading", { level: 2, name: "Top tracks" })).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 2, name: "Most played" }, { timeout: 5000 });
     expect(screen.getByRole("heading", { level: 2, name: "Recently played" })).toBeInTheDocument();
-    expect(screen.getAllByText("Hidden from visitors.")).toHaveLength(3);
+    expect(screen.getAllByText("Hidden from visitors.")).toHaveLength(2);
+    expect(screen.queryByRole("link", { name: "All time" })).not.toBeInTheDocument();
   });
 
   test("owner sees a 'hidden from visitors' placeholder for hidden blocks", async () => {
@@ -453,7 +553,7 @@ describe("profile stats UI", () => {
     expect(screen.getAllByText("Hidden from visitors.")).toHaveLength(2);
     expect(screen.queryByText("Completed plays")).not.toBeInTheDocument();
     expect(screen.queryByText("Plays")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: /top tracks/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Most played" })).toBeInTheDocument();
   });
 
   test("a user with no data shows no empty sections", async () => {
