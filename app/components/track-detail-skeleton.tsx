@@ -9,6 +9,10 @@ export function isTrackDetailPath(pathname: string) {
   return TRACK_DETAIL_PATH.test(pathname);
 }
 
+function withoutTrailingSlash(pathname: string) {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+}
+
 /**
  * True while an in-app GET navigation is loading a different track detail page. Submissions,
  * revalidation and search/hash changes on the same pathname keep the current page.
@@ -20,7 +24,10 @@ export function isTrackDetailPending(
   if (navigation.state !== "loading" || !navigation.location) return false;
   if (navigation.formMethod && navigation.formMethod.toUpperCase() !== "GET") return false;
   const target = navigation.location.pathname;
-  return target !== currentPathname && isTrackDetailPath(target);
+  return (
+    withoutTrailingSlash(target) !== withoutTrailingSlash(currentPathname) &&
+    isTrackDetailPath(target)
+  );
 }
 
 /** One fact-rail card: a section heading line and two rows of facts. */
@@ -80,17 +87,18 @@ export function TrackDetailSkeleton() {
             <Skeleton data-skeleton-cover className="h-48 w-48 shrink-0 rounded-[10px] shadow-lg" />
             <div className="flex w-full min-w-0 flex-1 flex-col items-center gap-1 md:items-start">
               <Skeleton className="h-4 w-12" />
-              <Skeleton className="my-1 h-8 w-3/4 max-w-[420px] md:h-9" />
+              <Skeleton data-skeleton-title className="my-1 h-8 w-3/4 max-w-[420px] md:h-9" />
               <div className="flex w-full flex-col items-center gap-4 md:items-start">
                 <div className="flex w-full flex-col items-center gap-1 md:items-start">
                   <Skeleton className="h-5 w-56 max-w-full" />
                   <Skeleton className="h-5 w-40 max-w-full" />
                 </div>
                 <div data-skeleton-actions className="flex w-full items-center gap-2">
-                  <Skeleton className="h-11 flex-1 rounded-md md:w-28 md:flex-none" />
-                  <Skeleton className="h-11 w-11 shrink-0" />
-                  <Skeleton className="hidden h-11 w-11 shrink-0 md:block" />
-                  <Skeleton className="h-11 w-11 shrink-0" />
+                  {/* Play, Add to playlist, Download (from md), More actions: sized like the real row. */}
+                  <Skeleton className="h-11 flex-1 rounded-md md:h-10 md:w-24 md:flex-none" />
+                  <Skeleton className="h-11 w-11 shrink-0 md:h-10 md:w-36" />
+                  <Skeleton className="hidden h-10 w-32 shrink-0 md:block" />
+                  <Skeleton className="h-11 w-11 shrink-0 md:h-10 md:w-10" />
                 </div>
               </div>
             </div>
@@ -98,7 +106,7 @@ export function TrackDetailSkeleton() {
 
           <div className="grid grid-cols-1 gap-10 md:grid-cols-[minmax(0,1fr)_340px]">
             <div className="flex min-w-0 flex-col gap-10">
-              <div className="flex flex-col gap-10 md:hidden">
+              <div data-skeleton-stacked className="flex flex-col gap-10 md:hidden">
                 <FactCards />
               </div>
             </div>

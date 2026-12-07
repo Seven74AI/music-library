@@ -29,6 +29,8 @@ describe("which navigations show the track skeleton", () => {
     expect(isTrackDetailPending(loading("/library/b", "GET"), "/search")).toBe(true);
     // Same track (revalidation, ?query or hash change).
     expect(isTrackDetailPending(loading("/library/a"), "/library/a")).toBe(false);
+    expect(isTrackDetailPending(loading("/library/a/"), "/library/a")).toBe(false);
+    expect(isTrackDetailPending(loading("/library/a"), "/library/a/")).toBe(false);
     // Submission redirect.
     expect(isTrackDetailPending(loading("/library/b", "POST"), "/library/a")).toBe(false);
     // First server-rendered load and settled navigations.

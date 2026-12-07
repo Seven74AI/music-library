@@ -63,7 +63,7 @@ Behavioural rules. Visual specs are in [`DESIGN.md` › Components](DESIGN.md#co
 
 | State                | Where                                                 | Treatment                                                                                                                                 |
 | -------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Loading list or grid | Library, playlists, Discover, Home rows, Track detail | Skeleton shimmer shaped like the covers and lines. No spinner unless loading takes over 10 s.                                             |
+| Loading list or grid | Library, playlists, Discover, Home rows, Track detail | Skeleton shimmer shaped like the covers and lines. No spinner unless loading takes over 10 s; Track detail never shows one.               |
 | Loading artwork      | Any cover                                             | Generated cover first, then real artwork fades in.                                                                                        |
 | Empty                | Library, playlists, history                           | One line of microcopy plus one primary action. No illustration.                                                                           |
 | Playing              | Current row, mini player, full player                 | Now-playing bars move; the record is out and spins in the full player and on the desktop bar.                                             |

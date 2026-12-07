@@ -117,11 +117,11 @@ test.describe("Track detail skeleton", () => {
     expect(rail?.width).toBe(340);
     expect(desktopCover && rail && desktopCover.x < rail.x).toBe(true);
 
-    // The player still responds while the track loads.
-    const playerToggle = playerBar.getByRole("button", { name: /^(Play|Pause)$/ });
-    const toggleLabel = await playerToggle.getAttribute("aria-label");
-    await playerToggle.click();
-    await expect(playerToggle).not.toHaveAttribute("aria-label", toggleLabel ?? "");
+    // The player still responds while the track loads (shuffle does not depend on audio loading).
+    const shuffle = playerBar.getByRole("button", { name: /^Shuffle: / });
+    const shuffleLabel = await shuffle.getAttribute("aria-label");
+    await shuffle.click();
+    await expect(shuffle).not.toHaveAttribute("aria-label", shuffleLabel ?? "");
     await expect(skeleton).toBeVisible();
 
     // Header navigation still works while the track loads.
@@ -147,6 +147,17 @@ test.describe("Track detail skeleton", () => {
     const viewportCentre = 390 / 2;
     expect(mobileCover).not.toBeNull();
     expect(Math.abs(mobileCover!.x + mobileCover!.width / 2 - viewportCentre)).toBeLessThan(24);
+    const stacked = skeleton.locator("[data-skeleton-stacked] > *");
+    await expect(stacked).toHaveCount(3);
+    const actionsBox = await skeleton.locator("[data-skeleton-actions]").boundingBox();
+    let previousBottom = actionsBox!.y + actionsBox!.height;
+    for (const card of await stacked.all()) {
+      const box = (await card.boundingBox())!;
+      // One column: each card sits below the one before it.
+      expect(box.y).toBeGreaterThanOrEqual(previousBottom);
+      previousBottom = box.y + box.height;
+    }
+    const titleBox = (await skeleton.locator("[data-skeleton-title]").boundingBox())!;
 
     // The data arrives: the real page replaces the skeleton.
     await releaseTrack();
@@ -155,5 +166,19 @@ test.describe("Track detail skeleton", () => {
     });
     await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
     await expect(skeleton).toHaveCount(0);
+
+    // The real cover, title and action row land where their placeholders were.
+    const realTitle = (await page
+      .getByRole("heading", { name: track.title, level: 1 })
+      .boundingBox())!;
+    const realActions = (await page.getByTestId("track-detail-actions").boundingBox())!;
+    const realCover = (await page
+      .locator("h1")
+      .locator("xpath=ancestor::div[contains(@class,'mb-8')][1]/div[1]")
+      .boundingBox())!;
+    expect(Math.abs(realCover.x - mobileCover!.x)).toBeLessThan(8);
+    expect(Math.abs(realCover.y - mobileCover!.y)).toBeLessThan(8);
+    expect(Math.abs(realTitle.y - titleBox.y)).toBeLessThan(16);
+    expect(Math.abs(realActions.y - actionsBox!.y)).toBeLessThan(40);
   });
 });
