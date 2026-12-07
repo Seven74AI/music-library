@@ -1208,3 +1208,76 @@ test("each Available-as badge shows only when true, and the row only when one is
     ["Source", "Open source"],
   ]);
 });
+
+const thirtyLines = Array.from({ length: 30 }, (_, i) => `Lyric line ${i + 1}`).join("\n");
+
+function lyricsSection() {
+  return screen.getByRole("heading", { name: "Lyrics" }).closest("section")!;
+}
+
+/** True when an element inside the Lyrics section could scroll by itself. */
+function hasInnerScroll(section: HTMLElement) {
+  return Array.from(section.querySelectorAll<HTMLElement>("*")).some((node) =>
+    /\b(overflow(-y)?-(auto|scroll)|max-h-)/.test(node.className),
+  );
+}
+
+test("long lyrics show six lines with a fade, and Tab then Enter expands them in place", async () => {
+  const user = userEvent.setup();
+  renderTrack(makeData({ track: { ...makeData().track, lyrics: thirtyLines } }));
+
+  const section = lyricsSection();
+  const text = section.querySelector("p")!;
+  expect(text.textContent).toBe(thirtyLines.split("\n").slice(0, 6).join("\n"));
+  expect(text).toHaveClass("whitespace-pre-wrap");
+  expect(within(section).queryByText(/Lyric line 7/)).not.toBeInTheDocument();
+  const fade = within(section).getByTestId("lyrics-fade");
+  expect(fade).toHaveAttribute("aria-hidden", "true");
+
+  const button = within(section).getByRole("button", { name: "Show all lyrics" });
+  expect(button.tagName).toBe("BUTTON");
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  expect(button).toHaveAttribute("aria-controls", text.id);
+  expect(fade.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(hasInnerScroll(section)).toBe(false);
+
+  // The "Go to lyrics" badge lands on the section; the next Tab reaches the button.
+  await user.click(screen.getAllByRole("link", { name: "Go to lyrics" })[0]!);
+  expect(section).toHaveFocus();
+  await user.tab();
+  expect(button).toHaveFocus();
+  await user.keyboard("{Enter}");
+
+  // All 30 lines at once, line breaks kept, no fade, no animation classes.
+  expect(text.textContent).toBe(thirtyLines);
+  expect(within(section).queryByTestId("lyrics-fade")).not.toBeInTheDocument();
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  expect(button).toHaveAccessibleName("Show less");
+  expect(hasInnerScroll(section)).toBe(false);
+  expect(text.className).not.toMatch(/transition|animate/);
+
+  // Show less collapses back to the preview.
+  await user.click(button);
+  expect(text.textContent).toBe(thirtyLines.split("\n").slice(0, 6).join("\n"));
+  expect(button).toHaveAttribute("aria-expanded", "false");
+});
+
+test("lyrics of six lines or fewer show in full with no fade and no button", () => {
+  const fourLines = "One\nTwo\nThree\nFour";
+  renderTrack(makeData({ track: { ...makeData().track, lyrics: fourLines } }));
+
+  const section = lyricsSection();
+  expect(section.querySelector("p")!.textContent).toBe(fourLines);
+  expect(within(section).queryByTestId("lyrics-fade")).not.toBeInTheDocument();
+  expect(within(section).queryByRole("button")).not.toBeInTheDocument();
+  expect(hasInnerScroll(section)).toBe(false);
+});
+
+test("the preview drops a stanza break that falls on its last line", () => {
+  const stanzas = "A1\nA2\nA3\nA4\nA5\n\nB1\nB2";
+  renderTrack(makeData({ track: { ...makeData().track, lyrics: stanzas } }));
+
+  const section = lyricsSection();
+  expect(section.querySelector("p")!.textContent).toBe("A1\nA2\nA3\nA4\nA5");
+  expect(within(section).getByRole("button", { name: "Show all lyrics" })).toBeInTheDocument();
+});

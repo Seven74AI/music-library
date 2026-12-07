@@ -644,6 +644,53 @@ function AvailableAs({ className, ...props }: AvailableAsProps & { className?: s
   );
 }
 
+const LYRICS_TEXT_ID = "track-lyrics-text";
+const LYRICS_PREVIEW_LINES = 6;
+
+/**
+ * Lyrics preview (#624): the first six lines with a decorative fade and a "Show all lyrics"
+ * button that expands them in place. Nothing in the section scrolls by itself, and expanding
+ * is instant (no height animation).
+ */
+function LyricsSection({ lyrics }: { lyrics: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const lines = lyrics.split(/\r?\n/);
+  const isLong = lines.length > LYRICS_PREVIEW_LINES;
+  const collapsed = isLong && !expanded;
+
+  return (
+    <section id={LYRICS_SECTION_ID} tabIndex={-1} aria-labelledby={LYRICS_HEADING_ID}>
+      <h2 id={LYRICS_HEADING_ID} className="heading-section mb-4">
+        Lyrics
+      </h2>
+      <div className="relative">
+        <p id={LYRICS_TEXT_ID} className="whitespace-pre-wrap text-sm leading-relaxed">
+          {collapsed ? lines.slice(0, LYRICS_PREVIEW_LINES).join("\n").trimEnd() : lyrics}
+        </p>
+        {collapsed ? (
+          <div
+            aria-hidden="true"
+            data-testid="lyrics-fade"
+            className="from-background pointer-events-none absolute inset-x-0 bottom-0 h-[1lh] bg-linear-to-t to-transparent text-sm leading-relaxed"
+          />
+        ) : null}
+      </div>
+      {isLong ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-4"
+          aria-expanded={expanded}
+          aria-controls={LYRICS_TEXT_ID}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? "Show less" : "Show all lyrics"}
+        </Button>
+      ) : null}
+    </section>
+  );
+}
+
 export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const { track } = loaderData;
   const isInUserLibrary = loaderData.isInUserLibrary ?? false;
@@ -879,16 +926,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
 
             <AvailableAs {...availableAs} className="md:hidden" />
 
-            {lyrics ? (
-              <section id={LYRICS_SECTION_ID} tabIndex={-1} aria-labelledby={LYRICS_HEADING_ID}>
-                <h2 id={LYRICS_HEADING_ID} className="heading-section mb-4">
-                  Lyrics
-                </h2>
-                <p className="max-h-80 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed">
-                  {lyrics}
-                </p>
-              </section>
-            ) : null}
+            {lyrics ? <LyricsSection lyrics={lyrics} /> : null}
 
             <ReleaseCard facts={releaseFacts} className="md:hidden" />
             <CreditsCard facts={creditFacts} className="md:hidden" />
