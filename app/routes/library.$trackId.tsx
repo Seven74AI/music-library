@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { data, Link, useFetcher } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
 import { type BreadcrumbHandle } from "#app/components/breadcrumbs.tsx";
@@ -179,19 +179,26 @@ function withoutLibraryMembership(row: RelatedTrackRow) {
   };
 }
 
-/** Version the editor should open: the published one, else the newest draft. */
-async function loadKaraokeEditorVersionId(trackId: string): Promise<string | null> {
+/**
+ * Karaoke state for the page: the version the editor should open (the current one, else the
+ * newest version) and whether the track has a current version (pointer set).
+ */
+async function loadKaraokeVersions(
+  trackId: string,
+): Promise<{ editorVersionId: string | null; hasCurrent: boolean }> {
   const pointer = await prisma.trackKaraoke.findUnique({
     where: { trackId },
     select: { currentVersionId: true },
   });
-  if (pointer?.currentVersionId) return pointer.currentVersionId;
+  if (pointer?.currentVersionId) {
+    return { editorVersionId: pointer.currentVersionId, hasCurrent: true };
+  }
   const latest = await prisma.trackKaraokeVersion.findFirst({
     where: { trackId },
     orderBy: { createdAt: "desc" },
     select: { id: true },
   });
-  return latest?.id ?? null;
+  return { editorVersionId: latest?.id ?? null, hasCurrent: false };
 }
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -258,7 +265,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   const relatedSelect = relatedTrackSelect(userId);
   const noRelatedTracks: RelatedTrackRow[] = [];
-  const [playlists, containingPlaylists, albumTracks, artistTracks, karaokeVersionId, plays] =
+  const [playlists, containingPlaylists, albumTracks, artistTracks, karaoke, plays] =
     await Promise.all([
       loadUserPlaylists(userId),
       prisma.userPlaylist.findMany({
@@ -284,7 +291,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         take: RELATED_TRACK_LIMIT,
         select: relatedSelect,
       }),
-      loadKaraokeEditorVersionId(trackRaw.id),
+      loadKaraokeVersions(trackRaw.id),
       getUserTrackPlayHistory(userId, trackRaw.id),
     ]);
 
@@ -301,7 +308,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     track,
     isInUserLibrary,
     canDownload: canAccessAudio,
-    karaokeVersionId,
+    karaokeVersionId: karaoke.editorVersionId,
+    hasCurrentKaraoke: karaoke.hasCurrent,
     playlists,
     containingPlaylists,
     // The signed-in listener's own history only (ADR-043).
@@ -568,6 +576,72 @@ function FileInfo({
   );
 }
 
+/** Neutral slate pill (never indigo) with a 44 px hit area on coarse pointers, as on `Button`. */
+const availableAsBadgeClass =
+  "relative inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']";
+
+const LYRICS_SECTION_ID = "lyrics";
+
+type AvailableAsProps = {
+  hasKaraoke: boolean;
+  hasLyrics: boolean;
+  source: { url: string; service: string | null } | null;
+};
+
+/** "Available as" badges: Karaoke, Lyrics and the source, each only when it exists (#623). */
+function AvailableAs({ className, ...props }: AvailableAsProps & { className?: string }) {
+  const { hasKaraoke, hasLyrics, source } = props;
+  if (!hasKaraoke && !hasLyrics && !source) return null;
+
+  const goToLyrics = (event: MouseEvent<HTMLAnchorElement>) => {
+    const section = document.getElementById(LYRICS_SECTION_ID);
+    if (!section) return;
+    event.preventDefault();
+    section.scrollIntoView({ block: "start" });
+    section.focus({ preventScroll: true });
+  };
+
+  return (
+    <ul aria-label="Available as" className={cn("flex flex-wrap gap-2", className)}>
+      {hasKaraoke ? (
+        <li>
+          <Link to="/karaoke" aria-label="Open karaoke" className={availableAsBadgeClass}>
+            <Icon name="microphone" aria-hidden="true" className="h-3.5 w-3.5" />
+            Karaoke
+          </Link>
+        </li>
+      ) : null}
+      {hasLyrics ? (
+        <li>
+          <a
+            href={`#${LYRICS_SECTION_ID}`}
+            aria-label="Go to lyrics"
+            className={availableAsBadgeClass}
+            onClick={goToLyrics}
+          >
+            <Icon name="file-text" aria-hidden="true" className="h-3.5 w-3.5" />
+            Lyrics
+          </a>
+        </li>
+      ) : null}
+      {source ? (
+        <li>
+          <a
+            href={source.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={source.service ? `Open on ${source.service}` : "Open source"}
+            className={availableAsBadgeClass}
+          >
+            <Icon name="link-2" aria-hidden="true" className="h-3.5 w-3.5" />
+            {source.service ? `From ${source.service}` : "Source"}
+          </a>
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
 export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const { track } = loaderData;
   const isInUserLibrary = loaderData.isInUserLibrary ?? false;
@@ -674,9 +748,13 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
     containingPlaylists.length > 0 ||
     hasAudio;
 
-  const sourceLabel = track.service?.displayName
-    ? `Open on ${track.service.displayName}`
-    : "Open source";
+  const availableAs: AvailableAsProps = {
+    hasKaraoke: loaderData.hasCurrentKaraoke ?? false,
+    hasLyrics: Boolean(lyrics),
+    source: track.serviceUrl
+      ? { url: track.serviceUrl, service: track.service?.displayName || null }
+      : null,
+  };
   // Opening a dialog in the same turn as a menu close loops Radix focus restoration; from a
   // mobile sheet, also wait for its close animation so its overlay does not cover the dialog.
   const openReportDialog = (fromSheet: boolean) => {
@@ -749,10 +827,10 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
                   ]}
                 />
               </div>
+              <AvailableAs {...availableAs} className="hidden md:flex" />
               <TrackDetailActions
-                track={{ id: track.id, title: track.title, serviceUrl: track.serviceUrl ?? null }}
+                track={{ id: track.id, title: track.title }}
                 playlists={playlists}
-                sourceLabel={sourceLabel}
                 hasAudio={hasAudio}
                 canDownload={canDownload}
                 inLibrary={inLibrary}
@@ -797,8 +875,10 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
           <div className="flex min-w-0 flex-col gap-10">
             {history ? <YourHistory history={history} className="md:hidden" /> : null}
 
+            <AvailableAs {...availableAs} className="md:hidden" />
+
             {lyrics ? (
-              <section>
+              <section id={LYRICS_SECTION_ID} tabIndex={-1}>
                 <h2 className="heading-section mb-4">Lyrics</h2>
                 <p className="max-h-80 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed">
                   {lyrics}
