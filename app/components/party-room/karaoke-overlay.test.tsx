@@ -116,6 +116,8 @@ describe("KaraokeOverlay", () => {
     expect(getKaraokeLyricsState()).toEqual({ roomCode: "AB3K9Q", available: true, hidden: false });
     expect(screen.getByTestId("karaoke-hide").textContent).not.toContain("✕");
     const video = screen.getByTestId("karaoke-video");
+    // The first show of a song leaves focus alone, so Space still starts playback.
+    expect(document.activeElement).toBe(document.body);
 
     for (let i = 0; i < 3; i++) {
       act(() => screen.getByTestId("karaoke-hide").click());
@@ -143,6 +145,8 @@ describe("KaraokeOverlay", () => {
     expect(screen.getByTestId("karaoke-overlay")).not.toBeVisible();
     rerender(<KaraokeOverlay {...overlayProps({ visible: true })} />);
     expect(screen.getByTestId("karaoke-overlay")).toBeVisible();
+    // Returning to the room with lyrics already up does not take focus.
+    expect(document.activeElement).toBe(document.body);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     unmount();
     expect(getKaraokeLyricsState().available).toBe(false);

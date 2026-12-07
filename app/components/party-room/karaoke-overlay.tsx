@@ -206,14 +206,20 @@ export function KaraokeOverlay({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [shown]);
 
-  // Show lyrics unmounts the button the host pressed: give focus a home in the overlay.
+  // Show lyrics after Hide lyrics unmounts the button the host pressed: give
+  // focus a home in the overlay. Only on hidden -> shown, never on the first
+  // show of a song or when the host returns to the room page, so Space and the
+  // player shortcuts keep working there.
+  const wasHiddenRef = useRef(hidden);
   useEffect(() => {
-    if (!shown) return;
+    const cameBack = wasHiddenRef.current && !hidden;
+    wasHiddenRef.current = hidden;
+    if (!cameBack || !shown) return;
     const active = document.activeElement;
     if (!active || active === document.body || !active.isConnected) {
       hideButtonRef.current?.focus();
     }
-  }, [shown]);
+  }, [hidden, shown]);
 
   // Stays mounted while a snapshot exists so the video keeps its buffer across
   // hide/show and page changes; `hidden` takes it off screen.
