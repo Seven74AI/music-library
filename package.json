@@ -191,7 +191,7 @@
     "fake-indexeddb": "^6.2.7",
     "fs-extra": "^11.4.1",
     "husky": "^9.1.7",
-    "ignore": "^7.0.16",
+    "ignore": "^7.0.17",
     "jsdom": "^31.0.0",
     "lint-staged": "^17.6.2",
     "msw": "^3.0.7",
