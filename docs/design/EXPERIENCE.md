@@ -1,7 +1,7 @@
 ---
 name: 7D Music
 status: final
-updated: 2026-12-02
+updated: 2026-12-06
 sources:
   - https://claude.ai/artifact/6yvdDjgeU11ThRM3xUTiAk
   - ./DESIGN.md
@@ -14,7 +14,7 @@ sources:
 
 7D Music is a mobile-first PWA that also runs on desktop. The UI system is shadcn/ui, and the layout and navigation stay as shipped. [`DESIGN.md`](DESIGN.md) is the visual reference; this file covers behaviour, motion and accessibility. Light and dark themes both exist; the user picks one with the theme switch. The target is **WCAG 2.2 AA**.
 
-This spine covers the identity refresh: theme, logo, covers and motion. Screen-level details for a given feature belong to that feature's ticket.
+This spine covers the identity refresh: theme, logo, covers and motion. Screen-level details live here for Track detail (see [Track detail](#track-detail)); for every other screen they belong to that feature's ticket.
 
 ## Information Architecture
 
@@ -114,6 +114,41 @@ Rules for every effect:
 | **Swipe skip**                | Mini player swipe released past the threshold    | The card exits in the swipe direction while the next track enters from the opposite side, 320 ms                                                                                                                       | Instant content swap                               |
 | **Bottom sheet**              | Open or close                                    | Sheet translateY(105%) → 0 in 380 ms; backdrop fades 0 → 35% black in 300 ms                                                                                                                                           | Instant                                            |
 | **Add confirmation**          | Track added to a playlist                        | Check icon pops (scale 0.5 → 1, 280 ms) in the toast; toast rises 20 px and fades in, 250 ms                                                                                                                           | Toast appears at once, no pop                      |
+
+## Track detail
+
+The track page (`/library/:trackId`). Sections only appear when they have content: no empty headings, boxes or placeholders. "Audio is not available for this track yet." sits right under the header, above the sections.
+
+**Header.** Cover, title, meta line and the action row. Below 768 px the cover and text are centred on the track page only; album, artist and playlist headers keep their left-aligned layout. From 768 px the cover sits on the left, with the Available-as badges and the action row under the title.
+
+**Action row.** One row that never wraps. Mobile: a wide Play, an Add to playlist icon button and ⋯ (More actions); both open bottom sheets. Desktop: Play, Add to playlist, Download and ⋯; both open dropdown menus. ⋯ groups its actions as Queue, Save, Karaoke and Help on both sizes, and hides a group with no actions. Curator actions (Edit track, Flag for review) sit in the curator block, not in the row.
+
+**Mobile (< 768 px)**, one column, in this order:
+
+1. Action row (in the header)
+2. Your history
+3. Available-as badges
+4. Lyrics
+5. Release, then Credits & tags (until they ship, Details stands in for both)
+6. More from {album or artist}
+7. In your playlists
+8. File info
+9. Curator block (curators only), always last
+
+**Desktop (≥ 768 px)**, two columns below the header (`md:grid-cols-[1fr_340px]`):
+
+| Main column (flexible)        | Fact rail (340 px)                                 |
+| ----------------------------- | -------------------------------------------------- |
+| Lyrics                        | Your history                                       |
+| More from {album or artist}   | Release, then Credits & tags (until then: Details) |
+| Curator block (curators only) | In your playlists                                  |
+|                               | File info                                          |
+
+The rail is not rendered when it has no sections. Keyboard focus covers the whole main column, then the whole rail, never alternating. On mobile it follows the stacked order. The rail sections render twice (main column below 768 px, rail from 768 px) with the hidden copy removed by `display: none`; never reorder focusable content with CSS `order`, and never pick the column or section layout with JavaScript viewport checks.
+
+**File info.** A collapsed disclosure (`<details>`) at the end of the facts, closed by default, holding format, bitrate, sample rate and size for each audio file. Its summary is at least 44 px tall and its chevron rotates with `transform` (no animation under reduced motion). No File info without audio.
+
+**Badges and genre chips** are neutral slate pills, never indigo: indigo means you can act here or this is playing.
 
 ## Accessibility Floor
 
