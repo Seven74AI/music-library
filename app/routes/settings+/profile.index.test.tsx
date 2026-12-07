@@ -22,18 +22,18 @@ const loaderData = {
     name: "QA-settings Renamed",
     username: "qasetbn693z350",
     email: "qa@example.com",
+    bio: "Mostly ambient.",
     image: null,
     _count: { sessions: 1 },
   },
   hasPassword: true,
   isTwoFactorEnabled: false,
   profilePrivacy: {
-    showTopTracks: true,
+    showMostPlayed: true,
     showTopArtists: false,
-    showTotals: true,
-    showHeavyRotation: true,
     showRecentlyPlayed: false,
     showPlaylists: false,
+    showTotals: true,
   },
 };
 
@@ -70,6 +70,8 @@ test("stacks username and name on small screens and uses two columns from md", a
   expect(usernameField).not.toHaveClass("col-span-3");
   expect(nameField).not.toHaveClass("col-span-3");
 
+  expect(screen.getByRole("textbox", { name: /^about you$/i })).toHaveValue("Mostly ambient.");
+
   const save = screen.getByRole("button", { name: /save changes/i });
   expect(save).toHaveAttribute("type", "submit");
   expect(save).toHaveAttribute("name", "intent");
@@ -80,12 +82,17 @@ test("renders profile privacy toggles reflecting settings and a public-by-defaul
   renderProfile();
 
   expect(await screen.findByText(/public by default/i)).toBeInTheDocument();
-  expect(screen.getByRole("switch", { name: /show top tracks/i })).toBeChecked();
-  expect(screen.getByRole("switch", { name: /show top artists/i })).not.toBeChecked();
-  expect(screen.getByRole("switch", { name: /show listening totals/i })).toBeChecked();
-  expect(screen.getByRole("switch", { name: /show heavy rotation/i })).toBeChecked();
-  expect(screen.getByRole("switch", { name: /show recently played/i })).not.toBeChecked();
-  expect(screen.getByRole("switch", { name: /show playlists/i })).not.toBeChecked();
+  const switches = screen.getAllByRole("switch");
+  expect(
+    switches.map((element) => (element as HTMLButtonElement).labels?.[0]?.textContent),
+  ).toEqual(["Most played", "Top artists", "Recently played", "Playlists", "Listening totals"]);
+  expect(switches.map((element) => element.getAttribute("aria-checked"))).toEqual([
+    "true",
+    "false",
+    "false",
+    "false",
+    "true",
+  ]);
 
   const save = screen.getByRole("button", { name: /save privacy settings/i });
   expect(save).toHaveAttribute("name", "intent");
@@ -124,12 +131,11 @@ test("toggling a switch and submitting the real form flips the ProfilePrivacy ro
                 ...loaderData,
                 user: { ...loaderData.user, id: user.id },
                 profilePrivacy: {
-                  showTopTracks: true,
+                  showMostPlayed: true,
                   showTopArtists: true,
-                  showTotals: true,
-                  showHeavyRotation: true,
                   showRecentlyPlayed: true,
                   showPlaylists: true,
+                  showTotals: true,
                 },
               } as never
             }
@@ -143,20 +149,19 @@ test("toggling a switch and submitting the real form flips the ProfilePrivacy ro
   );
   render(<RouterProvider router={router} />);
 
-  const heavy = await screen.findByRole("switch", { name: /show heavy rotation/i });
-  await userEvent.click(heavy);
-  expect(heavy).not.toBeChecked();
+  const mostPlayed = await screen.findByRole("switch", { name: /^most played$/i });
+  await userEvent.click(mostPlayed);
+  expect(mostPlayed).not.toBeChecked();
   await userEvent.click(screen.getByRole("button", { name: /save privacy settings/i }));
 
   await waitFor(async () => {
     const row = await prisma.profilePrivacy.findUnique({ where: { userId: user.id } });
     expect(row).toMatchObject({
-      showTopTracks: true,
+      showMostPlayed: false,
       showTopArtists: true,
-      showTotals: true,
-      showHeavyRotation: false,
       showRecentlyPlayed: true,
       showPlaylists: true,
+      showTotals: true,
     });
   });
 });

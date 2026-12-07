@@ -10,8 +10,20 @@ import { loader as rootLoader } from "#app/root.tsx";
 import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
+import * as listeningInsights from "#app/features/listening-insights/index.server.ts";
 import { createTrack, createUser, getUserImages } from "#tests/db-utils.ts";
 import { default as UsernameRoute, loader } from "./$username.tsx";
+
+// Passthrough spies so tests can assert a hidden block's query never runs.
+vi.mock("#app/features/listening-insights/index.server.ts", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("#app/features/listening-insights/index.server.ts")>();
+  return {
+    ...actual,
+    getTopTracks: vi.fn(actual.getTopTracks),
+    getHeavyRotationTracks: vi.fn(actual.getHeavyRotationTracks),
+  };
+});
 
 // Playback is owner-gated; these tests only assert rendering, so stub the player.
 vi.mock("#app/components/audio-player-provider.tsx", () => ({
@@ -145,18 +157,17 @@ describe("profile loader privacy (data-time omission)", () => {
   });
 
   test.each([
-    ["showTopTracks", "topTracks"],
-    ["showTopArtists", "topArtists"],
-    ["showTotals", "totals"],
-    ["showHeavyRotation", "heavyRotation"],
-    ["showRecentlyPlayed", "recentlyPlayed"],
-  ] as const)("%s=false omits %s from the loader return value", async (toggle, key) => {
+    ["showMostPlayed", ["topTracks", "heavyRotation"]],
+    ["showTopArtists", ["topArtists"]],
+    ["showTotals", ["totals"]],
+    ["showRecentlyPlayed", ["recentlyPlayed"]],
+  ] as const)("%s=false omits %j from the loader return value", async (toggle, keys) => {
     const { user } = await seedListener();
     await prisma.profilePrivacy.create({
       data: { userId: user.id, [toggle]: false },
     });
     const result = await callLoader(user.username);
-    expect(result).not.toHaveProperty(key);
+    for (const key of keys) expect(result).not.toHaveProperty(key);
     // visitors never learn which blocks are hidden
     expect(result).not.toHaveProperty("hiddenBlocks");
     // the other blocks still come through
@@ -166,9 +177,25 @@ describe("profile loader privacy (data-time omission)", () => {
       "totals",
       "heavyRotation",
       "recentlyPlayed",
-    ].filter((k) => k !== key)) {
+    ].filter((k) => !(keys as readonly string[]).includes(k))) {
       expect(result).toHaveProperty(other);
     }
+  });
+
+  test("showMostPlayed=false never runs the top tracks or heavy rotation query", async () => {
+    const { user } = await seedListener();
+    await prisma.profilePrivacy.create({
+      data: { userId: user.id, showMostPlayed: false },
+    });
+    vi.mocked(listeningInsights.getTopTracks).mockClear();
+    vi.mocked(listeningInsights.getHeavyRotationTracks).mockClear();
+
+    const result = await callLoader(user.username);
+
+    expect(result).not.toHaveProperty("topTracks");
+    expect(result).not.toHaveProperty("heavyRotation");
+    expect(listeningInsights.getTopTracks).not.toHaveBeenCalled();
+    expect(listeningInsights.getHeavyRotationTracks).not.toHaveBeenCalled();
   });
 });
 
@@ -239,29 +266,30 @@ describe("profile stats UI", () => {
     expect(screen.queryByRole("link", { name: /view history/i })).not.toBeInTheDocument();
   });
 
-  test("visitor sees nothing for disabled heavy rotation / recently played", async () => {
+  test("visitor sees nothing for disabled most played / recently played", async () => {
     const { user } = await seedListener();
     await prisma.profilePrivacy.create({
       data: {
         userId: user.id,
-        showHeavyRotation: false,
+        showMostPlayed: false,
         showRecentlyPlayed: false,
       },
     });
     renderProfile(user.username);
 
-    await screen.findByRole("heading", { level: 2, name: /top tracks/i }, { timeout: 5000 });
+    await screen.findByRole("heading", { level: 2, name: /top artists/i }, { timeout: 5000 });
+    expect(screen.queryByRole("heading", { name: /top tracks/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /heavy rotation/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /recently played/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/hidden from visitors/i)).not.toBeInTheDocument();
   });
 
-  test("owner sees placeholders for disabled heavy rotation / recently played", async () => {
+  test("owner sees placeholders for disabled most played / recently played", async () => {
     const { user } = await seedListener();
     await prisma.profilePrivacy.create({
       data: {
         userId: user.id,
-        showHeavyRotation: false,
+        showMostPlayed: false,
         showRecentlyPlayed: false,
       },
     });
@@ -270,6 +298,8 @@ describe("profile stats UI", () => {
     await screen.findByText(/heavy rotation: hidden from visitors/i, undefined, {
       timeout: 5000,
     });
+    // One switch, both existing placeholders (look unchanged).
+    expect(screen.getByText(/top tracks: hidden from visitors/i)).toBeInTheDocument();
     expect(screen.getByText(/recently played: hidden from visitors/i)).toBeInTheDocument();
   });
 

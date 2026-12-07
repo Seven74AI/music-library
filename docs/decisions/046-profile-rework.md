@@ -1,0 +1,84 @@
+# ADR-046: Profile Rework — Five Privacy Switches and a Listener Bio
+
+## Status
+
+Accepted
+
+**Tracking:** [#661](https://github.com/Seven74AI/music-library/issues/661) (epic [#660](https://github.com/Seven74AI/music-library/issues/660))
+
+**Date:** 2026-12-07
+
+**Supersedes (in part):** [ADR-043](./043-profile-stats-privacy.md) and [ADR-044](./044-profile-page-design.md) — see [What this supersedes](#what-this-supersedes).
+
+## Context
+
+`ProfilePrivacy` had grown to six switches (ADR-043, ADR-044, ADR-045), two of which — `showTopTracks` and `showHeavyRotation` — both answer "may visitors see what I play most?". The profile rework (epic #660) presents those two lists as one **Most played** area, and gives listeners a short line about themselves. Later stories in the epic build the new layout; this decision fixes the data model and the constraints they build on.
+
+## Decision
+
+### Five privacy switches
+
+`ProfilePrivacy` has exactly five fields, all `Boolean @default(true)`, shown on `/settings/profile` in this order with these labels:
+
+| Field                | Label            | Gates                             |
+| -------------------- | ---------------- | --------------------------------- |
+| `showMostPlayed`     | Most played      | Top tracks **and** Heavy rotation |
+| `showTopArtists`     | Top artists      | Top artists                       |
+| `showRecentlyPlayed` | Recently played  | Recently played                   |
+| `showPlaylists`      | Playlists        | PUBLIC playlists (ADR-045)        |
+| `showTotals`         | Listening totals | Totals stat row                   |
+
+- `showMostPlayed` replaces `showTopTracks` and `showHeavyRotation`. With it off, the loader calls neither `getTopTracks` nor `getHeavyRotationTracks` and returns neither `topTracks` nor `heavyRotation`.
+- The owner's `hiddenBlocks` has a single `mostPlayed` key in place of `topTracks` and `heavyRotation`; until the new layout lands, both existing placeholders read it.
+- **Migration** (`20261207000000_profile_most_played_and_bio`, hand-written): `showMostPlayed = showTopTracks AND showHeavyRotation`. The stricter choice wins, so nothing a listener hid becomes visible. The other four columns are copied unchanged; users without a row get no row.
+
+### Listener bio
+
+- `User.bio String?`: optional plain text, at most **160** characters after trimming (`BIO_MAX_LENGTH`, `BioSchema`). An empty value is stored as `null`.
+- Edited as **About you** in the Account section of `/settings/profile` (`update-profile` intent). A value over the limit is rejected with a 400 and a field error on `bio`; nothing is saved.
+- Never rendered as HTML or with auto-linked anchors. It is not shown on the profile yet (a later story in epic #660). It is included in "Download your data" because that export includes the whole `User` row.
+
+### Profile rework decisions (built by the later stories of epic #660)
+
+- **One Most played section.** Top tracks and Heavy rotation become one section of track rows with a **This month / All time** switch, kept in the URL (`?period=all`). `showMostPlayed` gates the whole section.
+- **Items play or link.** Every track, artist and playlist on the profile is a working play control or a link. A track row plays for a viewer who may play the track (the audio route would serve it to them) and links to the track page otherwise. The profile never widens playback access.
+- **The owner sees their hidden sections.** On their own profile the owner sees every section, a hidden one dimmed and marked private to them, plus a visitor preview. A hidden section still never reaches a visitor.
+- **Switches save at once, on the profile and in settings.** Each section on the owner's profile carries its privacy switch, and a change saves immediately; settings keeps the same five switches.
+- **Bio, Top genres and curator badges on the profile.** The profile shows the bio, the listener's top genres, and the curator role and badges, each only when it has content.
+
+### What this keeps
+
+- **Data-time enforcement**: a hidden block is neither computed nor returned to a visitor (ADR-043).
+- **Missing row ⇒ all visible**; **public by default** (ADR-043).
+- `play_completed` as the only signal, with full-duration crediting per completed play (ADR-043).
+- Only `PUBLIC` playlists are listed (ADR-045).
+- Per-block granularity; the Switch + hidden-input bridge on the settings form (ADR-044).
+
+### What this supersedes
+
+From **ADR-043**:
+
+- `ProfilePrivacy` field list (`showTopTracks` is gone).
+- Non-goal "no time-range control" on the profile.
+- Non-goal "playable/clickable top items".
+- Privacy being editable only on `/settings/profile`.
+
+From **ADR-044**:
+
+- Separate Top tracks and Heavy rotation sections, each with its own switch (`showHeavyRotation` is gone).
+- "No time-range control on the profile".
+- "Visitors see the same cards but cannot play them".
+- The owner-placeholder model for hidden blocks.
+
+They are replaced by the profile rework decisions above. Each takes effect when the story of epic #660 that builds it merges; until then the current behaviour stands.
+
+## Non-goals
+
+- Any layout or visual change to the profile or settings beyond the switch labels and the About you field.
+- Building the decisions above in this story; each later story of epic #660 builds its part.
+
+## Consequences
+
+- One switch now hides two lists. Listeners who had hidden only one of them see both hidden after the migration.
+- `hiddenBlocks.topTracks` and `hiddenBlocks.heavyRotation` no longer exist; consumers read `hiddenBlocks.mostPlayed`.
+- The bio is user-supplied text on a public surface once shown; it must stay plain text wherever it is rendered.

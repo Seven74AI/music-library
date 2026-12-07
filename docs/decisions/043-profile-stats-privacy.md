@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Superseded in part by [ADR-046](./046-profile-rework.md): `showTopTracks` and `showHeavyRotation` merged into `showMostPlayed`, and the profile non-goals it lists are lifted.
 
 **Tracking:** [#458](https://github.com/Seven74AI/music-library/issues/458)
 
