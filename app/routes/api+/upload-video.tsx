@@ -113,7 +113,7 @@ export async function action({ request }: ActionFunctionArgs) {
     } catch (error) {
       if (error instanceof VideoIngestError) {
         const status = error.kind === "track_not_found" ? 404 : 400;
-        return data({ success: false, error: error.message }, { status });
+        return data({ success: false, error: error.message, kind: error.kind }, { status });
       }
       if (error instanceof VideoUploadTooLargeError) {
         return data({ success: false, error: error.message }, { status: 413 });

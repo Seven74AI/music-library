@@ -35,7 +35,7 @@ Four buttons, shown by what they do, never by tool name:
 
 - **Typed text is never lost without asking.** Once the user types in the box, choosing Use this track's lyrics (when the lyrics differ) or Find lyrics online opens the dialog "Replace your lyrics?". Cancel keeps the text and the previous source; Replace goes ahead. Text that came from a source is replaced without asking.
 - **No lyrics on the track.** Use this track's lyrics is disabled and the line "This track has no lyrics." explains why (`aria-describedby`).
-- **Find lyrics online fails.** The box keeps its text. An alert shows the message with **Try again** (fetches again) and **Paste instead** (switches to Paste lyrics, text kept). Create karaoke stays disabled until the error clears (Paste instead, another source, or a successful Try again).
+- **Find lyrics online fails.** The box keeps its text. An alert shows the message with **Try again** (fetches again; if the text was typed or edited, it first asks "Replace your lyrics?" like choosing the source) and **Paste instead** (switches to Paste lyrics, text kept). Create karaoke stays disabled until the error clears (Paste instead, another source, or a successful Try again).
 - **While lyrics are being fetched** the box is read-only, so nothing typed meanwhile is overwritten.
 - **One thing at a time.** While lyrics are fetched or a video uploads or attaches, the source buttons, the file input and Attach YouTube are disabled.
 
@@ -47,11 +47,11 @@ Help text: "Needed to sing. You can add it later in the editor."
 - **YouTube link** + Attach YouTube posts to `/resources/karaoke/attach-youtube` with an indeterminate bar ("Attaching video…"), then shows "YouTube video" with **Remove**.
 - **Attaching when a video is already attached** opens "Replace the video?". Cancel keeps the current video; if the replacement fails, the current video stays attached. Focus returns to the control that opened the dialog.
 - **Remove** only detaches the video from this form; the uploaded file is not deleted.
-- A failed upload or attach shows an alert under Video and attaches nothing. A file that is too large (413) reads "This video is too big to upload."; a rejected YouTube link (400) asks for a link like `https://www.youtube.com/watch?v=…`. Other 400 responses from the lyrics and video endpoints show the form's own sentence, never the server's technical text.
+- A failed upload or attach shows an alert under Video and attaches nothing. A file that is too large (413) reads "This video is too big to upload."; a rejected YouTube link (400, `kind: "invalid_url"`) asks for a link like `https://www.youtube.com/watch?v=…`. A file or YouTube video that cannot be read as a video (400, `kind: "invalid_media"`, from the shared ingest step) reads "This file cannot be used as a video. Try another file." or "This YouTube video cannot be used. Upload the video file instead." Other 400 responses from the lyrics and video endpoints show the form's own sentence, never the server's technical text.
 
 ## Create
 
-Create karaoke is enabled once a source is chosen and, unless transcribing, the box has text. On success the page opens the editor at `/library/:trackId/karaoke/:versionId`, which shows generation progress.
+Create karaoke is enabled once a source is chosen and, unless transcribing, the box has text. On success the page opens the editor at `/library/:trackId/karaoke/:versionId`, which shows generation progress. The button stays disabled ("Creating…") until the editor opens, so a second press cannot store another version.
 
 Rejected fields show a sentence under the field, never `field: message`:
 

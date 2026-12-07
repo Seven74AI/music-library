@@ -195,7 +195,18 @@ test("a failed online lookup keeps the text and offers Try again and Paste inste
 
   const alert = await screen.findByRole("alert");
   expect(lyricsBox()).toHaveValue("keep me");
+  // Try again would replace edited text, so it asks first; Cancel keeps it and fetches nothing.
   await user.click(within(alert).getByRole("button", { name: /try again/i }));
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: /cancel/i }),
+  );
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(fetchCalls("/resources/karaoke/fetch-lyrics")).toBe(1);
+  expect(lyricsBox()).toHaveValue("keep me");
+  await user.click(within(screen.getByRole("alert")).getByRole("button", { name: /try again/i }));
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: /replace/i }),
+  );
   await waitFor(() => expect(fetchCalls("/resources/karaoke/fetch-lyrics")).toBe(2));
 
   await user.click(
@@ -337,4 +348,63 @@ test("create errors show as sentences by the field, never as field: message, and
   expect(await screen.findByText(/cannot be created/i)).toBeInTheDocument();
   expect(screen.queryByText(/editor for/i)).toBeNull();
   expect(lyricsBox()).toBeEnabled();
+});
+
+test("Create stays disabled after success until the editor opens, so it cannot store twice", async () => {
+  let finishCreate: () => void = () => {};
+  fetchMock.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishCreate = () =>
+          resolve(
+            new Response(JSON.stringify({ success: true, versionId: "v9" }), {
+              headers: { "content-type": "application/json" },
+            }),
+          );
+      }),
+  );
+  const user = userEvent.setup();
+  renderForm();
+  await user.click(source(/transcribe from audio/i));
+  await user.click(screen.getByRole("button", { name: /create karaoke/i }));
+  expect(screen.getByRole("button", { name: /creating/i })).toBeDisabled();
+  await act(async () => finishCreate());
+  await screen.findByText("Editor for v9");
+  expect(fetchCalls("/resources/karaoke/create")).toBe(1);
+});
+
+test("video errors: a rejected link asks for a proper link; an unusable video says so", async () => {
+  fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+    const url = new URLSearchParams(String(init.body)).get("url");
+    return url === "https://example.com/x"
+      ? json({ success: false, error: "Only canonical URLs", kind: "invalid_url" }, 400)
+      : json({ success: false, error: "File has no video stream", kind: "invalid_media" }, 400);
+  });
+  const user = userEvent.setup();
+  renderForm();
+  const link = screen.getByLabelText(/youtube link/i);
+
+  await user.type(link, "https://example.com/x");
+  await user.click(screen.getByRole("button", { name: /attach youtube/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/use a youtube link like/i);
+
+  await user.clear(link);
+  await user.type(link, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  await user.click(screen.getByRole("button", { name: /attach youtube/i }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent(/this youtube video cannot be used/i),
+  );
+
+  await user.upload(
+    screen.getByLabelText(/upload video/i),
+    new File(["x"], "notes.mp4", { type: "video/mp4" }),
+  );
+  FakeXHR.instances[0]!.respond(
+    { success: false, error: "File is not a readable video", kind: "invalid_media" },
+    400,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent(/this file cannot be used as a video/i),
+  );
+  expect(screen.queryByText(/couldn't upload/i)).toBeNull();
 });

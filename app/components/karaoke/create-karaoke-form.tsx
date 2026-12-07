@@ -210,6 +210,8 @@ export function CreateKaraokeForm({
     setBusy(null);
     if (ok && json?.videoFile?.id) setVideo({ id: json.videoFile.id, label: file.name });
     else if (result.status === 413) setVideoError("This video is too big to upload.");
+    else if (json?.kind === "invalid_media")
+      setVideoError("This file cannot be used as a video. Try another file.");
     else setVideoError(sentenceFor(result, "Couldn't upload the video. Try again."));
   }
 
@@ -224,6 +226,8 @@ export function CreateKaraokeForm({
     const { ok, json } = result;
     setBusy(null);
     if (ok && json?.videoFile?.id) setVideo({ id: json.videoFile.id, label: "YouTube video" });
+    else if (json?.kind === "invalid_media")
+      setVideoError("This YouTube video cannot be used. Upload the video file instead.");
     else if (result.status === 400)
       setVideoError("Use a YouTube link like https://www.youtube.com/watch?v=…");
     else setVideoError(messageOf(json, "Couldn't attach the YouTube video. Try again."));
@@ -238,11 +242,12 @@ export function CreateKaraokeForm({
     if (textSource !== "whisper") params.set("text", text);
     if (video) params.set("videoFileId", video.id);
     const { ok, json } = await postJson("/resources/karaoke/create", params);
-    setBusy(null);
     if (ok && json?.versionId) {
+      // Stay busy until the editor route takes over, so Create cannot store a second version.
       void navigate(`/library/${track.id}/karaoke/${json.versionId}`);
       return;
     }
+    setBusy(null);
     const errors = json?.errors && typeof json.errors === "object" ? json.errors : null;
     if (errors && Object.keys(errors).length) {
       const known: Record<string, string> = {};
@@ -365,7 +370,7 @@ export function CreateKaraokeForm({
                     type="button"
                     variant="outline"
                     disabled={busy !== null}
-                    onClick={() => void findLyricsOnline()}
+                    onClick={() => requestSource("az-genius")}
                   >
                     Try again
                   </Button>

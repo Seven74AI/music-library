@@ -39,7 +39,10 @@ export async function action({ request }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   const parsed = AttachYoutubeSchema.safeParse(Object.fromEntries(await request.formData()));
   if (!parsed.success) {
-    return data({ success: false, error: "trackId and url are required" }, { status: 400 });
+    return data(
+      { success: false, error: "trackId and url are required", kind: "invalid_url" },
+      { status: 400 },
+    );
   }
   const { trackId, url } = parsed.data;
   if (!isAllowedArchiveDownloadUrl(url)) {
@@ -47,6 +50,7 @@ export async function action({ request }: ActionFunctionArgs) {
       {
         success: false,
         error: "Only canonical https://www.youtube.com/watch?v=… URLs are allowed",
+        kind: "invalid_url",
       },
       { status: 400 },
     );
@@ -102,7 +106,7 @@ export async function action({ request }: ActionFunctionArgs) {
     } catch (error) {
       if (error instanceof VideoIngestError) {
         return data(
-          { success: false, error: error.message },
+          { success: false, error: error.message, kind: error.kind },
           { status: error.kind === "track_not_found" ? 404 : 400 },
         );
       }
