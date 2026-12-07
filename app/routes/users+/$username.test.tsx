@@ -2,15 +2,16 @@
  * @vitest-environment jsdom
  */
 import { faker } from "@faker-js/faker";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRoutesStub } from "react-router";
 import { parseString } from "set-cookie-parser";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { loader as rootLoader } from "#app/root.tsx";
 import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import * as listeningInsights from "#app/features/listening-insights/index.server.ts";
+import { toast } from "#app/components/ui/use-toast.ts";
 import { createTrack, createUser, getUserImages } from "#tests/db-utils.ts";
 import { default as UsernameRoute, loader } from "./$username.tsx";
 
@@ -23,6 +24,11 @@ vi.mock("#app/features/listening-insights/index.server.ts", async (importOrigina
     getTopTracks: vi.fn(actual.getTopTracks),
     getHeavyRotationTracks: vi.fn(actual.getHeavyRotationTracks),
   };
+});
+
+vi.mock("#app/components/ui/use-toast.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/components/ui/use-toast.ts")>();
+  return { ...actual, toast: vi.fn() };
 });
 
 // Playback is owner-gated; these tests only assert rendering, so stub the player.
@@ -41,7 +47,12 @@ test("The user profile when not logged in as self", async () => {
   const userImage = userImages[faker.number.int({ min: 0, max: userImages.length - 1 })];
   const user = await prisma.user.create({
     select: { id: true, username: true, name: true },
-    data: { ...createUser(), image: { create: userImage } },
+    data: {
+      ...createUser(),
+      bio: "Mostly late-night jazz.",
+      createdAt: new Date("2024-03-31T23:30:00Z"),
+      image: { create: userImage },
+    },
   });
   const App = createRoutesStub([
     {
@@ -53,10 +64,93 @@ test("The user profile when not logged in as self", async () => {
   ]);
 
   const routeUrl = `/users/${user.username}`;
-  render(<App initialEntries={[routeUrl]} />);
+  const { container } = render(<App initialEntries={[routeUrl]} />);
 
   await screen.findByRole("heading", { level: 1, name: user.name! }, { timeout: 5000 });
-  await screen.findByRole("img", { name: user.name! }, { timeout: 5000 });
+  expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  expect(screen.getByText("Listener")).toBeInTheDocument();
+  expect(screen.getByText(`@${user.username} · Joined March 2024`)).toBeInTheDocument();
+  expect(screen.getByText("Mostly late-night jazz.")).toBeInTheDocument();
+  // The photo is decorative: the name is the <h1> beside it.
+  const images = Array.from(container.querySelectorAll("img"));
+  expect(images.some((img) => img.getAttribute("src")?.startsWith("/resources/images"))).toBe(true);
+  for (const img of images) expect(img).toHaveAttribute("alt", "");
+  expect(screen.queryByRole("img", { name: user.name! })).not.toBeInTheDocument();
+  // Visitors get Copy profile link only.
+  expect(screen.getByRole("button", { name: "Copy profile link" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /edit profile/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /logout/i })).not.toBeInTheDocument();
+});
+
+describe("copy profile link", () => {
+  function renderVisitorProfile(username: string) {
+    const App = createRoutesStub([
+      {
+        path: "/users/:username",
+        Component: UsernameRoute,
+        loader,
+        HydrateFallback: () => <div>Loading...</div>,
+      },
+    ]);
+    render(<App initialEntries={[`/users/${username}`]} />);
+  }
+
+  const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  afterEach(() => {
+    if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+    else delete (navigator as { clipboard?: unknown }).clipboard;
+  });
+
+  function stubClipboard(writeText: (text: string) => Promise<void>) {
+    const spy = vi.fn(writeText);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: spy },
+      configurable: true,
+    });
+    return spy;
+  }
+
+  test("copies the profile URL and confirms with a toast", async () => {
+    const user = await prisma.user.create({
+      select: { username: true },
+      data: createUser(),
+    });
+    const writeText = stubClipboard(async () => {});
+    vi.mocked(toast).mockClear();
+    renderVisitorProfile(user.username);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Copy profile link" }, { timeout: 5000 }),
+    );
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({ description: "Link copied.", variant: "success" }),
+    );
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/users/${user.username}`);
+  });
+
+  test("a failed copy shows a destructive toast", async () => {
+    const user = await prisma.user.create({
+      select: { username: true },
+      data: createUser(),
+    });
+    stubClipboard(async () => {
+      throw new Error("denied");
+    });
+    vi.mocked(toast).mockClear();
+    renderVisitorProfile(user.username);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Copy profile link" }, { timeout: 5000 }),
+    );
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        description: "Couldn't copy the link. Try again.",
+        variant: "destructive",
+      }),
+    );
+  });
 });
 
 test("The user profile when logged in as self", async () => {
@@ -110,9 +204,11 @@ test("The user profile when logged in as self", async () => {
   render(<App initialEntries={[routeUrl]} />);
 
   await screen.findByRole("heading", { level: 1, name: user.name! }, { timeout: 5000 });
-  await screen.findByRole("img", { name: user.name! }, { timeout: 5000 });
-  await screen.findByRole("button", { name: /logout/i }, { timeout: 5000 });
-  await screen.findByRole("link", { name: /edit profile/i }, { timeout: 5000 });
+  const editLink = await screen.findByRole("link", { name: "Edit profile" }, { timeout: 5000 });
+  expect(editLink).toHaveAttribute("href", "/settings/profile");
+  expect(screen.getByRole("button", { name: "Copy profile link" })).toBeInTheDocument();
+  // Logout lives in the avatar menu only.
+  expect(screen.queryByRole("button", { name: /logout/i })).not.toBeInTheDocument();
 });
 
 // ---------------------------------------------------------------------------
@@ -144,6 +240,26 @@ function callLoader(username: string) {
     context: {} as never,
   } as never);
 }
+
+describe("profile loader header data", () => {
+  test("userJoinedDisplay is a fixed en-US UTC month and year", async () => {
+    const user = await prisma.user.create({
+      select: { username: true },
+      data: { ...createUser(), createdAt: new Date("2023-12-31T23:59:00Z") },
+    });
+    const result = await callLoader(user.username);
+    expect(result.userJoinedDisplay).toBe("December 2023");
+  });
+
+  test("returns the bio", async () => {
+    const user = await prisma.user.create({
+      select: { username: true },
+      data: { ...createUser(), bio: "Vinyl first." },
+    });
+    const result = await callLoader(user.username);
+    expect(result.user.bio).toBe("Vinyl first.");
+  });
+});
 
 describe("profile loader privacy (data-time omission)", () => {
   test("missing ProfilePrivacy row means all blocks public", async () => {
@@ -245,11 +361,33 @@ describe("profile stats UI", () => {
 
     await screen.findByRole("heading", { level: 2, name: /top tracks/i }, { timeout: 5000 });
     expect(screen.getAllByText("Profile Hit").length).toBeGreaterThan(0);
-    // totals now live in the header as a stat row (no standalone heading)
+    // Rail copy (md+): Listening heading with four facts.
+    expect(screen.getByRole("complementary", { name: "Listening" })).toBeInTheDocument();
+    // One heading per copy: the rail's, and the phone row's visually hidden one.
+    expect(screen.getAllByRole("heading", { level: 2, name: "Listening" })).toHaveLength(2);
     expect(screen.getByText("Completed plays")).toBeInTheDocument();
-    expect(screen.getByText("Library size")).toBeInTheDocument();
     expect(screen.getByText("Listening time")).toBeInTheDocument();
+    expect(screen.getByText("Listening since")).toBeInTheDocument();
+    // Phone copy (<md): three-column row.
+    expect(screen.getByText("Plays")).toBeInTheDocument();
+    // "Library" labels both copies; "1 track" is the value in both.
+    expect(screen.getAllByText("Library")).toHaveLength(2);
+    expect(screen.getAllByText("1 track")).toHaveLength(2);
     expect(screen.queryByRole("heading", { name: /top artists/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/hidden from visitors/i)).not.toBeInTheDocument();
+  });
+
+  test("visitor with totals hidden sees no Listening section and no Plays row", async () => {
+    const { user } = await seedListener();
+    await prisma.profilePrivacy.create({
+      data: { userId: user.id, showTotals: false },
+    });
+    renderProfile(user.username);
+
+    await screen.findByRole("heading", { level: 2, name: /top tracks/i }, { timeout: 5000 });
+    expect(screen.queryByRole("heading", { name: "Listening" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Listening" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Plays")).not.toBeInTheDocument();
     expect(screen.queryByText(/hidden from visitors/i)).not.toBeInTheDocument();
   });
 
@@ -295,12 +433,11 @@ describe("profile stats UI", () => {
     });
     renderProfile(user.username, await sessionCookie(user.id));
 
-    await screen.findByText(/heavy rotation: hidden from visitors/i, undefined, {
-      timeout: 5000,
-    });
-    // One switch, both existing placeholders (look unchanged).
-    expect(screen.getByText(/top tracks: hidden from visitors/i)).toBeInTheDocument();
-    expect(screen.getByText(/recently played: hidden from visitors/i)).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 2, name: "Heavy rotation" }, { timeout: 5000 });
+    // One switch hides both Top tracks and Heavy rotation; each keeps its heading.
+    expect(screen.getByRole("heading", { level: 2, name: "Top tracks" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Recently played" })).toBeInTheDocument();
+    expect(screen.getAllByText("Hidden from visitors.")).toHaveLength(3);
   });
 
   test("owner sees a 'hidden from visitors' placeholder for hidden blocks", async () => {
@@ -310,10 +447,12 @@ describe("profile stats UI", () => {
     });
     renderProfile(user.username, await sessionCookie(user.id));
 
-    await screen.findByText(/totals: hidden from visitors/i, undefined, {
-      timeout: 5000,
-    });
+    await screen.findByRole("complementary", { name: "Listening" }, { timeout: 5000 });
+    // Phone position and rail both carry the placeholder.
+    expect(screen.getAllByRole("heading", { level: 2, name: "Listening" })).toHaveLength(2);
+    expect(screen.getAllByText("Hidden from visitors.")).toHaveLength(2);
     expect(screen.queryByText("Completed plays")).not.toBeInTheDocument();
+    expect(screen.queryByText("Plays")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: /top tracks/i })).toBeInTheDocument();
   });
 
