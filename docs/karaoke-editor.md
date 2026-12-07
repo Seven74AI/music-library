@@ -11,11 +11,22 @@ Related: product requirements in [PRD: Karaoke (#482)](https://github.com/Seven7
 ## Scope
 
 - Page: `/library/:trackId/karaoke/:versionId` (route `app/routes/library.$trackId_.karaoke.$versionId.tsx`).
+- Also here: the karaoke list (`/karaoke`, route `app/routes/karaoke.tsx`), see [Karaoke list](#karaoke-list-karaoke).
 - Not covered here: the create-karaoke form (`/library/:trackId/karaoke/new`), karaoke rooms and the overlay player, the generation pipeline.
+
+## Karaoke list (`/karaoke`)
+
+The list of tracks that have karaoke (`app/routes/karaoke.tsx`; rows in `app/components/karaoke/karaoke-list-row.tsx`, track picker in `app/components/karaoke/karaoke-track-picker.tsx`). Signed-in users only.
+
+- **Filters.** Two chip groups, Language (All / English / French) and Status (All / Ready to sing / Drafts), stored in the URL as `language=en|fr` and `status=ready|draft` (left out for All; unknown values fall back to All). They test the **current version only**; a track with no current version never matches a filter. "Ready to sing" means singable: ready **and** a video.
+- **Search.** "Search by title or artist" writes `q` to the URL after 300 ms (trimmed, at most 100 characters) and matches the track title or artist name, case-insensitive.
+- **Paging.** 30 rows a page, newest change first. Scrolling to the end loads the next page (`/karaoke?…&cursor={TrackKaraoke id}`); an unknown cursor loads the first page. Skeleton rows show while a filter change or a page loads.
+- **Rows.** Cover (generated when there is no artwork), title (up to two lines) linking to the track, a neutral status pill and "artist · language". The pill reads "Ready", or why the track cannot be sung: "No karaoke yet" (no current version), "Draft" or "No video" (`singReason`). **Sing** (44 px) starts a karaoke room with the track through `/resources/karaoke/start-room` and opens `/rooms/{code}`; when disabled it points at the pill with `aria-describedby`. **⋯** (dropdown on desktop, bottom sheet below 768 px) offers Edit karaoke (current version, else the latest; left out when there are no versions), New karaoke version and Open track.
+- **Empty states.** No karaoke in the library: "No karaoke yet." with **Add karaoke to a track**, which opens a track picker (search via `/api/search`) leading to `/library/{id}/karaoke/new`. Karaoke exists but nothing matches: "Nothing matches." with **Clear filters** (back to `/karaoke`).
 
 ## Data model in one paragraph
 
-A track's karaoke is a list of **immutable versions** (`TrackKaraokeVersion`: language, source, `lyricsText`, `lines`, an optional `videoFileId`, status `draft | ready`). A pointer row (`TrackKaraoke.currentVersionId`) names the version rooms play. Every edit is **copy-on-write**: saving creates a new version; old versions are never changed. `lines` is an array of lines, each an array of words `{ word, start, end }` in seconds. A version can be **sung** (rooms, Start room) only when it is Ready **and** has a video (`hasReadyKaraokeVersion` in `app/features/track-video/karaoke-ready.ts`). A track has at most one video file (`TrackVideoFile`, one row per track); versions point at it by id.
+A track's karaoke is a list of **immutable versions** (`TrackKaraokeVersion`: language, source, `lyricsText`, `lines`, an optional `videoFileId`, status `draft | ready`). A pointer row (`TrackKaraoke.currentVersionId`) names the version rooms play. Every edit is **copy-on-write**: saving creates a new version; old versions are never changed. `lines` is an array of lines, each an array of words `{ word, start, end }` in seconds. A version can be **sung** (rooms, Sing on the karaoke list) only when it is Ready **and** has a video (`hasReadyKaraokeVersion` in `app/features/track-video/karaoke-ready.ts`). A track has at most one video file (`TrackVideoFile`, one row per track); versions point at it by id.
 
 ## Code map
 
