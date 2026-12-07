@@ -55,3 +55,37 @@ export function selectKaraokeView(lines: KaraokeLines, t: number): KaraokeView {
 
   return { currentLineIndex, activeWordIndex, sungWordCount, visible };
 }
+
+/** A lead-in shows before a line that follows more than this many seconds of silence. */
+export const KARAOKE_LEAD_IN_GAP_SECONDS = 5;
+/** The lead-in counts down over this many seconds (one dot per second). */
+export const KARAOKE_LEAD_IN_SECONDS = 3;
+
+export type KaraokeLeadIn = { secondsLeft: 1 | 2 | 3 };
+
+/**
+ * Pure selection of the "get ready" dot countdown at audio time `t` (seconds).
+ * Shows only while no line is being sung, in the last 3 s before the next
+ * non-empty line, and only when that line is the first lyric line or follows
+ * a gap of more than 5 s after the previous non-empty line ended. It ends as
+ * the line's first word starts.
+ */
+export function selectKaraokeLeadIn(lines: KaraokeLines, t: number): KaraokeLeadIn | null {
+  let previousEnd: number | null = null;
+  for (const line of lines) {
+    if (line.length === 0) continue;
+    const start = line[0]!.start;
+    const end = line[line.length - 1]!.end;
+    if (t >= start && t < end) return null;
+    if (start > t) {
+      const isFirst = previousEnd === null;
+      if (!isFirst && start - previousEnd! <= KARAOKE_LEAD_IN_GAP_SECONDS) return null;
+      const remaining = start - t;
+      if (remaining > KARAOKE_LEAD_IN_SECONDS) return null;
+      const secondsLeft = Math.min(KARAOKE_LEAD_IN_SECONDS, Math.max(1, Math.ceil(remaining)));
+      return { secondsLeft: secondsLeft as 1 | 2 | 3 };
+    }
+    previousEnd = previousEnd === null ? end : Math.max(previousEnd, end);
+  }
+  return null;
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-context";
 import { AddToPlaylistMenu } from "#app/components/add-to-playlist-menu";
 import { MarqueeText } from "#app/components/marquee-text";
@@ -9,7 +9,13 @@ import { TrackThumbnail } from "#app/components/track-thumbnail";
 import { Button } from "#app/components/ui/button";
 import { Icon } from "#app/components/ui/icon";
 import { toast } from "#app/components/ui/use-toast.ts";
+import {
+  isKaraokeRoomPath,
+  showKaraokeLyrics,
+  useKaraokeLyrics,
+} from "#app/features/party-room/karaoke-lyrics-store.ts";
 import { useSwipeSkip } from "#app/hooks/use-swipe-skip";
+import { cn } from "#app/utils/misc.tsx";
 import { type FullTrack } from "#app/types/frontend/shared";
 import { nowPlayingCoverPixelSize } from "#app/utils/cover-image-url.ts";
 import { getPlaybackProgressPercent } from "./audio-player-format";
@@ -66,6 +72,43 @@ interface PlayerChromeProps {
   onStartSleepTimer: (minutes: number) => void;
   onClearSleepTimer: () => void;
   playbackSource: PlaybackSourceInfo | null;
+}
+
+/**
+ * Karaoke room host: brings the lyrics overlay back after Hide lyrics, or
+ * opens the room page from anywhere else. Shown only while the current song
+ * has lyrics loaded on this device and they are not already on screen.
+ */
+function ShowLyricsButton({ variant }: { variant: "mini" | "desktop" }) {
+  const { roomCode, available, hidden } = useKaraokeLyrics();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  if (!available || !roomCode) return null;
+  const onRoomPage = isKaraokeRoomPath(pathname, roomCode);
+  if (onRoomPage && !hidden) return null;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      data-testid="karaoke-show-lyrics"
+      aria-label={variant === "mini" ? "Show lyrics" : undefined}
+      title="Show lyrics"
+      onClick={() => {
+        showKaraokeLyrics();
+        if (!onRoomPage) void navigate(`/rooms/${roomCode}`);
+      }}
+      className={cn(
+        "shrink-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        variant === "mini"
+          ? "h-11 w-11 p-0 text-white hover:bg-white/10 hover:text-white"
+          : "h-8 gap-1.5 px-2",
+      )}
+    >
+      <Icon name="microphone" className="h-4 w-4" aria-hidden="true" />
+      {variant === "desktop" ? "Show lyrics" : null}
+    </Button>
+  );
 }
 
 interface PlayerMiniBarProps extends PlayerChromeProps {
@@ -151,6 +194,7 @@ function PlayerMiniBar({
               )}
             </Button>
           </PlayButtonSlot>
+          <ShowLyricsButton variant="mini" />
           <QueueSheet
             triggerClassName="h-11 w-11 shrink-0 p-0 text-white hover:bg-white/10 hover:text-white"
             isPlaying={isPlaying}
@@ -589,6 +633,7 @@ function PlayerDesktopBar({
         onClear={onClearSleepTimer}
       />
       <div className="flex shrink-0 items-center gap-1">
+        <ShowLyricsButton variant="desktop" />
         <QueueSheet isPlaying={isPlaying} onTogglePlayPause={onTogglePlayPause} />
         <PlayerLoopShuffleDownload
           loopMode={loopMode}
@@ -612,5 +657,5 @@ function PlayerDesktopBar({
   );
 }
 
-export { PlayerDesktopBar, PlayerMiniBar, PlayerNowPlayingSheet };
+export { PlayerDesktopBar, PlayerMiniBar, PlayerNowPlayingSheet, ShowLyricsButton };
 export type { PlayerChromeProps };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { selectKaraokeView } from "./karaoke-active.ts";
+import { selectKaraokeLeadIn, selectKaraokeView } from "./karaoke-active.ts";
 
 const w = (word: string, start: number, end: number) => ({ word, start, end });
 
@@ -75,5 +75,31 @@ describe("selectKaraokeView", () => {
   it("picks the first line when spans overlap", () => {
     const overlap = [[w("a", 1, 3)], [w("b", 2, 4)]];
     expect(selectKaraokeView(overlap, 2.5).currentLineIndex).toBe(0);
+  });
+});
+
+describe("selectKaraokeLeadIn", () => {
+  // first line at 10 s; line 2 follows a 1 s gap; line 3 (after an empty spacer) follows a 6 s gap.
+  const song = [[w("a", 10, 11), w("b", 11, 12)], [w("c", 13, 14)], [], [w("d", 20, 21)]];
+
+  it("counts 3/2/1 before the first lyric line and ends as its first word starts", () => {
+    expect(selectKaraokeLeadIn(song, 6.9)).toBeNull();
+    expect(selectKaraokeLeadIn(song, 7)).toEqual({ secondsLeft: 3 });
+    expect(selectKaraokeLeadIn(song, 8.5)).toEqual({ secondsLeft: 2 });
+    expect(selectKaraokeLeadIn(song, 9.99)).toEqual({ secondsLeft: 1 });
+    expect(selectKaraokeLeadIn(song, 10)).toBeNull();
+  });
+
+  it("shows only after a gap longer than 5 s, never mid-line or after a short gap", () => {
+    expect(selectKaraokeLeadIn(song, 11)).toBeNull();
+    expect(selectKaraokeLeadIn(song, 12.5)).toBeNull();
+    expect(selectKaraokeLeadIn(song, 16.9)).toBeNull();
+    expect(selectKaraokeLeadIn(song, 17.5)).toEqual({ secondsLeft: 3 });
+    expect(selectKaraokeLeadIn(song, 19.5)).toEqual({ secondsLeft: 1 });
+    expect(selectKaraokeLeadIn(song, 25)).toBeNull();
+
+    const exactlyFive = [[w("x", 1, 2)], [w("y", 7, 8)]];
+    expect(selectKaraokeLeadIn(exactlyFive, 6)).toBeNull();
+    expect(selectKaraokeLeadIn([], 0)).toBeNull();
   });
 });
