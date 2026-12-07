@@ -36,7 +36,12 @@ async function seedFullTrack(
   await insertNewTrack({ title: `${title} Neighbour`, artist }, userId);
   await testPrisma.track.update({
     where: { id: track.id },
-    data: { lyrics: "First line\nSecond line", bpm: 120, label: "Layout Records" },
+    data: {
+      lyrics: "First line\nSecond line",
+      bpm: 120,
+      label: "Layout Records",
+      isrc: "USLAY0000001",
+    },
   });
   await testPrisma.trackAudioFile.create({
     data: {
@@ -65,11 +70,15 @@ async function visibleSections(page: Page) {
   return page.evaluate(() => {
     const grid = document.querySelector("[data-track-detail-columns]");
     if (!grid) return [];
-    return Array.from(grid.querySelectorAll<HTMLElement>("h2, summary"))
-      .filter((node) => node.offsetParent !== null)
-      .map((node) => ({ name: node.textContent ?? "", y: node.getBoundingClientRect().top }))
-      .sort((a, b) => a.y - b.y)
-      .map((entry) => entry.name);
+    return (
+      Array.from(grid.querySelectorAll<HTMLElement>("h2, summary"))
+        .filter((node) => node.offsetParent !== null)
+        // A disclosure inside a card (Credits & tags "More details") is not a section.
+        .filter((node) => node.tagName !== "SUMMARY" || !node.closest("section"))
+        .map((node) => ({ name: node.textContent ?? "", y: node.getBoundingClientRect().top }))
+        .sort((a, b) => a.y - b.y)
+        .map((entry) => entry.name)
+    );
   });
 }
 
@@ -123,10 +132,13 @@ test.describe("Track detail layout", () => {
 
     await expect(rail.getByRole("heading", { level: 2 })).toHaveText([
       "Your history",
-      "Details",
+      "Release",
+      "Credits & tags",
       "In your playlists",
     ]);
-    const fileInfo = rail.locator("details");
+    await expect(page.getByRole("heading", { name: "Details" })).toHaveCount(0);
+
+    const fileInfo = rail.locator("details", { hasText: "File info" });
     await expect(fileInfo.locator("summary")).toHaveText("File info");
     await expect(fileInfo).not.toHaveAttribute("open");
     await expect(fileInfo.getByText(/MP3 · 320 kbps/)).toBeHidden();
@@ -143,6 +155,14 @@ test.describe("Track detail layout", () => {
     const firstRail = columns.indexOf("rail");
     expect(columns.slice(0, firstRail).every((column) => column === "main")).toBe(true);
     expect(columns.slice(firstRail).every((column) => column === "rail")).toBe(true);
+
+    // ISRC sits in a closed "More details" disclosure that the keyboard opens.
+    const moreDetails = rail.locator("details", { hasText: "More details" });
+    await expect(moreDetails).not.toHaveAttribute("open");
+    await moreDetails.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(moreDetails).toHaveAttribute("open");
+    await expect(moreDetails.getByText("USLAY0000001")).toBeVisible();
   });
 
   test("mobile stacks sections in the agreed order with a centred header", async ({
@@ -161,7 +181,8 @@ test.describe("Track detail layout", () => {
     expect(await visibleSections(page)).toEqual([
       "Your history",
       "Lyrics",
-      "Details",
+      "Release",
+      "Credits & tags",
       `More from ${artist}`,
       "In your playlists",
       "File info",
@@ -194,7 +215,7 @@ test.describe("Track detail layout", () => {
     const viewportWidth = page.viewportSize()!.width;
     expect(Math.abs(coverBox.x + coverBox.width / 2 - viewportWidth / 2)).toBeLessThan(2);
 
-    const fileInfo = page.locator("details:visible");
+    const fileInfo = page.locator("details:visible", { hasText: "File info" });
     await expect(fileInfo).toHaveCount(1);
     await expect(fileInfo).not.toHaveAttribute("open");
 
