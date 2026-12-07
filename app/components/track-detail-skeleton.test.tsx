@@ -122,14 +122,18 @@ describe("track detail skeleton", () => {
     expect(skeleton.querySelector(".animate-spin")).toBeNull();
     expect(skeleton).not.toHaveTextContent(/still loading/i);
     // The previous page stays mounted but hidden; navigation stays outside the replaced region.
-    expect(screen.getByText("Album page").closest(".hidden")).not.toBeNull();
+    const previousPage = screen.getByText("Album page").closest("[inert]");
+    expect(previousPage).toHaveClass("invisible");
+    expect(previousPage).toHaveAttribute("aria-hidden", "true");
+    // The window never scrolls, so a cancelled load leaves the previous page's position alone.
+    expect(window.scrollTo).not.toHaveBeenCalled();
     expect(skeleton.contains(screen.getByRole("link", { name: "Search" }))).toBe(false);
 
     pending.resolve({ title: "Real Song" });
 
     expect(await screen.findByRole("heading", { level: 1, name: "Real Song" })).toBeVisible();
     expect(screen.queryByRole("status", { name: "Loading track" })).toBeNull();
-    expect(container.querySelector(".hidden")).toBeNull();
+    expect(container.querySelector("[inert], .invisible")).toBeNull();
   });
 
   test("a missing track ends on its error page, not on the skeleton", async () => {

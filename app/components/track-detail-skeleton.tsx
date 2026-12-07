@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { type Navigation, useLocation, useNavigation } from "react-router";
 import { Skeleton } from "#app/components/ui/skeleton.tsx";
 
@@ -65,12 +65,6 @@ function FactCards() {
  * loader runs. Static shapes only: no spinner, nothing focusable.
  */
 export function TrackDetailSkeleton() {
-  // The previous page's scroll position is saved before this renders, so back navigation still
-  // restores it; the skeleton itself starts at the top like the page it stands in for.
-  useLayoutEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
-
   return (
     <div
       className="container flex min-h-[400px] flex-1 px-0 pb-12"
@@ -122,16 +116,54 @@ export function TrackDetailSkeleton() {
 
 /**
  * Wraps the shell outlet: while a track detail page loads, the current page is hidden (kept
- * mounted, so a cancelled navigation keeps its state) and the skeleton shows in its place.
+ * mounted and laid out, so a cancelled navigation keeps its state) and the skeleton is laid over
+ * it at the top of the viewport.
+ *
+ * The window never scrolls here. React Router saves the committed page's scroll position from
+ * `window.scrollY` at the start of every navigation, including one that cancels this load (Back,
+ * or another link), so moving or shortening the document would make the page restore at the top.
+ * `visibility: hidden` keeps its height; `inert` keeps it out of focus and the accessibility tree.
  */
 export function TrackDetailPendingOutlet({ children }: { children: ReactNode }) {
   const navigation = useNavigation();
   const location = useLocation();
   const pending = isTrackDetailPending(navigation, location.pathname);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const skeletonRef = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState<{ top: number; minHeight: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!pending) {
+      setPlacement(null);
+      return;
+    }
+    const container = containerRef.current;
+    const skeleton = skeletonRef.current;
+    if (!container || !skeleton) return;
+    // Start where the viewport is, never above the content area.
+    const top = Math.max(0, -container.getBoundingClientRect().top);
+    // Grow (never shrink) the area so the skeleton does not run over the footer.
+    setPlacement({ top, minHeight: top + skeleton.offsetHeight });
+  }, [pending]);
+
   return (
-    <>
-      <div className={pending ? "hidden" : "contents"}>{children}</div>
-      {pending ? <TrackDetailSkeleton /> : null}
-    </>
+    <div
+      ref={containerRef}
+      className={pending ? "relative" : "contents"}
+      style={pending && placement ? { minHeight: placement.minHeight } : undefined}
+    >
+      <div
+        className={pending ? "invisible contents" : "contents"}
+        aria-hidden={pending || undefined}
+        inert={pending || undefined}
+      >
+        {children}
+      </div>
+      {pending ? (
+        <div ref={skeletonRef} className="absolute inset-x-0" style={{ top: placement?.top ?? 0 }}>
+          <TrackDetailSkeleton />
+        </div>
+      ) : null}
+    </div>
   );
 }
