@@ -1,11 +1,10 @@
 import { invariantResponse } from "@epic-web/invariant";
-import { Img } from "openimg/react";
-import { type LoaderFunctionArgs, Form, Link, useLoaderData } from "react-router";
+import { type LoaderFunctionArgs, Link, useLoaderData } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
 import { HomeRecentTrackCard } from "#app/components/home/home-recent-track-card.tsx";
-import { Spacer } from "#app/components/spacer.tsx";
+import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
 import { Button } from "#app/components/ui/button.tsx";
-import { Icon } from "#app/components/ui/icon.tsx";
+import { toast } from "#app/components/ui/use-toast.ts";
 import {
   getHeavyRotationTracks,
   getProfileStats,
@@ -16,10 +15,17 @@ import { getRecentlyPlayedTracks } from "#app/features/recently-played/recently-
 import { getUserIdOrNull } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { getProfilePrivacy } from "#app/utils/profile-privacy.server.ts";
-import { getUserImgSrc } from "#app/utils/misc.tsx";
+import { cn, getUserImgSrc } from "#app/utils/misc.tsx";
 import { isPlayableTrack } from "#app/utils/playable-track.ts";
 import { useOptionalUser } from "#app/utils/user.ts";
 import { type Route } from "./+types/$username.ts";
+
+// Fixed locale and time zone so server and client render the same "Month YYYY".
+const joinedFormat = new Intl.DateTimeFormat("en-US", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
 export async function loader({ params, request }: LoaderFunctionArgs) {
   const user = await prisma.user.findFirst({
@@ -27,6 +33,7 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
       id: true,
       name: true,
       username: true,
+      bio: true,
       createdAt: true,
       image: { select: { id: true, objectKey: true } },
     },
@@ -77,7 +84,7 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
 
   return {
     user,
-    userJoinedDisplay: user.createdAt.toLocaleDateString(),
+    userJoinedDisplay: joinedFormat.format(user.createdAt),
     ...(topTracks ? { topTracks } : {}),
     ...(topArtists ? { topArtists } : {}),
     ...(totals ? { totals } : {}),
@@ -102,14 +109,91 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
 function formatListeningTime(seconds: number) {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
+  if (hours > 0) return `${hours} h ${minutes} min`;
+  return `${minutes} min`;
 }
 
-function HiddenPlaceholder({ label }: { label: string }) {
+function formatTrackCount(count: number) {
+  return `${count} ${count === 1 ? "track" : "tracks"}`;
+}
+
+const factLabel = "text-sm font-medium text-muted-foreground";
+
+/** Placeholder the owner sees in place of a block hidden from visitors. */
+function HiddenSection({ title, className }: { title: string; className?: string }) {
   return (
-    <section className="text-muted-foreground w-full rounded-2xl border border-dashed p-4 text-center text-sm">
-      {label}: hidden from visitors
+    <section className={className}>
+      <h2 className="heading-section mb-4">{title}</h2>
+      <p className="text-sm text-muted-foreground">Hidden from visitors.</p>
+    </section>
+  );
+}
+
+type Totals = { plays: number; librarySize: number; listeningTimeSeconds: number };
+
+/**
+ * Listening totals, rendered twice: a three-column row under the header below `md`
+ * (`variant="row"`) and a section in the rail from `md` (`variant="rail"`). The hidden
+ * copy is removed with `display: none`, never a JavaScript viewport check.
+ */
+function ListeningTotals({
+  totals,
+  hidden,
+  listeningSince,
+  variant,
+  className,
+}: {
+  totals: Totals | null;
+  hidden: boolean;
+  listeningSince: string;
+  variant: "row" | "rail";
+  className?: string;
+}) {
+  if (!totals) {
+    return hidden ? <HiddenSection title="Listening" className={className} /> : null;
+  }
+  if (variant === "row") {
+    return (
+      <section className={className}>
+        <h2 className="sr-only">Listening</h2>
+        <dl className="grid grid-cols-3 gap-2 border-y py-4">
+          <div className="min-w-0">
+            <dt className={factLabel}>Plays</dt>
+            <dd className="text-base">{totals.plays}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={factLabel}>Listening</dt>
+            <dd className="text-base">{formatListeningTime(totals.listeningTimeSeconds)}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={factLabel}>Library</dt>
+            <dd className="text-base">{formatTrackCount(totals.librarySize)}</dd>
+          </div>
+        </dl>
+      </section>
+    );
+  }
+  return (
+    <section className={className}>
+      <h2 className="heading-section mb-4">Listening</h2>
+      <dl className="grid grid-cols-2 gap-4">
+        <div>
+          <dt className={factLabel}>Completed plays</dt>
+          <dd className="text-base">{totals.plays}</dd>
+        </div>
+        <div>
+          <dt className={factLabel}>Listening time</dt>
+          <dd className="text-base">{formatListeningTime(totals.listeningTimeSeconds)}</dd>
+        </div>
+        <div>
+          <dt className={factLabel}>Library</dt>
+          <dd className="text-base">{formatTrackCount(totals.librarySize)}</dd>
+        </div>
+        <div>
+          <dt className={factLabel}>Listening since</dt>
+          <dd className="text-base">{listeningSince}</dd>
+        </div>
+      </dl>
     </section>
   );
 }
@@ -135,7 +219,7 @@ function TrackCardGrid({ tracks }: { tracks: CardTrack[] }) {
   );
 }
 
-const cardClassName = "bg-muted rounded-3xl p-6";
+const headerButtonClass = "h-11 md:h-10";
 
 export default function ProfileRoute() {
   const data = useLoaderData<typeof loader>();
@@ -144,168 +228,202 @@ export default function ProfileRoute() {
   const loggedInUser = useOptionalUser();
   const isLoggedInUser = user.id === loggedInUser?.id;
 
+  const copyProfileLink = async () => {
+    const url = `${window.location.origin}/users/${user.username}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast({ description: "Link copied.", variant: "success" });
+    } catch {
+      toast({ description: "Couldn't copy the link. Try again.", variant: "destructive" });
+    }
+  };
+
+  // Totals show under the same condition as before: data present and any value above zero.
+  const totals =
+    data.totals &&
+    (data.totals.plays > 0 || data.totals.librarySize > 0 || data.totals.listeningTimeSeconds > 0)
+      ? data.totals
+      : null;
+  const totalsHidden = Boolean(data.hiddenBlocks?.totals);
+  const hasRail = Boolean(totals) || totalsHidden;
+
+  const hasTopTracks = Boolean(data.topTracks && data.topTracks.length > 0);
+  const hasTopArtists = Boolean(data.topArtists && data.topArtists.length > 0);
+  const hasHeavyRotation = Boolean(data.heavyRotation && data.heavyRotation.length > 0);
+  const hasRecentlyPlayed = Boolean(data.recentlyPlayed && data.recentlyPlayed.length > 0);
+  const hasPlaylists = Boolean(data.playlists && data.playlists.length > 0);
+  const hidden = data.hiddenBlocks;
+  const hasMainContent =
+    hasTopTracks ||
+    hasTopArtists ||
+    hasHeavyRotation ||
+    hasRecentlyPlayed ||
+    hasPlaylists ||
+    Boolean(
+      hidden &&
+      (hidden.mostPlayed || hidden.topArtists || hidden.recentlyPlayed || hidden.playlists),
+    );
+  // The rail column only exists when both sides have something at md and up.
+  const hasTwoColumns = hasRail && hasMainContent;
+
   return (
-    <div className="container mt-36 mb-48 flex flex-col items-center justify-center">
-      <Spacer size="4xs" />
-
-      <div className="bg-muted container flex flex-col items-center rounded-3xl p-12">
-        <div className="relative w-52">
-          <div className="absolute -top-40">
-            <div className="relative">
-              <Img
-                src={getUserImgSrc(data.user.image?.objectKey)}
-                alt={userDisplayName}
-                className="size-52 rounded-full object-cover"
-                width={832}
-                height={832}
-              />
-            </div>
-          </div>
-        </div>
-
-        <Spacer size="sm" />
-
-        <div className="flex w-full flex-col items-center">
-          <div className="flex flex-wrap items-center justify-center gap-4">
-            <h1 className="text-h2 text-center">{userDisplayName}</h1>
-          </div>
-          <p className="text-muted-foreground mt-2 text-center">Joined {data.userJoinedDisplay}</p>
-
-          {data.totals &&
-          (data.totals.plays > 0 ||
-            data.totals.librarySize > 0 ||
-            data.totals.listeningTimeSeconds > 0) ? (
-            <dl className="mt-6 flex flex-wrap justify-center gap-8">
-              <div className="text-center">
-                <dt className="text-muted-foreground text-sm">Completed plays</dt>
-                <dd className="text-h3">{data.totals.plays}</dd>
-              </div>
-              <div className="text-center">
-                <dt className="text-muted-foreground text-sm">Library size</dt>
-                <dd className="text-h3">{data.totals.librarySize}</dd>
-              </div>
-              <div className="text-center">
-                <dt className="text-muted-foreground text-sm">Listening time</dt>
-                <dd className="text-h3">{formatListeningTime(data.totals.listeningTimeSeconds)}</dd>
-              </div>
-            </dl>
-          ) : data.hiddenBlocks?.totals ? (
-            <div className="mt-6 w-full max-w-md">
-              <HiddenPlaceholder label="Totals" />
-            </div>
-          ) : null}
-
-          {isLoggedInUser && (
-            <Form action="/logout" method="POST" className="mt-3">
-              <Button type="submit" variant="link" size="pill">
-                <Icon name="exit" className="scale-125 max-md:scale-150">
-                  Logout
-                </Icon>
-              </Button>
-            </Form>
-          )}
-          {isLoggedInUser && (
-            <div className="mt-10 flex gap-4">
-              <Button asChild>
+    <div className="py-8">
+      <MusicEntityHeader
+        label="Listener"
+        title={userDisplayName}
+        centerOnMobile
+        imageShape="circle"
+        imageUrl={getUserImgSrc(user.image?.objectKey)}
+        // The name is the <h1> beside it: the photo adds nothing for screen readers.
+        imageAlt=""
+        // Generated covers are for music only: the default avatar is a transparent PNG, so
+        // drop the generated layer under it and show the photo on a muted circle instead.
+        imageClassName="h-28 w-28 bg-muted md:h-48 md:w-48 [&>img:first-child]:hidden"
+        metadata={
+          <p className="text-sm text-muted-foreground">
+            @{user.username} · Joined {data.userJoinedDisplay}
+          </p>
+        }
+        description={user.bio}
+        actions={
+          <div className="flex flex-wrap justify-center gap-2 md:justify-start">
+            {isLoggedInUser ? (
+              <Button variant="outline" asChild className={headerButtonClass}>
                 <Link to="/settings/profile" prefetch="intent">
                   Edit profile
                 </Link>
               </Button>
-            </div>
-          )}
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              className={headerButtonClass}
+              onClick={() => void copyProfileLink()}
+            >
+              Copy profile link
+            </Button>
+          </div>
+        }
+      />
+
+      <ListeningTotals
+        totals={totals}
+        hidden={totalsHidden}
+        listeningSince={data.userJoinedDisplay}
+        variant="row"
+        className="mb-8 md:hidden"
+      />
+
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-10",
+          hasTwoColumns && "md:grid-cols-[minmax(0,1fr)_340px]",
+          // The main column is empty at md and up: drop the gap above the full-width rail.
+          !hasMainContent && "md:gap-0",
+        )}
+      >
+        <div className="flex min-w-0 flex-col gap-10">
+          {data.topTracks && hasTopTracks ? (
+            <section aria-labelledby="top-tracks-heading">
+              <h2 id="top-tracks-heading" className="heading-section mb-4">
+                Top tracks
+              </h2>
+              <ol className="flex flex-col gap-2">
+                {data.topTracks.map((row, index) => (
+                  <li key={row.track.id} className="flex items-baseline gap-3">
+                    <span className="w-6 text-right text-muted-foreground">{index + 1}</span>
+                    <span className="font-medium">{row.track.title}</span>
+                    <span className="text-muted-foreground">{row.track.artist.name}</span>
+                    <span className="ml-auto text-muted-foreground">
+                      {row.count} {row.count === 1 ? "play" : "plays"}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : hidden?.mostPlayed ? (
+            <HiddenSection title="Top tracks" />
+          ) : null}
+
+          {data.topArtists && hasTopArtists ? (
+            <section aria-labelledby="top-artists-heading">
+              <h2 id="top-artists-heading" className="heading-section mb-4">
+                Top artists
+              </h2>
+              <ol className="flex flex-col gap-2">
+                {data.topArtists.map((row, index) => (
+                  <li key={row.artist.id} className="flex items-baseline gap-3">
+                    <span className="w-6 text-right text-muted-foreground">{index + 1}</span>
+                    <span className="font-medium">{row.artist.name}</span>
+                    <span className="ml-auto text-muted-foreground">
+                      {row.count} {row.count === 1 ? "play" : "plays"}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : hidden?.topArtists ? (
+            <HiddenSection title="Top artists" />
+          ) : null}
+
+          {data.heavyRotation && hasHeavyRotation ? (
+            <section aria-labelledby="heavy-rotation-heading">
+              <h2 id="heavy-rotation-heading" className="heading-section mb-4">
+                Heavy rotation
+              </h2>
+              <TrackCardGrid tracks={data.heavyRotation.map((item) => item.track as CardTrack)} />
+            </section>
+          ) : hidden?.mostPlayed ? (
+            <HiddenSection title="Heavy rotation" />
+          ) : null}
+
+          {data.recentlyPlayed && hasRecentlyPlayed ? (
+            <section aria-labelledby="recently-played-heading">
+              <h2 id="recently-played-heading" className="heading-section mb-4">
+                Recently played
+              </h2>
+              <TrackCardGrid tracks={data.recentlyPlayed.map((item) => item.track as CardTrack)} />
+            </section>
+          ) : hidden?.recentlyPlayed ? (
+            <HiddenSection title="Recently played" />
+          ) : null}
+
+          {data.playlists && hasPlaylists ? (
+            <section aria-labelledby="playlists-heading">
+              <h2 id="playlists-heading" className="heading-section mb-4">
+                Playlists
+              </h2>
+              <ul className="flex flex-col gap-2">
+                {data.playlists.map((playlist) => (
+                  <li key={playlist.id} className="flex items-baseline gap-3">
+                    <Link
+                      to={`/playlists/${playlist.id}`}
+                      prefetch="intent"
+                      className="font-medium hover:underline"
+                    >
+                      {playlist.title}
+                    </Link>
+                    <span className="ml-auto text-muted-foreground">
+                      {formatTrackCount(playlist.trackCount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : hidden?.playlists ? (
+            <HiddenSection title="Playlists" />
+          ) : null}
         </div>
-      </div>
 
-      <div className="mt-10 grid w-full grid-cols-1 gap-8 md:grid-cols-2">
-        {data.topTracks && data.topTracks.length > 0 ? (
-          <section aria-labelledby="top-tracks-heading" className={cardClassName}>
-            <h2 id="top-tracks-heading" className="text-h4 mb-3">
-              Top tracks
-            </h2>
-            <ol className="flex flex-col gap-2">
-              {data.topTracks.map((row, index) => (
-                <li key={row.track.id} className="flex items-baseline gap-3">
-                  <span className="text-muted-foreground w-6 text-right">{index + 1}</span>
-                  <span className="font-medium">{row.track.title}</span>
-                  <span className="text-muted-foreground">{row.track.artist.name}</span>
-                  <span className="text-muted-foreground ml-auto">
-                    {row.count} {row.count === 1 ? "play" : "plays"}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </section>
-        ) : data.hiddenBlocks?.mostPlayed ? (
-          <HiddenPlaceholder label="Top tracks" />
-        ) : null}
-
-        {data.topArtists && data.topArtists.length > 0 ? (
-          <section aria-labelledby="top-artists-heading" className={cardClassName}>
-            <h2 id="top-artists-heading" className="text-h4 mb-3">
-              Top artists
-            </h2>
-            <ol className="flex flex-col gap-2">
-              {data.topArtists.map((row, index) => (
-                <li key={row.artist.id} className="flex items-baseline gap-3">
-                  <span className="text-muted-foreground w-6 text-right">{index + 1}</span>
-                  <span className="font-medium">{row.artist.name}</span>
-                  <span className="text-muted-foreground ml-auto">
-                    {row.count} {row.count === 1 ? "play" : "plays"}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </section>
-        ) : data.hiddenBlocks?.topArtists ? (
-          <HiddenPlaceholder label="Top artists" />
-        ) : null}
-
-        {data.heavyRotation && data.heavyRotation.length > 0 ? (
-          <section aria-labelledby="heavy-rotation-heading" className={cardClassName}>
-            <h2 id="heavy-rotation-heading" className="text-h4 mb-3">
-              Heavy rotation
-            </h2>
-            <TrackCardGrid tracks={data.heavyRotation.map((item) => item.track as CardTrack)} />
-          </section>
-        ) : data.hiddenBlocks?.mostPlayed ? (
-          <HiddenPlaceholder label="Heavy rotation" />
-        ) : null}
-
-        {data.recentlyPlayed && data.recentlyPlayed.length > 0 ? (
-          <section aria-labelledby="recently-played-heading" className={cardClassName}>
-            <h2 id="recently-played-heading" className="text-h4 mb-3">
-              Recently played
-            </h2>
-            <TrackCardGrid tracks={data.recentlyPlayed.map((item) => item.track as CardTrack)} />
-          </section>
-        ) : data.hiddenBlocks?.recentlyPlayed ? (
-          <HiddenPlaceholder label="Recently played" />
-        ) : null}
-
-        {data.playlists && data.playlists.length > 0 ? (
-          <section aria-labelledby="playlists-heading" className={cardClassName}>
-            <h2 id="playlists-heading" className="text-h4 mb-3">
-              Playlists
-            </h2>
-            <ul className="flex flex-col gap-2">
-              {data.playlists.map((playlist) => (
-                <li key={playlist.id} className="flex items-baseline gap-3">
-                  <Link
-                    to={`/playlists/${playlist.id}`}
-                    prefetch="intent"
-                    className="font-medium hover:underline"
-                  >
-                    {playlist.title}
-                  </Link>
-                  <span className="text-muted-foreground ml-auto">
-                    {playlist.trackCount} {playlist.trackCount === 1 ? "track" : "tracks"}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : data.hiddenBlocks?.playlists ? (
-          <HiddenPlaceholder label="Playlists" />
+        {hasRail ? (
+          <aside aria-label="Listening" className="hidden min-w-0 flex-col gap-8 md:flex">
+            <ListeningTotals
+              totals={totals}
+              hidden={totalsHidden}
+              listeningSince={data.userJoinedDisplay}
+              variant="rail"
+            />
+          </aside>
         ) : null}
       </div>
     </div>

@@ -36,7 +36,7 @@ Accepted
 
 - `User.bio String?`: optional plain text, at most **160** characters after trimming (`BIO_MAX_LENGTH`, `BioSchema`). An empty value is stored as `null`.
 - Edited as **About you** in the Account section of `/settings/profile` (`update-profile` intent). A value over the limit is rejected with a 400 and a field error on `bio`; nothing is saved.
-- Never rendered as HTML or with auto-linked anchors. It is not shown on the profile yet (a later story in epic #660). It is included in "Download your data" because that export includes the whole `User` row.
+- Never rendered as HTML or with auto-linked anchors. When it is set, the profile header shows it as plain text under the meta line. It is included in "Download your data" because that export includes the whole `User` row.
 
 ### Profile rework decisions (built by the later stories of epic #660)
 
@@ -69,6 +69,7 @@ From **ADR-044**:
 - "No time-range control on the profile".
 - "Visitors see the same cards but cannot play them".
 - The owner-placeholder model for hidden blocks.
+- "Public profile layout": the header card (`bg-muted rounded-3xl`), the sections grid, and Edit profile and logout in the header. Replaced by the shared entity header, a main column with a 340 px Listening rail, and no Logout on the profile (see [EXPERIENCE.md › Profile](../design/EXPERIENCE.md#profile)).
 
 They are replaced by the profile rework decisions above. Each takes effect when the story of epic #660 that builds it merges; until then the current behaviour stands.
 

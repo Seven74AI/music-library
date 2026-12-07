@@ -13,8 +13,12 @@ interface MusicEntityHeaderProps {
   metadata?: ReactNode;
   description?: string | null;
   className?: string;
-  /** Track page only: centre cover and text below `md` and switch to the row layout at `md`. */
+  /** Track page and profile: centre cover and text below `md` and switch to the row layout at `md`. */
   centerOnMobile?: boolean;
+  /** Overrides the default `h-48 w-48` image size (merged into the cover's classes). */
+  imageClassName?: string;
+  /** Rendered last in the text column, after the description. */
+  actions?: ReactNode;
 }
 
 export function MusicEntityHeader({
@@ -28,6 +32,8 @@ export function MusicEntityHeader({
   description,
   className,
   centerOnMobile = false,
+  imageClassName,
+  actions,
 }: MusicEntityHeaderProps) {
   return (
     <div
@@ -44,7 +50,11 @@ export function MusicEntityHeader({
         alt={imageAlt ?? title}
         radius="grid"
         loading="eager"
-        className={cn("h-48 w-48 shadow-lg", imageShape === "circle" && "rounded-full")}
+        className={cn(
+          "h-48 w-48 shadow-lg",
+          imageShape === "circle" && "rounded-full",
+          imageClassName,
+        )}
       />
       <div className={cn("flex min-w-0 flex-1 flex-col gap-1", centerOnMobile && "w-full")}>
         <p className="text-sm font-medium text-muted-foreground">{label}</p>
@@ -53,6 +63,7 @@ export function MusicEntityHeader({
         {description ? (
           <p className="mt-2 max-w-prose text-sm text-muted-foreground">{description}</p>
         ) : null}
+        {actions ? <div className="mt-4">{actions}</div> : null}
       </div>
     </div>
   );
