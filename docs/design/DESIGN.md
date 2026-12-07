@@ -206,7 +206,7 @@ shadcn shadows are inherited. Three additions: the mobile mini player, the full-
 
 ## Shapes
 
-The shadcn radius (0.5rem) is inherited for controls and cards. Covers scale their radius with their size: `{rounded.cover-sm}` in lists, `{rounded.cover-md}` in grids, `{rounded.cover-lg}` in the full player. The mobile mini player uses `{rounded.card-player}`, bottom sheets `{rounded.sheet}` on their top corners. Pills (`{rounded.full}`) are kept for search and toggle chips.
+The shadcn radius (0.5rem) is inherited for controls and cards. Covers scale their radius with their size: `{rounded.cover-sm}` in lists, `{rounded.cover-md}` in grids, `{rounded.cover-lg}` in the full player. The mobile mini player uses `{rounded.card-player}`, bottom sheets `{rounded.sheet}` on their top corners. Pills (`{rounded.full}`) are kept for search and toggle chips, and as neutral slate pills (`secondary-foreground` text on `secondary`, never indigo) for genre chips and Available-as badges.
 
 ## Components
 

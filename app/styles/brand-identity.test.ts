@@ -25,8 +25,33 @@ function luminance(hex: string) {
 }
 
 function contrast(a: string, b: string) {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return contrastOfLuminances(luminance(a), luminance(b));
+}
+
+function contrastOfLuminances(a: number, b: number) {
+  const [hi, lo] = [a, b].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
+}
+
+/** Relative luminance of an `oklch(L% C H)` token, via OKLab to linear sRGB (clamped). */
+function oklchLuminance(scope: string, name: string) {
+  const match = new RegExp(`--${name}:\\s*oklch\\(([\\d.]+)%\\s+([\\d.]+)\\s+([\\d.]+)\\)`).exec(
+    scope,
+  );
+  if (!match) throw new Error(`missing oklch --${name}`);
+  const lightness = Number(match[1]) / 100;
+  const chroma = Number(match[2]);
+  const hue = (Number(match[3]) * Math.PI) / 180;
+  const a = chroma * Math.cos(hue);
+  const b = chroma * Math.sin(hue);
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const clamp = (value: number) => Math.min(1, Math.max(0, value));
+  const red = clamp(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+  const green = clamp(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+  const blue = clamp(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
 test("indigo identity: tokens meet contrast in both themes and the heading font is self-hosted", () => {
@@ -72,4 +97,16 @@ test("indigo identity: tokens meet contrast in both themes and the heading font 
     expect(fs.existsSync(path.resolve(import.meta.dirname, url!))).toBe(true);
   }
   expect(css).not.toContain("fonts.googleapis.com");
+});
+
+test("neutral slate pills (genre chips, badges) keep text contrast in both themes", () => {
+  const light = block(/:root\s*\{[\s\S]*?\n\}/);
+  const dark = block(/\n\.dark\s*\{[\s\S]*?\n\}/);
+  for (const scope of [light, dark]) {
+    const ratio = contrastOfLuminances(
+      oklchLuminance(scope, "secondary-foreground"),
+      oklchLuminance(scope, "secondary"),
+    );
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  }
 });
