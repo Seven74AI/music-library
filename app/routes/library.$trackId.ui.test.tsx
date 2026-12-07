@@ -148,6 +148,8 @@ type LoaderData = {
   hasAudioFile?: boolean;
   karaokeVersionId?: string | null;
   hasCurrentKaraoke?: boolean;
+  canSingKaraoke?: boolean;
+  karaokeBlockedReason?: string | null;
   playlists: Array<{
     id: string;
     title: string;
@@ -284,7 +286,11 @@ function renderTrack(
   data: LoaderData = makeData(),
   {
     libraryAction = () => ({ status: "success" }),
-  }: { libraryAction?: (args: { request: Request }) => unknown } = {},
+    startRoomAction = () => ({ success: true, code: "ROOM42" }),
+  }: {
+    libraryAction?: (args: { request: Request }) => unknown;
+    startRoomAction?: (args: { request: Request }) => unknown;
+  } = {},
 ) {
   const router = createMemoryRouter(
     [
@@ -304,10 +310,12 @@ function renderTrack(
       { path: "/resources/track-library", action: libraryAction },
       { path: "/api/curator/notes", loader: () => ({ notes: [] }) },
       { path: "/library/:trackId/karaoke/:versionId", element: <div>Karaoke page</div> },
+      { path: "/resources/karaoke/start-room", action: startRoomAction },
+      { path: "/rooms/:code", element: <div>Karaoke room</div> },
     ],
     { initialEntries: [`/library/${data.track.id}`] },
   );
-  return render(<RouterProvider router={router} />);
+  return { router, ...render(<RouterProvider router={router} />) };
 }
 
 beforeEach(() => {
@@ -1113,6 +1121,8 @@ test("desktop More actions offers New karaoke version, not New version", async (
   renderTrack(makeData({ karaokeVersionId: "kv-1" }));
 
   await user.click(screen.getByRole("button", { name: "More actions" }));
+  // Only a ready current version with a video can be sung.
+  expect(screen.queryByRole("menuitem", { name: "Sing" })).not.toBeInTheDocument();
   expect(screen.getByRole("menuitem", { name: "New karaoke version" })).toHaveAttribute(
     "href",
     "/library/track-1/karaoke/new",
@@ -1122,12 +1132,35 @@ test("desktop More actions offers New karaoke version, not New version", async (
       .getByRole("menuitem", { name: "New karaoke version" })
       .querySelector("use")
       ?.getAttribute("href"),
-  ).toContain("#microphone");
+  ).toContain("#plus");
   expect(screen.getByRole("menuitem", { name: "Edit karaoke" })).toHaveAttribute(
     "href",
     "/library/track-1/karaoke/kv-1",
   );
   expect(screen.queryByRole("menuitem", { name: "New version" })).not.toBeInTheDocument();
+});
+
+test("with no karaoke versions, the Karaoke group holds only New karaoke version", async () => {
+  const user = userEvent.setup();
+  renderTrack(
+    makeData({
+      hasCurrentKaraoke: false,
+      karaokeVersionId: null,
+      canSingKaraoke: false,
+      karaokeBlockedReason: null,
+    }),
+  );
+
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const group = within(screen.getByRole("menu"))
+    .getByText("Karaoke")
+    .closest("[role='group']") as HTMLElement;
+  expect(
+    within(group)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent),
+  ).toEqual(["New karaoke version"]);
+  expect(within(group).queryByText(/Can't sing yet/)).not.toBeInTheDocument();
 });
 
 test("mobile More actions opens a sheet grouped as Queue, Save, Karaoke and Help", async () => {
@@ -1174,7 +1207,7 @@ test("mobile More actions opens a sheet grouped as Queue, Save, Karaoke and Help
       .getByRole("link", { name: "New karaoke version" })
       .querySelector("use")
       ?.getAttribute("href"),
-  ).toContain("#microphone");
+  ).toContain("#plus");
 
   await user.click(within(sheet).getByRole("button", { name: "Play next" }));
   expect(player.playNextTrack).toHaveBeenCalledWith(expect.objectContaining({ id: "track-1" }));
@@ -1278,16 +1311,19 @@ function headerColumn() {
   return screen.getByRole("heading", { level: 1 }).parentElement!;
 }
 
-/** Visible badge text and accessible name of each link in an Available-as list. */
+/** Visible text and accessible name of each badge (link or button) in an Available-as list. */
 function badges(list: HTMLElement) {
-  return within(list)
-    .getAllByRole("link")
-    .map((link) => [link.textContent, link.getAttribute("aria-label")]);
+  return [...list.querySelectorAll("a, button")].map((badge) => [
+    badge.textContent,
+    badge.getAttribute("aria-label"),
+  ]);
 }
 
 test("Available-as badges link to karaoke, lyrics and the source in the header and the mobile column", async () => {
   const user = userEvent.setup();
-  renderTrack(makeData({ hasCurrentKaraoke: true, karaokeVersionId: "kv-1" }));
+  renderTrack(
+    makeData({ hasCurrentKaraoke: true, karaokeVersionId: "kv-1", canSingKaraoke: true }),
+  );
 
   // Desktop copy: in the header, after the meta lines and before the action row.
   const header = headerColumn();
@@ -1298,13 +1334,12 @@ test("Available-as badges link to karaoke, lyrics and the source in the header a
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(badges(desktop)).toEqual([
-    ["Karaoke", "Open karaoke"],
+    ["Karaoke", "Sing Midnight City"],
     ["Lyrics", "Go to lyrics"],
     ["From YouTube", "Open on YouTube"],
   ]);
 
-  const karaoke = within(desktop).getByRole("link", { name: "Open karaoke" });
-  expect(karaoke).toHaveAttribute("href", "/karaoke");
+  const karaoke = within(desktop).getByRole("button", { name: "Sing Midnight City" });
   const source = within(desktop).getByRole("link", { name: "Open on YouTube" });
   expect(source).toHaveAttribute("href", "https://youtube.com/watch?v=abc");
   expect(source).toHaveAttribute("target", "_blank");
@@ -1313,7 +1348,7 @@ test("Available-as badges link to karaoke, lyrics and the source in the header a
   expect(lyricsLink).toHaveAttribute("href", "#track-lyrics");
 
   // Neutral slate pills, never indigo; icons hidden; 44 px hit area on coarse pointers.
-  for (const link of within(desktop).getAllByRole("link")) {
+  for (const link of desktop.querySelectorAll("a, button")) {
     expect(link).toHaveClass(
       "rounded-full",
       "bg-secondary",
@@ -1374,17 +1409,175 @@ test("each Available-as badge shows only when true, and the row only when one is
   ]);
   lyricsOnly.unmount();
 
-  // Source without a service name; karaoke without lyrics.
+  // Source without a service name; a current karaoke version without a video (it cannot be
+  // sung, so the badge leads to the editor), and no lyrics.
   renderTrack(
     makeData({
       hasCurrentKaraoke: true,
+      karaokeVersionId: "kv-1",
+      canSingKaraoke: false,
+      karaokeBlockedReason: "No video",
       track: { ...makeData().track, lyrics: null, service: null },
     }),
   );
   expect(badges(within(headerColumn()).getByRole("list", { name: "Available as" }))).toEqual([
-    ["Karaoke", "Open karaoke"],
+    ["Karaoke", "Edit karaoke for Midnight City"],
     ["Source", "Open source"],
   ]);
+  expect(
+    within(headerColumn()).getByRole("link", { name: "Edit karaoke for Midnight City" }),
+  ).toHaveAttribute("href", "/library/track-1/karaoke/kv-1");
+});
+
+const singable = {
+  hasCurrentKaraoke: true,
+  karaokeVersionId: "kv-1",
+  canSingKaraoke: true,
+  karaokeBlockedReason: null,
+} as const;
+
+test("the Karaoke badge sings the track: it starts a room with the track and opens it", async () => {
+  const user = userEvent.setup();
+  let release: () => void = () => {};
+  const posted: Array<FormDataEntryValue | null> = [];
+  const { router } = renderTrack(makeData(singable), {
+    startRoomAction: async ({ request }) => {
+      posted.push((await request.formData()).get("trackId"));
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { success: true, code: "ROOM42" };
+    },
+  });
+
+  const badge = within(headerColumn()).getByRole("button", { name: "Sing Midnight City" });
+  await user.click(badge);
+  // No double submit while the room is starting, from the badge or ⋯ › Sing.
+  await waitFor(() => expect(badge).toBeDisabled());
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  expect(screen.getByRole("menuitem", { name: "Starting…" })).toHaveAttribute("aria-disabled");
+  await user.keyboard("{Escape}");
+
+  act(() => release());
+  expect(await screen.findByText("Karaoke room")).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/rooms/ROOM42");
+  expect(posted).toEqual(["track-1"]);
+  expect(toast).not.toHaveBeenCalled();
+});
+
+test("⋯ › Sing leads the Karaoke group on desktop and in the mobile sheet and opens the room", async () => {
+  const user = userEvent.setup();
+  const desktop = renderTrack(makeData(singable));
+
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const menu = screen.getByRole("menu");
+  const karaokeItems = within(menu)
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent)
+    .filter((name) => ["Sing", "Edit karaoke", "New karaoke version"].includes(name ?? ""));
+  expect(karaokeItems).toEqual(["Sing", "Edit karaoke", "New karaoke version"]);
+  expect(
+    within(menu).getByRole("menuitem", { name: "Sing" }).querySelector("use")?.getAttribute("href"),
+  ).toContain("#microphone");
+  await user.click(within(menu).getByRole("menuitem", { name: "Sing" }));
+  expect(await screen.findByText("Karaoke room")).toBeInTheDocument();
+  expect(desktop.router.state.location.pathname).toBe("/rooms/ROOM42");
+  desktop.unmount();
+
+  viewport.mobile = true;
+  const mobile = renderTrack(makeData(singable));
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const sheet = await screen.findByRole("dialog", { name: "Track actions" });
+  const group = within(sheet).getByRole("group", { name: "Karaoke" });
+  expect([...group.querySelectorAll("button, a")].map((node) => node.textContent)).toEqual([
+    "Sing",
+    "Edit karaoke",
+    "New karaoke version",
+  ]);
+  await user.click(within(group).getByRole("button", { name: "Sing" }));
+  expect(await screen.findByText("Karaoke room")).toBeInTheDocument();
+  expect(mobile.router.state.location.pathname).toBe("/rooms/ROOM42");
+});
+
+test("a track that cannot be sung yet says why in ⋯ instead of offering Sing", async () => {
+  const user = userEvent.setup();
+  // Drafts only: no current version, so no badge; ⋯ explains and still opens the editor.
+  const drafts = renderTrack(
+    makeData({
+      hasCurrentKaraoke: false,
+      karaokeVersionId: "draft-1",
+      canSingKaraoke: false,
+      karaokeBlockedReason: "Draft",
+    }),
+  );
+  expect(screen.queryByRole("button", { name: /^Sing/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const menu = screen.getByRole("menu");
+  expect(within(menu).getByText(/Draft/)).toBeInTheDocument();
+  expect(within(menu).queryByRole("menuitem", { name: "Sing" })).not.toBeInTheDocument();
+  expect(within(menu).getByRole("menuitem", { name: "Edit karaoke" })).toHaveAttribute(
+    "href",
+    "/library/track-1/karaoke/draft-1",
+  );
+  // The reason line is text, not an action; then Edit karaoke and New karaoke version.
+  const karaokeGroup = within(menu).getByText("Karaoke").closest("[role='group']") as HTMLElement;
+  expect(karaokeGroup.textContent).toMatch(
+    /Can't sing yet: Draft.*Edit karaoke.*New karaoke version/,
+  );
+  expect(
+    within(karaokeGroup)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Edit karaoke", "New karaoke version"]);
+  drafts.unmount();
+
+  // Current version without a video, in the mobile sheet: reason, Edit, New, in that order.
+  viewport.mobile = true;
+  renderTrack(
+    makeData({
+      hasCurrentKaraoke: true,
+      karaokeVersionId: "kv-1",
+      canSingKaraoke: false,
+      karaokeBlockedReason: "No video",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  const sheet = await screen.findByRole("dialog", { name: "Track actions" });
+  const group = within(sheet).getByRole("group", { name: "Karaoke" });
+  const rows = [...group.querySelectorAll("p, button, a")].map((node) => node.textContent ?? "");
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toContain("No video");
+  expect(rows.slice(1)).toEqual(["Edit karaoke", "New karaoke version"]);
+  expect(within(group).queryByRole("button", { name: "Sing" })).not.toBeInTheDocument();
+  expect(group.querySelector("p")?.closest("button, a")).toBeNull();
+  expectNoExclamation();
+});
+
+test("a failed Sing says why in a toast, stays on the track and can be tried again", async () => {
+  const user = userEvent.setup();
+  let attempts = 0;
+  const { router } = renderTrack(makeData(singable), {
+    startRoomAction: () => {
+      attempts += 1;
+      return { success: false, error: "Server says no" };
+    },
+  });
+
+  const badge = within(headerColumn()).getByRole("button", { name: "Sing Midnight City" });
+  await user.click(badge);
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ variant: "destructive", description: "Server says no" }),
+    ),
+  );
+  expect(router.state.location.pathname).toBe("/library/track-1");
+  await waitFor(() => expect(badge).toBeEnabled());
+
+  // Trying again raises a second toast for the second failure.
+  await user.click(badge);
+  await waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
+  expect(attempts).toBe(2);
+  expect(router.state.location.pathname).toBe("/library/track-1");
 });
 
 const thirtyLines = Array.from({ length: 30 }, (_, i) => `Lyric line ${i + 1}`).join("\n");
