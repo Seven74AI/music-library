@@ -107,8 +107,8 @@
   --timeline-word-label: oklch(100% 0 0);
   --timeline-playhead: oklch(76.86% 0.1647 70.08);
 
-  /* Sung word and lead-in dots on the karaoke overlay (always over dark video). */
-  --karaoke-highlight: #fde047;
+  /* Sung word and lead-in dots on the karaoke overlay (always over dark video, so one value serves both themes). */
+  --karaoke-highlight: oklch(90.5% 0.182 98.1);
 }
 
 .dark {
@@ -153,8 +153,6 @@
   --timeline-word-b: oklch(71.8% 0.202 349.76);
   --timeline-word-label: oklch(13.71% 0.036 258.53);
   --timeline-playhead: oklch(82.8% 0.189 84.43);
-
-  --karaoke-highlight: #facc15;
 }
 
 @theme inline {

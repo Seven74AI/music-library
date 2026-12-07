@@ -118,6 +118,7 @@ export function KaraokeOverlay({
   const { hidden } = useKaraokeLyrics();
   const reducedMotion = useReducedMotion();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const hideButtonRef = useRef<HTMLButtonElement>(null);
   const getAudioElementRef = useRef(getAudioElement);
   getAudioElementRef.current = getAudioElement;
   // Read at track start only: a mid-song `hasReady` change must not refetch or hide.
@@ -205,7 +206,18 @@ export function KaraokeOverlay({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [shown]);
 
-  if (!snapshot || !shown) return null;
+  // Show lyrics unmounts the button the host pressed: give focus a home in the overlay.
+  useEffect(() => {
+    if (!shown) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) {
+      hideButtonRef.current?.focus();
+    }
+  }, [shown]);
+
+  // Stays mounted while a snapshot exists so the video keeps its buffer across
+  // hide/show and page changes; `hidden` takes it off screen.
+  if (!snapshot) return null;
 
   const lines = snapshot.lines;
   const view = frame?.view ?? null;
@@ -216,6 +228,7 @@ export function KaraokeOverlay({
   return (
     <div
       data-testid="karaoke-overlay"
+      hidden={!shown}
       role="region"
       aria-label="Karaoke lyrics"
       // Below the player chrome (z-50) so the host keeps play/pause/skip.
@@ -250,7 +263,7 @@ export function KaraokeOverlay({
       )}
       <div
         data-testid="karaoke-invite"
-        className="absolute top-4 left-4 z-10 flex items-center gap-3 rounded-xl bg-black/70 p-3 text-white"
+        className="absolute top-20 left-4 z-10 flex items-center md:top-4 gap-3 rounded-xl bg-black/70 p-3 text-white"
       >
         {showQr ? (
           <img
@@ -267,10 +280,11 @@ export function KaraokeOverlay({
       </div>
       <button
         type="button"
+        ref={hideButtonRef}
         data-testid="karaoke-hide"
         title="Hide lyrics"
         onClick={hideAndRestoreFocus}
-        className="absolute top-4 right-4 z-10 inline-flex min-h-11 items-center gap-2 rounded-full border-2 border-white/80 bg-black/80 px-5 py-2 text-base font-semibold text-white shadow-lg hover:bg-white hover:text-black focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none"
+        className="absolute top-4 right-4 z-10 inline-flex min-h-11 items-center gap-2 rounded-full border-2 border-white/80 bg-black/80 px-5 py-2 text-base font-semibold text-white shadow-lg hover:bg-white hover:text-black focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none"
       >
         <Icon name="x-mark" className="size-5" aria-hidden="true" />
         Hide lyrics

@@ -81,7 +81,7 @@ function renderOverlay(props: Partial<OverlayProps> = {}) {
 }
 
 async function waitForOverlay() {
-  await waitFor(() => expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByTestId("karaoke-overlay")).toBeVisible());
 }
 
 describe("KaraokeOverlay", () => {
@@ -115,15 +115,21 @@ describe("KaraokeOverlay", () => {
     await waitForOverlay();
     expect(getKaraokeLyricsState()).toEqual({ roomCode: "AB3K9Q", available: true, hidden: false });
     expect(screen.getByTestId("karaoke-hide").textContent).not.toContain("✕");
+    const video = screen.getByTestId("karaoke-video");
 
     for (let i = 0; i < 3; i++) {
       act(() => screen.getByTestId("karaoke-hide").click());
-      expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
+      expect(screen.getByTestId("karaoke-overlay")).not.toBeVisible();
       expect(getKaraokeLyricsState().hidden).toBe(true);
+      // Show lyrics from the player bar: its button unmounts, focus falls to body.
+      (document.activeElement as HTMLElement | null)?.blur();
       act(() => showKaraokeLyrics());
-      expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument();
+      expect(screen.getByTestId("karaoke-overlay")).toBeVisible();
+      expect(document.activeElement).toBe(screen.getByTestId("karaoke-hide"));
     }
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The video element (and its buffer) survives hide/show.
+    expect(screen.getByTestId("karaoke-video")).toBe(video);
 
     act(() => screen.getByTestId("karaoke-hide").click());
     rerender(<KaraokeOverlay {...overlayProps({ trackId: "t2", startKey: "k2" })} />);
@@ -134,9 +140,9 @@ describe("KaraokeOverlay", () => {
   it("stays mounted but invisible off the room page, keeping its snapshot and availability", async () => {
     const { rerender, unmount } = renderOverlay({ visible: false });
     await waitFor(() => expect(getKaraokeLyricsState().available).toBe(true));
-    expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
+    expect(screen.getByTestId("karaoke-overlay")).not.toBeVisible();
     rerender(<KaraokeOverlay {...overlayProps({ visible: true })} />);
-    expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument();
+    expect(screen.getByTestId("karaoke-overlay")).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     unmount();
     expect(getKaraokeLyricsState().available).toBe(false);
@@ -153,7 +159,7 @@ describe("KaraokeOverlay", () => {
       act(() => {
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       });
-      expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
+      expect(screen.getByTestId("karaoke-overlay")).not.toBeVisible();
       expect(getKaraokeLyricsState().hidden).toBe(true);
       expect(document.activeElement).toBe(main);
     } finally {

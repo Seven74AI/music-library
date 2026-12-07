@@ -177,7 +177,7 @@ describe("RoomSpeakerBridge", () => {
       };
       mockParty = { room: karaoke, transport };
       const onRoom = renderBridge("/rooms/AB3K9Q");
-      await waitFor(() => expect(screen.getByTestId("karaoke-overlay")).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId("karaoke-overlay")).toBeVisible());
       expect(fetchMock).toHaveBeenCalledWith(
         "/resources/rooms/karaoke/track-q0",
         expect.anything(),
@@ -190,7 +190,7 @@ describe("RoomSpeakerBridge", () => {
       renderBridge("/");
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(getKaraokeLyricsState().available).toBe(true));
-      expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
+      expect(screen.getByTestId("karaoke-overlay")).not.toBeVisible();
     } finally {
       vi.unstubAllGlobals();
     }
