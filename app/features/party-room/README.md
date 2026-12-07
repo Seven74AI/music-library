@@ -13,21 +13,22 @@ This package mixes:
 
 ## Backend contract (PR #294)
 
-| Method | Path                            | Purpose                                                                                   |
-| ------ | ------------------------------- | ----------------------------------------------------------------------------------------- |
-| `POST` | `/api/rooms`                    | Create                                                                                    |
-| `GET`  | `/api/rooms/:code`              | Snapshot                                                                                  |
-| `POST` | `/api/rooms/:code/join`         | Smart join                                                                                |
-| `POST` | `/api/rooms/:code/leave`        | Leave                                                                                     |
-| `POST` | `/api/rooms/:code/end`          | Host end                                                                                  |
-| `POST` | `/api/rooms/:code/heartbeat`    | Presence heartbeat for any seated participant                                             |
-| `POST` | `/api/rooms/:code/become-host`  | Takeover                                                                                  |
-| `POST` | `/api/rooms/:code/reclaim-host` | Reclaim host for `reclaimParticipantId`                                                   |
-| `POST` | `/api/rooms/:code/settings`     | `defaultJoinRole`                                                                         |
-| `POST` | `/api/rooms/:code/queue`        | Intent: `add_track`, `add_playlist`, `remove`, `reorder`, `play`, `pause`, `skip`, `jump` |
-| `GET`  | `/api/rooms/:code/events`       | SSE                                                                                       |
-| `POST` | `/api/rooms/:code/play-events`  | `room_play_started` / `room_play_completed`                                               |
-| `GET`  | `/api/rooms/:code/qr`           | QR data URL                                                                               |
+| Method | Path                              | Purpose                                                                                   |
+| ------ | --------------------------------- | ----------------------------------------------------------------------------------------- |
+| `POST` | `/api/rooms`                      | Create                                                                                    |
+| `GET`  | `/api/rooms/:code`                | Snapshot                                                                                  |
+| `POST` | `/api/rooms/:code/join`           | Smart join                                                                                |
+| `POST` | `/api/rooms/:code/leave`          | Leave                                                                                     |
+| `POST` | `/api/rooms/:code/end`            | Host end                                                                                  |
+| `POST` | `/api/rooms/:code/heartbeat`      | Presence heartbeat for any seated participant                                             |
+| `POST` | `/api/rooms/:code/become-host`    | Takeover                                                                                  |
+| `POST` | `/api/rooms/:code/reclaim-host`   | Reclaim host for `reclaimParticipantId`                                                   |
+| `POST` | `/api/rooms/:code/settings`       | `defaultJoinRole`                                                                         |
+| `POST` | `/api/rooms/:code/queue`          | Intent: `add_track`, `add_playlist`, `remove`, `reorder`, `play`, `pause`, `skip`, `jump` |
+| `GET`  | `/api/rooms/:code/events`         | SSE                                                                                       |
+| `POST` | `/api/rooms/:code/play-events`    | `room_play_started` / `room_play_completed`                                               |
+| `GET`  | `/api/rooms/:code/qr`             | QR data URL                                                                               |
+| `GET`  | `/api/rooms/:code/karaoke-tracks` | Singable tracks for the karaoke song picker (Host/DJ seats, karaoke rooms only)           |
 
 `GET /api/rooms/current` returns this browser's open seat (signed-in user or `en_room_guest` cookie). `sessionStorage` (`party-room.active-code`) caches that code after a successful response. A missing cache is not "no room." Guests also return through that cookie on document GETs.
 
@@ -48,3 +49,13 @@ On the host's device, a song with ready karaoke shows the lyrics overlay (`app/c
 - **Fallback.** A blurred cover sits behind the video (a neutral dark backdrop without a cover); if the video fails to load, it is hidden and the cover shows through.
 - **Invite.** The room code and a small join QR code sit in the top-left corner so guests can join from the screen; without a QR code, only the code shows.
 - **Colours.** The sung word and the lead-in dots use the `--karaoke-highlight` token; the Karaoke badge is a neutral slate pill (`secondary`).
+
+### Add a karaoke song
+
+On the room page of a karaoke room, a Host or DJ (`canAddTracks`) sees **Add a karaoke song** (`app/components/party-room/karaoke-song-picker.tsx`). It is not shown in party rooms or to listeners. It opens a dialog on desktop and a bottom sheet below 768 px.
+
+- **List.** `GET /api/rooms/:code/karaoke-tracks` returns `{ tracks: [{ id, title, artist, coverObjectKey }] }` sorted by title (`listSingableTracks` in `karaoke-tracks.server.ts`, capped at 500): tracks whose current karaoke version is Ready with a video (`hasReadyKaraokeVersion`) and that have an audio file. No seat: 401. Listener: 403 `forbidden`. Not a karaoke room: 400 `not_karaoke_room`. The list is fetched each time the picker opens.
+- **Search.** The search box filters titles and artists in the browser, ignoring case; no match reads "No songs match."
+- **Add.** Each row (cover, title, artist; at least 52 px tall) is one button. Choosing it appends the track through the `add_track` queue intent, shows "Added to the queue." and keeps the picker open with the search kept. A failed add shows "Couldn't add it. Try again." with Retry.
+- **Empty and errors.** No singable track reads "No karaoke ready to sing." with **Open the karaoke list** (`/karaoke`); guests, who cannot open that page, get the line only. A failed load reads "Couldn't load the songs." with Try again.
+- The guest shell (`guest-room-live-panel.tsx`) shows the same picker to guest DJs and Hosts; it adds through `addTrackToRoomQueue` and then refreshes the room.

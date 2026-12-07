@@ -7,10 +7,11 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { EndRoomButton } from "#app/components/party-room/end-room-button.tsx";
 import { HostFailoverControls } from "#app/components/party-room/host-failover-controls.tsx";
+import { KaraokeSongPicker } from "#app/components/party-room/karaoke-song-picker.tsx";
 import { RoomQueuePanel } from "#app/components/party-room/room-queue-panel.tsx";
 import { Button } from "#app/components/ui/button.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
-import { writeActiveRoomCode } from "#app/features/party-room/api.client.ts";
+import { addTrackToRoomQueue, writeActiveRoomCode } from "#app/features/party-room/api.client.ts";
 import { canAddTracks } from "#app/features/party-room/capabilities.ts";
 import { useOptionalPartyRoom } from "#app/features/party-room/party-room-provider.tsx";
 import { ROOM_ROLE, roomRoleLabel, type RoomRole } from "#app/features/party-room/constants.ts";
@@ -54,6 +55,7 @@ export function GuestRoomLivePanel({
   const liveMe = party?.room?.code === code ? party.room.me : undefined;
   const shownName = liveMe?.displayName ?? displayName;
   const signedInCopy = seatUsesSignedInCopy(seatRole, liveMe);
+  const roomKind = party?.room?.code === code ? party.room.kind : undefined;
 
   useEffect(() => {
     writeActiveRoomCode(code);
@@ -72,6 +74,17 @@ export function GuestRoomLivePanel({
         <p className="text-sm text-destructive" role="alert">
           {party.error}
         </p>
+      ) : null}
+
+      {roomKind === "karaoke" && canAdd ? (
+        <KaraokeSongPicker
+          code={code}
+          onAdd={async (trackId) => {
+            await addTrackToRoomQueue(code, trackId);
+            void refresh?.();
+          }}
+          showKaraokeListLink={false}
+        />
       ) : null}
 
       <RoomQueuePanel />

@@ -78,6 +78,9 @@ vi.mock("#app/components/ui/use-toast.ts", () => ({
   toast: vi.fn(),
 }));
 
+// jsdom has no matchMedia; the karaoke song picker asks for the viewport.
+vi.mock("#app/utils/use-mobile.ts", () => ({ useIsMobile: () => false }));
+
 let mockParty = { ...baseParty };
 
 function renderWithRouter(ui: React.ReactNode) {
@@ -951,5 +954,39 @@ describe("Party Room UI affordances", () => {
     expect(current).not.toHaveTextContent("Done");
     expect(current).not.toHaveTextContent("Later");
     expect(current.className).toMatch(/bg-primary/);
+  });
+});
+
+describe("Guest room karaoke song picker", () => {
+  function renderGuestPanel(role: "dj" | "listener", kind: "karaoke" | "party") {
+    mockParty = {
+      ...baseParty,
+      refresh: vi.fn(),
+      room: {
+        id: "r1",
+        code: "AB3K9Q",
+        status: "open",
+        kind,
+        roomVersion: 1,
+        me: { id: "g1", role, userId: null, isGuest: true, displayName: "Walkup" },
+        queue: [],
+        playback: { isPlaying: false, currentIndex: 0, currentTrackId: null },
+      },
+    };
+    return renderWithRouter(<GuestRoomLivePanel code="AB3K9Q" role={role} displayName="Walkup" />);
+  }
+  const picker = () => screen.queryByRole("button", { name: "Add a karaoke song" });
+
+  it("shows for a guest DJ in a karaoke room, not for listeners or party rooms", () => {
+    const dj = renderGuestPanel("dj", "karaoke");
+    expect(picker()).toBeInTheDocument();
+    dj.unmount();
+
+    const listener = renderGuestPanel("listener", "karaoke");
+    expect(picker()).not.toBeInTheDocument();
+    listener.unmount();
+
+    renderGuestPanel("dj", "party");
+    expect(picker()).not.toBeInTheDocument();
   });
 });
