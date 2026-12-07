@@ -3,6 +3,11 @@ import { type LoaderFunctionArgs, Link, useLoaderData } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
 import { HomeRecentTrackCard } from "#app/components/home/home-recent-track-card.tsx";
 import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
+import {
+  type MostPlayedData,
+  type MostPlayedPeriod,
+  MostPlayedSection,
+} from "#app/components/profile/most-played-section.tsx";
 import { Button } from "#app/components/ui/button.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 import {
@@ -17,6 +22,7 @@ import { prisma } from "#app/utils/db.server.ts";
 import { getProfilePrivacy } from "#app/utils/profile-privacy.server.ts";
 import { cn, getUserImgSrc } from "#app/utils/misc.tsx";
 import { isPlayableTrack } from "#app/utils/playable-track.ts";
+import { getAccessibleTrackIds } from "#app/utils/track-ownership.server.ts";
 import { useOptionalUser } from "#app/utils/user.ts";
 import { type Route } from "./+types/$username.ts";
 
@@ -26,6 +32,54 @@ const joinedFormat = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   timeZone: "UTC",
 });
+
+/** `?period=month|all`; anything else counts as no choice. */
+function parsePeriod(value: string | null): MostPlayedPeriod | null {
+  return value === "month" || value === "all" ? value : null;
+}
+
+/**
+ * The Most played section's data. This month is always fetched (it picks the default); all
+ * time only when asked for or when the month is empty. Each row is `playable` only for a
+ * signed-in viewer who may play the track under the audio routes' rule and when it has
+ * audio; other rows ship no audio files. Undefined when neither list has a track.
+ */
+async function getMostPlayed({
+  userId,
+  viewerId,
+  requested,
+}: {
+  userId: string;
+  viewerId: string | null;
+  requested: MostPlayedPeriod | null;
+}): Promise<MostPlayedData | undefined> {
+  const month = await getHeavyRotationTracks({ userId, window: "month", limit: 10 });
+  const allTime =
+    requested === "all" || month.length === 0 ? await getTopTracks({ userId, limit: 10 }) : [];
+  if (month.length === 0 && allTime.length === 0) return undefined;
+
+  const period: MostPlayedPeriod = requested ?? (month.length > 0 ? "month" : "all");
+  const rows =
+    period === "month"
+      ? month.map((item) => ({ count: item.completedCount, track: item.track }))
+      : allTime.map((item) => ({ count: item.count, track: item.track }));
+
+  const accessible = viewerId
+    ? await getAccessibleTrackIds({ userId: viewerId, trackIds: rows.map((row) => row.track.id) })
+    : new Set<string>();
+
+  return {
+    period,
+    tracks: rows.map((row) => {
+      const playable = accessible.has(row.track.id) && isPlayableTrack(row.track);
+      return {
+        count: row.count,
+        playable,
+        track: playable ? row.track : { ...row.track, audioFiles: [] },
+      };
+    }),
+  };
+}
 
 export async function loader({ params, request }: LoaderFunctionArgs) {
   const user = await prisma.user.findFirst({
@@ -50,32 +104,32 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
   const viewerId = await getUserIdOrNull(request);
   const isOwner = viewerId === user.id;
 
-  const [topTracks, topArtists, totals, heavyRotation, recentlyPlayed, playlistRows] =
-    await Promise.all([
-      // One "Most played" switch gates both Top tracks and Heavy rotation (ADR-046).
-      privacy.showMostPlayed ? getTopTracks({ userId: user.id }) : undefined,
-      privacy.showTopArtists ? getTopArtists({ userId: user.id }) : undefined,
-      privacy.showTotals ? getProfileStats({ userId: user.id }) : undefined,
-      privacy.showMostPlayed
-        ? getHeavyRotationTracks({ userId: user.id, window: "month", limit: 10 })
-        : undefined,
-      privacy.showRecentlyPlayed
-        ? getRecentlyPlayedTracks({ userId: user.id, limit: 10 })
-        : undefined,
-      // Only PUBLIC playlists are listed (UNLISTED/PRIVATE never appear here, even
-      // for the owner). Skipped entirely when the toggle is off.
-      privacy.showPlaylists
-        ? prisma.userPlaylist.findMany({
-            where: { ownerId: user.id, visibility: "PUBLIC", deletedAt: null },
-            select: {
-              id: true,
-              title: true,
-              _count: { select: { tracks: true } },
-            },
-            orderBy: { updatedAt: "desc" },
-          })
-        : undefined,
-    ]);
+  const requestedPeriod = parsePeriod(new URL(request.url).searchParams.get("period"));
+
+  const [mostPlayed, topArtists, totals, recentlyPlayed, playlistRows] = await Promise.all([
+    // One "Most played" switch gates the whole section and both of its queries (ADR-046).
+    privacy.showMostPlayed
+      ? getMostPlayed({ userId: user.id, viewerId, requested: requestedPeriod })
+      : undefined,
+    privacy.showTopArtists ? getTopArtists({ userId: user.id }) : undefined,
+    privacy.showTotals ? getProfileStats({ userId: user.id }) : undefined,
+    privacy.showRecentlyPlayed
+      ? getRecentlyPlayedTracks({ userId: user.id, limit: 10 })
+      : undefined,
+    // Only PUBLIC playlists are listed (UNLISTED/PRIVATE never appear here, even
+    // for the owner). Skipped entirely when the toggle is off.
+    privacy.showPlaylists
+      ? prisma.userPlaylist.findMany({
+          where: { ownerId: user.id, visibility: "PUBLIC", deletedAt: null },
+          select: {
+            id: true,
+            title: true,
+            _count: { select: { tracks: true } },
+          },
+          orderBy: { updatedAt: "desc" },
+        })
+      : undefined,
+  ]);
   const playlists = playlistRows?.map((row) => ({
     id: row.id,
     title: row.title,
@@ -85,10 +139,9 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
   return {
     user,
     userJoinedDisplay: joinedFormat.format(user.createdAt),
-    ...(topTracks ? { topTracks } : {}),
+    ...(mostPlayed ? { mostPlayed } : {}),
     ...(topArtists ? { topArtists } : {}),
     ...(totals ? { totals } : {}),
-    ...(heavyRotation ? { heavyRotation } : {}),
     ...(recentlyPlayed ? { recentlyPlayed } : {}),
     ...(playlists ? { playlists } : {}),
     // Only the owner learns which blocks are hidden (for the placeholder).
@@ -201,9 +254,9 @@ function ListeningTotals({
 type CardTrack = Parameters<typeof HomeRecentTrackCard>[0]["track"];
 
 /**
- * Profile-specific grid of track cards. Deliberately not the hub strips: those
- * link to owner-gated pages ("View history") that are wrong on a public profile.
- * Playback stays owner-gated server-side; visitors see the same cards.
+ * Profile-specific grid of track cards (Recently played). Deliberately not the hub
+ * strips: those link to owner-gated pages ("View history") that are wrong on a public
+ * profile. Playback stays owner-gated server-side; visitors see the same cards.
  */
 function TrackCardGrid({ tracks }: { tracks: CardTrack[] }) {
   const playableTracks = tracks.filter(isPlayableTrack);
@@ -247,16 +300,13 @@ export default function ProfileRoute() {
   const totalsHidden = Boolean(data.hiddenBlocks?.totals);
   const hasRail = Boolean(totals) || totalsHidden;
 
-  const hasTopTracks = Boolean(data.topTracks && data.topTracks.length > 0);
   const hasTopArtists = Boolean(data.topArtists && data.topArtists.length > 0);
-  const hasHeavyRotation = Boolean(data.heavyRotation && data.heavyRotation.length > 0);
   const hasRecentlyPlayed = Boolean(data.recentlyPlayed && data.recentlyPlayed.length > 0);
   const hasPlaylists = Boolean(data.playlists && data.playlists.length > 0);
   const hidden = data.hiddenBlocks;
   const hasMainContent =
-    hasTopTracks ||
+    Boolean(data.mostPlayed) ||
     hasTopArtists ||
-    hasHeavyRotation ||
     hasRecentlyPlayed ||
     hasPlaylists ||
     Boolean(
@@ -323,26 +373,11 @@ export default function ProfileRoute() {
         )}
       >
         <div className="flex min-w-0 flex-col gap-10">
-          {data.topTracks && hasTopTracks ? (
-            <section aria-labelledby="top-tracks-heading">
-              <h2 id="top-tracks-heading" className="heading-section mb-4">
-                Top tracks
-              </h2>
-              <ol className="flex flex-col gap-2">
-                {data.topTracks.map((row, index) => (
-                  <li key={row.track.id} className="flex items-baseline gap-3">
-                    <span className="w-6 text-right text-muted-foreground">{index + 1}</span>
-                    <span className="font-medium">{row.track.title}</span>
-                    <span className="text-muted-foreground">{row.track.artist.name}</span>
-                    <span className="ml-auto text-muted-foreground">
-                      {row.count} {row.count === 1 ? "play" : "plays"}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </section>
+          {data.mostPlayed ? (
+            // Keyed by listener: moving to another profile resets "Show all".
+            <MostPlayedSection key={user.id} mostPlayed={data.mostPlayed} />
           ) : hidden?.mostPlayed ? (
-            <HiddenSection title="Top tracks" />
+            <HiddenSection title="Most played" />
           ) : null}
 
           {data.topArtists && hasTopArtists ? (
@@ -364,17 +399,6 @@ export default function ProfileRoute() {
             </section>
           ) : hidden?.topArtists ? (
             <HiddenSection title="Top artists" />
-          ) : null}
-
-          {data.heavyRotation && hasHeavyRotation ? (
-            <section aria-labelledby="heavy-rotation-heading">
-              <h2 id="heavy-rotation-heading" className="heading-section mb-4">
-                Heavy rotation
-              </h2>
-              <TrackCardGrid tracks={data.heavyRotation.map((item) => item.track as CardTrack)} />
-            </section>
-          ) : hidden?.mostPlayed ? (
-            <HiddenSection title="Heavy rotation" />
           ) : null}
 
           {data.recentlyPlayed && hasRecentlyPlayed ? (
