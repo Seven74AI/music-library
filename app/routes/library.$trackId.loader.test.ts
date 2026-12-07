@@ -191,3 +191,52 @@ describe("library.$trackId loader history", () => {
     expect((await loadHistory(listener.id, removed.id)).addedAt).toBeNull();
   });
 });
+
+describe("library.$trackId loader karaoke", () => {
+  async function loadKaraoke(userId: string, trackId: string) {
+    vi.mocked(requireUserId).mockResolvedValue(userId);
+    const response = await loader({
+      request: new Request(`http://localhost/library/${trackId}`),
+      params: { trackId },
+    } as never);
+    const payload = (response as { data: unknown }).data as {
+      hasCurrentKaraoke: boolean;
+      karaokeVersionId: string | null;
+    };
+    return { hasCurrentKaraoke: payload.hasCurrentKaraoke, editor: payload.karaokeVersionId };
+  }
+
+  function createVersion(trackId: string) {
+    return prisma.trackKaraokeVersion.create({
+      data: { trackId, language: "en", source: "paste", lyricsText: "La", lines: "[]" },
+    });
+  }
+
+  test("has current karaoke only when a version is set as current", async () => {
+    const { listener, createTrack } = await createHistoryFixture();
+    const none = await createTrack("No karaoke");
+    const draftOnly = await createTrack("Versions, none current");
+    const withCurrent = await createTrack("Current karaoke");
+
+    const draft = await createVersion(draftOnly.id);
+    await prisma.trackKaraoke.create({ data: { trackId: draftOnly.id } });
+    const current = await createVersion(withCurrent.id);
+    await prisma.trackKaraoke.create({
+      data: { trackId: withCurrent.id, currentVersionId: current.id },
+    });
+
+    expect(await loadKaraoke(listener.id, none.id)).toEqual({
+      hasCurrentKaraoke: false,
+      editor: null,
+    });
+    // The editor still opens the newest version from ⋯ (Edit karaoke).
+    expect(await loadKaraoke(listener.id, draftOnly.id)).toEqual({
+      hasCurrentKaraoke: false,
+      editor: draft.id,
+    });
+    expect(await loadKaraoke(listener.id, withCurrent.id)).toEqual({
+      hasCurrentKaraoke: true,
+      editor: current.id,
+    });
+  });
+});

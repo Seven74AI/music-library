@@ -19,10 +19,8 @@ import { useIsMobile } from "#app/utils/use-mobile.ts";
 type Playlist = ComponentProps<typeof AddToPlaylistMenu>["playlists"];
 
 type TrackDetailActionsProps = {
-  track: { id: string; title: string; serviceUrl: string | null };
+  track: { id: string; title: string };
   playlists: NonNullable<Playlist>;
-  /** "Open on {service}" label for the source link. */
-  sourceLabel: string;
   hasAudio: boolean;
   canDownload: boolean;
   inLibrary: boolean;
@@ -59,7 +57,6 @@ type ActionItem =
       onSheetSelect?: () => Promise<unknown> | void;
     }
   | { key: string; kind: "link"; label: string; icon: IconName; to: string }
-  | { key: string; kind: "external"; label: string; icon: IconName; href: string }
   | { key: string; kind: "room-queue" };
 
 type ActionGroup = { key: string; heading: string; items: ActionItem[] };
@@ -252,7 +249,6 @@ export function buildActionGroups(
 ): ActionGroup[] {
   const {
     track,
-    sourceLabel,
     hasAudio,
     canDownload,
     inLibrary,
@@ -334,16 +330,8 @@ export function buildActionGroups(
     });
   }
 
+  // The source link lives in the page's "Available as" badges, not here (#623).
   const help: ActionItem[] = [];
-  if (track.serviceUrl) {
-    help.push({
-      key: "source",
-      kind: "external",
-      label: sourceLabel,
-      icon: "link-2",
-      href: track.serviceUrl,
-    });
-  }
   if (signedIn) {
     help.push({
       key: "report",
@@ -374,15 +362,6 @@ function DropdownItem({ item, trackId }: { item: ActionItem; trackId: string }) 
             <Icon name={item.icon} className="mr-2 h-4 w-4" />
             {item.label}
           </Link>
-        </DropdownMenuItem>
-      );
-    case "external":
-      return (
-        <DropdownMenuItem asChild>
-          <a href={item.href} target="_blank" rel="noopener noreferrer">
-            <Icon name={item.icon} className="mr-2 h-4 w-4" />
-            {item.label}
-          </a>
         </DropdownMenuItem>
       );
     case "button":
@@ -427,15 +406,6 @@ function SheetItem({
             <Icon name={item.icon} className="mr-3 h-5 w-5" />
             {item.label}
           </Link>
-        </Button>
-      );
-    case "external":
-      return (
-        <Button variant="ghost" className={SHEET_ROW} asChild>
-          <a href={item.href} target="_blank" rel="noopener noreferrer" onClick={close}>
-            <Icon name={item.icon} className="mr-3 h-5 w-5" />
-            {item.label}
-          </a>
         </Button>
       );
     case "button":
