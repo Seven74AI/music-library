@@ -1,13 +1,17 @@
 import { invariantResponse } from "@epic-web/invariant";
 import { type LoaderFunctionArgs, Link, useLoaderData } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
-import { HomeRecentTrackCard } from "#app/components/home/home-recent-track-card.tsx";
 import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
 import {
   type MostPlayedData,
   type MostPlayedPeriod,
   MostPlayedSection,
 } from "#app/components/profile/most-played-section.tsx";
+import {
+  PlaylistsStrip,
+  RecentlyPlayedProfileStrip,
+  TopArtistsStrip,
+} from "#app/components/profile/profile-strips.tsx";
 import { Button } from "#app/components/ui/button.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 import {
@@ -16,10 +20,14 @@ import {
   getTopArtists,
   getTopTracks,
 } from "#app/features/listening-insights/index.server.ts";
-import { getRecentlyPlayedTracks } from "#app/features/recently-played/recently-played.server.ts";
+import {
+  getRecentlyPlayedTracks,
+  type RecentlyPlayedTrack,
+} from "#app/features/recently-played/recently-played.server.ts";
 import { getUserIdOrNull } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { getProfilePrivacy } from "#app/utils/profile-privacy.server.ts";
+import { formatPlayedAgo } from "#app/utils/format-played-ago.ts";
 import { cn, getUserImgSrc } from "#app/utils/misc.tsx";
 import { isPlayableTrack } from "#app/utils/playable-track.ts";
 import { getAccessibleTrackIds } from "#app/utils/track-ownership.server.ts";
@@ -81,6 +89,40 @@ async function getMostPlayed({
   };
 }
 
+/**
+ * Recently played cards. A card is `playable` under the same rule as Most played (signed-in
+ * viewer with access, track has audio); other cards ship no audio files. Only the owner learns
+ * which tracks are still archiving (no audio yet).
+ */
+async function toRecentlyPlayed({
+  items,
+  viewerId,
+  isOwner,
+  now,
+}: {
+  items: RecentlyPlayedTrack[];
+  viewerId: string | null;
+  isOwner: boolean;
+  now: Date;
+}) {
+  const accessible = viewerId
+    ? await getAccessibleTrackIds({
+        userId: viewerId,
+        trackIds: items.map((item) => item.track.id),
+      })
+    : new Set<string>();
+  return items.map((item) => {
+    const hasAudio = isPlayableTrack(item.track);
+    const playable = accessible.has(item.track.id) && hasAudio;
+    return {
+      playedAgo: formatPlayedAgo(item.playedAt, now),
+      playable,
+      archiving: isOwner && !hasAudio,
+      track: playable ? item.track : { ...item.track, audioFiles: [] },
+    };
+  });
+}
+
 export async function loader({ params, request }: LoaderFunctionArgs) {
   const user = await prisma.user.findFirst({
     select: {
@@ -114,7 +156,9 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
     privacy.showTopArtists ? getTopArtists({ userId: user.id }) : undefined,
     privacy.showTotals ? getProfileStats({ userId: user.id }) : undefined,
     privacy.showRecentlyPlayed
-      ? getRecentlyPlayedTracks({ userId: user.id, limit: 10 })
+      ? getRecentlyPlayedTracks({ userId: user.id, limit: 10 }).then((items) =>
+          toRecentlyPlayed({ items, viewerId, isOwner, now: new Date() }),
+        )
       : undefined,
     // Only PUBLIC playlists are listed (UNLISTED/PRIVATE never appear here, even
     // for the owner). Skipped entirely when the toggle is off.
@@ -125,6 +169,14 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
             id: true,
             title: true,
             _count: { select: { tracks: true } },
+            // The cover mosaic uses the first four tracks.
+            tracks: {
+              select: {
+                track: { select: { id: true, coverImage: { select: { objectKey: true } } } },
+              },
+              orderBy: { position: "asc" },
+              take: 4,
+            },
           },
           orderBy: { updatedAt: "desc" },
         })
@@ -134,6 +186,7 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
     id: row.id,
     title: row.title,
     trackCount: row._count.tracks,
+    tracks: row.tracks.map((entry) => entry.track),
   }));
 
   return {
@@ -251,27 +304,6 @@ function ListeningTotals({
   );
 }
 
-type CardTrack = Parameters<typeof HomeRecentTrackCard>[0]["track"];
-
-/**
- * Profile-specific grid of track cards (Recently played). Deliberately not the hub
- * strips: those link to owner-gated pages ("View history") that are wrong on a public
- * profile. Playback stays owner-gated server-side; visitors see the same cards.
- */
-function TrackCardGrid({ tracks }: { tracks: CardTrack[] }) {
-  const playableTracks = tracks.filter(isPlayableTrack);
-  return (
-    <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-      {tracks.map((track, index) => (
-        // HomeRecentTrackCard hardcodes a strip width; force it to fill the grid cell.
-        <li key={track.id} className="[&>button]:w-full">
-          <HomeRecentTrackCard track={track} index={index} playableTracks={playableTracks} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 const headerButtonClass = "h-11 md:h-10";
 
 export default function ProfileRoute() {
@@ -381,59 +413,19 @@ export default function ProfileRoute() {
           ) : null}
 
           {data.topArtists && hasTopArtists ? (
-            <section aria-labelledby="top-artists-heading">
-              <h2 id="top-artists-heading" className="heading-section mb-4">
-                Top artists
-              </h2>
-              <ol className="flex flex-col gap-2">
-                {data.topArtists.map((row, index) => (
-                  <li key={row.artist.id} className="flex items-baseline gap-3">
-                    <span className="w-6 text-right text-muted-foreground">{index + 1}</span>
-                    <span className="font-medium">{row.artist.name}</span>
-                    <span className="ml-auto text-muted-foreground">
-                      {row.count} {row.count === 1 ? "play" : "plays"}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </section>
+            <TopArtistsStrip artists={data.topArtists} />
           ) : hidden?.topArtists ? (
             <HiddenSection title="Top artists" />
           ) : null}
 
           {data.recentlyPlayed && hasRecentlyPlayed ? (
-            <section aria-labelledby="recently-played-heading">
-              <h2 id="recently-played-heading" className="heading-section mb-4">
-                Recently played
-              </h2>
-              <TrackCardGrid tracks={data.recentlyPlayed.map((item) => item.track as CardTrack)} />
-            </section>
+            <RecentlyPlayedProfileStrip items={data.recentlyPlayed} isOwner={isLoggedInUser} />
           ) : hidden?.recentlyPlayed ? (
             <HiddenSection title="Recently played" />
           ) : null}
 
           {data.playlists && hasPlaylists ? (
-            <section aria-labelledby="playlists-heading">
-              <h2 id="playlists-heading" className="heading-section mb-4">
-                Playlists
-              </h2>
-              <ul className="flex flex-col gap-2">
-                {data.playlists.map((playlist) => (
-                  <li key={playlist.id} className="flex items-baseline gap-3">
-                    <Link
-                      to={`/playlists/${playlist.id}`}
-                      prefetch="intent"
-                      className="font-medium hover:underline"
-                    >
-                      {playlist.title}
-                    </Link>
-                    <span className="ml-auto text-muted-foreground">
-                      {formatTrackCount(playlist.trackCount)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <PlaylistsStrip playlists={data.playlists} />
           ) : hidden?.playlists ? (
             <HiddenSection title="Playlists" />
           ) : null}

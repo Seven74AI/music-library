@@ -4,7 +4,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps } from "react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, Outlet, RouterProvider, ScrollRestoration } from "react-router";
 import { beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { PlaylistCard } from "./playlist-card.tsx";
 
@@ -142,4 +142,57 @@ test("grid variant uses a stacked tile layout", () => {
   renderCard({ variant: "grid" });
 
   expect(screen.getByTestId("playlist-card")).toHaveAttribute("data-variant", "grid");
+});
+
+test("keeps the scroll position by default; preventScrollReset={false} opens the playlist at the top", async () => {
+  const scrollTo = vi.fn();
+  vi.stubGlobal("scrollTo", scrollTo);
+  try {
+    for (const [props, resetsScroll] of [
+      [{}, false],
+      [{ preventScrollReset: false }, true],
+    ] as const) {
+      const router = createMemoryRouter(
+        [
+          {
+            path: "/",
+            element: (
+              <>
+                <Outlet />
+                <ScrollRestoration />
+              </>
+            ),
+            children: [
+              {
+                index: true,
+                element: (
+                  <PlaylistCard
+                    id="playlist-1"
+                    title="Chill Vibes"
+                    description={null}
+                    tracks={[baseTrack]}
+                    to="/playlists/playlist-1"
+                    {...props}
+                  />
+                ),
+              },
+              { path: "playlists/:id", element: <h1>Playlist page</h1> },
+            ],
+          },
+        ],
+        { initialEntries: ["/"] },
+      );
+      const view = render(<RouterProvider router={router} />);
+      scrollTo.mockClear();
+
+      await userEvent.setup().click(screen.getByTestId("playlist-card"));
+      await screen.findByRole("heading", { name: "Playlist page" });
+
+      if (resetsScroll) expect(scrollTo).toHaveBeenCalledWith(0, 0);
+      else expect(scrollTo).not.toHaveBeenCalled();
+      view.unmount();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

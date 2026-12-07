@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { faker } from "@faker-js/faker";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRoutesStub } from "react-router";
 import { parseString } from "set-cookie-parser";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -11,6 +11,7 @@ import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts"
 import { prisma } from "#app/utils/db.server.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import * as listeningInsights from "#app/features/listening-insights/index.server.ts";
+import * as recentlyPlayed from "#app/features/recently-played/recently-played.server.ts";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { createTrack, createUser, getUserImages } from "#tests/db-utils.ts";
 import { default as UsernameRoute, loader } from "./$username.tsx";
@@ -26,19 +27,33 @@ vi.mock("#app/features/listening-insights/index.server.ts", async (importOrigina
   };
 });
 
+vi.mock("#app/features/recently-played/recently-played.server.ts", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("#app/features/recently-played/recently-played.server.ts")
+    >();
+  return { ...actual, getRecentlyPlayedTracks: vi.fn(actual.getRecentlyPlayedTracks) };
+});
+
 vi.mock("#app/components/ui/use-toast.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("#app/components/ui/use-toast.ts")>();
   return { ...actual, toast: vi.fn() };
 });
 
-// Playback is owner-gated; these tests only assert rendering, so stub the player.
+// jsdom has no matchMedia; the playlist card asks whether the viewport is mobile.
+vi.mock("#app/utils/use-mobile.ts", () => ({ useIsMobile: () => false }));
+
+// Stub the player; tests assert which play call a control makes.
+const player = vi.hoisted(() => ({ playPlaylist: vi.fn() }));
 vi.mock("#app/components/audio-player-provider.tsx", () => ({
   useAudioPlayer: () => ({
     currentTrack: null,
     isPlaying: false,
+    isBuffering: false,
     pauseTrack: vi.fn(),
     resumeTrack: vi.fn(),
-    playPlaylist: vi.fn(),
+    playPlaylist: player.playPlaylist,
+    playUserPlaylist: vi.fn(),
   }),
 }));
 
@@ -418,32 +433,32 @@ describe("profile loader most played", () => {
   });
 });
 
-describe("profile stats UI", () => {
-  function renderProfile(username: string, cookie?: string) {
-    const App = createRoutesStub([
-      {
-        id: "root",
-        path: "/",
-        loader: async (args) => {
-          if (cookie) args.request.headers.set("cookie", cookie);
-          return rootLoader({ ...args, context: args.context });
-        },
-        HydrateFallback: () => <div>Loading...</div>,
-        children: [
-          {
-            path: "users/:username",
-            Component: UsernameRoute,
-            loader: async (args) => {
-              if (cookie) args.request.headers.set("cookie", cookie);
-              return loader(args);
-            },
-          },
-        ],
+function renderProfile(username: string, cookie?: string) {
+  const App = createRoutesStub([
+    {
+      id: "root",
+      path: "/",
+      loader: async (args) => {
+        if (cookie) args.request.headers.set("cookie", cookie);
+        return rootLoader({ ...args, context: args.context });
       },
-    ]);
-    return render(<App initialEntries={[`/users/${username}`]} />);
-  }
+      HydrateFallback: () => <div>Loading...</div>,
+      children: [
+        {
+          path: "users/:username",
+          Component: UsernameRoute,
+          loader: async (args) => {
+            if (cookie) args.request.headers.set("cookie", cookie);
+            return loader(args);
+          },
+        },
+      ],
+    },
+  ]);
+  return render(<App initialEntries={[`/users/${username}`]} />);
+}
 
+describe("profile stats UI", () => {
   test("visitor sees enabled blocks, and nothing for hidden ones", async () => {
     const { user } = await seedListener();
     await prisma.profilePrivacy.create({
@@ -483,7 +498,7 @@ describe("profile stats UI", () => {
     expect(screen.queryByText(/hidden from visitors/i)).not.toBeInTheDocument();
   });
 
-  test("signed-out visitor gets most played links and recently played cards", async () => {
+  test("signed-out visitor gets most played and recently played links, never play controls", async () => {
     const { user, track } = await seedListener();
     renderProfile(user.username);
 
@@ -499,8 +514,12 @@ describe("profile stats UI", () => {
       "aria-current",
       "true",
     );
-    expect(screen.getByRole("heading", { level: 2, name: /recently played/i })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /profile hit by artist/i })).toHaveLength(1);
+    const recent = screen.getByRole("region", { name: "Recently played" });
+    expect(within(recent).getByRole("link", { name: /profile hit by artist/i })).toHaveAttribute(
+      "href",
+      `/library/${track.id}`,
+    );
+    expect(within(recent).queryByRole("button")).not.toBeInTheDocument();
     // profile-specific: no strip links
     expect(screen.queryByRole("link", { name: /view all/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /view history/i })).not.toBeInTheDocument();
@@ -590,7 +609,14 @@ describe("profile playlists block (ADR-045)", () => {
     const { user } = await seedListener();
     const { pub } = await seedPlaylists(user.id);
     const result = await callLoader(user.username);
-    expect(result.playlists).toEqual([{ id: pub.id, title: "Pub Mix", trackCount: 1 }]);
+    expect(result.playlists).toEqual([
+      {
+        id: pub.id,
+        title: "Pub Mix",
+        trackCount: 1,
+        tracks: [{ id: expect.any(String), coverImage: null }],
+      },
+    ]);
   });
 
   test("showPlaylists=false omits the block for visitors", async () => {
@@ -647,5 +673,153 @@ describe("profile playlists block (ADR-045)", () => {
     expect(link).toHaveAttribute("href", `/playlists/${pub.id}`);
     expect(screen.queryByText(/unl mix/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/priv mix/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("profile strips (#664)", () => {
+  test("loader: recent tracks play under the Most played rule; only the owner learns archiving", async () => {
+    const { user, track } = await seedListener();
+    const visitorWithTrack = await prisma.user.create({ select: { id: true }, data: createUser() });
+    await prisma.userTrack.create({ data: { userId: visitorWithTrack.id, trackId: track.id } });
+    const visitorWithout = await prisma.user.create({ select: { id: true }, data: createUser() });
+
+    const cases = [
+      { cookie: await sessionCookie(user.id), playable: true },
+      { cookie: await sessionCookie(visitorWithTrack.id), playable: true },
+      { cookie: await sessionCookie(visitorWithout.id), playable: false },
+      { cookie: undefined, playable: false },
+    ];
+    for (const { cookie, playable } of cases) {
+      const result = await callLoader(user.username, { cookie });
+      const [item] = result.recentlyPlayed ?? [];
+      expect(item).toMatchObject({
+        playedAgo: "Just now",
+        playable,
+        archiving: false,
+        track: { id: track.id },
+      });
+      // Tracks the viewer cannot play ship no audio object keys.
+      expect(item?.track.audioFiles).toHaveLength(playable ? 1 : 0);
+    }
+
+    const silent = await seedListener({ audio: false });
+    const asOwner = await callLoader(silent.user.username, {
+      cookie: await sessionCookie(silent.user.id),
+    });
+    expect(asOwner.recentlyPlayed?.[0]).toMatchObject({ playable: false, archiving: true });
+    for (const cookie of [undefined, await sessionCookie(visitorWithTrack.id)]) {
+      const asVisitor = await callLoader(silent.user.username, { cookie });
+      expect(asVisitor.recentlyPlayed?.[0]).toMatchObject({ playable: false, archiving: false });
+    }
+  });
+
+  test("loader: a hidden Recently played is never queried, for visitors or the owner", async () => {
+    const { user } = await seedListener();
+    await prisma.profilePrivacy.create({ data: { userId: user.id, showRecentlyPlayed: false } });
+    for (const cookie of [undefined, await sessionCookie(user.id)]) {
+      vi.mocked(recentlyPlayed.getRecentlyPlayedTracks).mockClear();
+      const result = await callLoader(user.username, { cookie });
+      expect(result).not.toHaveProperty("recentlyPlayed");
+      expect(recentlyPlayed.getRecentlyPlayedTracks).not.toHaveBeenCalled();
+    }
+  });
+
+  test("visitor: top artists link to the artist page; recent tracks they may play start the queue", async () => {
+    const { user, track } = await seedListener();
+    const artist = await prisma.artist.findUniqueOrThrow({
+      where: { id: track.artistId },
+      select: { id: true, name: true, imageUrl: true },
+    });
+    const listener = await prisma.user.create({ select: { id: true }, data: createUser() });
+    await prisma.userTrack.create({ data: { userId: listener.id, trackId: track.id } });
+
+    const result = await callLoader(user.username);
+    expect(result.topArtists).toEqual([{ count: 3, artist }]);
+    expect(artist.imageUrl).toBeNull();
+
+    player.playPlaylist.mockClear();
+    renderProfile(user.username, await sessionCookie(listener.id));
+
+    const artists = await screen.findByRole("region", { name: "Top artists" }, { timeout: 5000 });
+    const artistLink = within(artists).getByRole("link", { name: new RegExp(artist.name) });
+    expect(artistLink).toHaveAttribute("href", `/artists/${artist.id}`);
+    expect(artistLink).toHaveTextContent("3 plays");
+    // No artwork: the generated cover shows, decorative.
+    expect(artistLink.querySelector("img")).toHaveAttribute("alt", "");
+
+    const recent = screen.getByRole("region", { name: "Recently played" });
+    expect(within(recent).queryByRole("link")).not.toBeInTheDocument();
+    fireEvent.click(within(recent).getByRole("button", { name: /^play profile hit by artist/i }));
+    expect(player.playPlaylist).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: track.id })],
+      { type: "music" },
+      0,
+    );
+    // "View history" is the owner's page.
+    expect(within(recent).queryByRole("link", { name: "View history" })).not.toBeInTheDocument();
+  });
+
+  test("a track without audio shows Archiving to its owner only", async () => {
+    const { user, track } = await seedListener({ audio: false });
+
+    const visitor = renderProfile(user.username);
+    const asVisitor = await screen.findByRole(
+      "region",
+      { name: "Recently played" },
+      { timeout: 5000 },
+    );
+    expect(within(asVisitor).getByRole("link", { name: /profile hit/i })).toHaveAttribute(
+      "href",
+      `/library/${track.id}`,
+    );
+    expect(within(asVisitor).queryByText("Archiving")).not.toBeInTheDocument();
+    visitor.unmount();
+
+    renderProfile(user.username, await sessionCookie(user.id));
+    const asOwner = await screen.findByRole(
+      "region",
+      { name: "Recently played" },
+      { timeout: 5000 },
+    );
+    expect(within(asOwner).getByText("Archiving")).toBeInTheDocument();
+    expect(within(asOwner).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(asOwner).getByRole("link", { name: "View history" })).toHaveAttribute(
+      "href",
+      "/history",
+    );
+  });
+
+  test("visitor and owner see public playlists only, as cards with title and track count", async () => {
+    const { user } = await seedListener();
+    const track = await createTrack("Playlist Song");
+    for (const [title, visibility] of [
+      ["First Mix", "PUBLIC"],
+      ["Second Mix", "PUBLIC"],
+      ["Secret Mix", "PRIVATE"],
+    ] as const) {
+      await prisma.userPlaylist.create({
+        data: {
+          title,
+          ownerId: user.id,
+          visibility,
+          tracks: { create: { trackId: track.id, position: 0 } },
+        },
+      });
+    }
+
+    for (const cookie of [undefined, await sessionCookie(user.id)]) {
+      const view = renderProfile(user.username, cookie);
+      const section = await screen.findByRole("region", { name: "Playlists" }, { timeout: 5000 });
+      const cards = within(section).getAllByTestId("playlist-card");
+      expect(cards).toHaveLength(2);
+      for (const card of cards) {
+        expect(card).toHaveTextContent(/^(First|Second) Mix1 track$/);
+        expect(card.getAttribute("href")).toMatch(/^\/playlists\//);
+      }
+      expect(within(section).queryByText("Secret Mix")).not.toBeInTheDocument();
+      // No hover-only play control on the profile.
+      expect(within(section).queryByRole("button")).not.toBeInTheDocument();
+      view.unmount();
+    }
   });
 });

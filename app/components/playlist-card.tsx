@@ -7,11 +7,9 @@ import { cn } from "#app/utils/misc.tsx";
 import { useIsMobile } from "#app/utils/use-mobile.ts";
 import { PlaylistCover } from "./playlist-cover";
 
+/** Only the cover mosaic reads tracks: id and cover are all it needs. */
 interface PlaylistCardTrack {
   id: string;
-  title: string;
-  artist: { id: string; name: string };
-  duration: number | null;
   coverImage: { objectKey: string } | null;
 }
 
@@ -24,13 +22,19 @@ interface PlaylistCardProps {
   trackCount?: number;
   /** Kept for callers that still compute duration; no longer shown in the card */
   totalDuration?: number;
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
   to?: string;
   /** Owner-facing visibility badge (owner views only). */
   visibility?: "PRIVATE" | "PUBLIC" | "UNLISTED";
   /** `list` = Spotify-style row (default). `grid` = slim cover tile. */
   variant?: "list" | "grid";
+  /** Show the play overlay on hover (and always on mobile). Default true. */
+  showPlayOverlay?: boolean;
+  /** Show "Updated {date}" after the track count. Default true. */
+  showUpdated?: boolean;
+  /** Keep the scroll position on navigation. Default true; pass false to open the playlist at the top. */
+  preventScrollReset?: boolean;
   className?: string;
 }
 
@@ -46,6 +50,9 @@ export function PlaylistCard({
   to,
   visibility,
   variant = "list",
+  showPlayOverlay = true,
+  showUpdated = true,
+  preventScrollReset = true,
   className,
 }: PlaylistCardProps) {
   const [isHovered, setIsHovered] = useState(false);
@@ -54,9 +61,11 @@ export function PlaylistCard({
 
   const displayTrackCount = trackCount ?? tracks.length;
   const trackLabel = `${displayTrackCount} track${displayTrackCount !== 1 ? "s" : ""}`;
-  const updatedLabel = `Updated ${new Date(updatedAt).toLocaleDateString()}`;
-  const metaLabel = `${trackLabel} · ${updatedLabel}`;
-  const canPlay = tracks.length > 0;
+  const metaLabel =
+    showUpdated && updatedAt
+      ? `${trackLabel} · Updated ${new Date(updatedAt).toLocaleDateString()}`
+      : trackLabel;
+  const canPlay = showPlayOverlay && tracks.length > 0;
   const showPlay = canPlay && (isHovered || isMobile);
 
   const playButton = canPlay ? (
@@ -125,7 +134,7 @@ export function PlaylistCard({
   return (
     <NavLink
       to={to ?? id}
-      preventScrollReset
+      preventScrollReset={preventScrollReset}
       prefetch="intent"
       data-testid="playlist-card"
       data-variant={variant}
