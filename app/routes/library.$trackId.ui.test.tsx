@@ -3,6 +3,7 @@
  */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import TrackRoute, {
@@ -1280,4 +1281,53 @@ test("the preview drops a stanza break that falls on its last line", () => {
   const section = lyricsSection();
   expect(section.querySelector("p")!.textContent).toBe("A1\nA2\nA3\nA4\nA5");
   expect(within(section).getByRole("button", { name: "Show all lyrics" })).toBeInTheDocument();
+});
+
+test("expanded lyrics reset to the preview when the same route shows another track", async () => {
+  const user = userEvent.setup();
+  const first = makeData({ track: { ...makeData().track, lyrics: thirtyLines } });
+  const second = makeData({
+    track: { ...makeData().track, id: "track-2", title: "Other Song", lyrics: thirtyLines },
+  });
+
+  // One mounted TrackRoute whose loader data changes, as on a client-side link to another track.
+  function SwitchingTrack() {
+    const [data, setData] = useState<LoaderData>(first);
+    return (
+      <>
+        <button type="button" onClick={() => setData(second)}>
+          Next track
+        </button>
+        <TrackRoute
+          loaderData={data as never}
+          params={{ trackId: data.track.id }}
+          matches={[] as never}
+        />
+      </>
+    );
+  }
+  const router = createMemoryRouter(
+    [
+      { path: "/library/:trackId", element: <SwitchingTrack /> },
+      { path: "/resources/track-library", action: () => ({ status: "success" }) },
+      { path: "/api/curator/notes", loader: () => ({ notes: [] }) },
+    ],
+    { initialEntries: [`/library/${first.track.id}`] },
+  );
+  render(<RouterProvider router={router} />);
+
+  await user.click(within(lyricsSection()).getByRole("button", { name: "Show all lyrics" }));
+  expect(within(lyricsSection()).getByRole("button", { name: "Show less" })).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Next track" }));
+  expect(screen.getByRole("heading", { level: 1, name: "Other Song" })).toBeInTheDocument();
+  const section = lyricsSection();
+  expect(section.querySelector("p")!.textContent).toBe(
+    thirtyLines.split("\n").slice(0, 6).join("\n"),
+  );
+  expect(within(section).getByRole("button", { name: "Show all lyrics" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(within(section).getByTestId("lyrics-fade")).toBeInTheDocument();
 });

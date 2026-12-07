@@ -926,7 +926,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
 
             <AvailableAs {...availableAs} className="md:hidden" />
 
-            {lyrics ? <LyricsSection lyrics={lyrics} /> : null}
+            {lyrics ? <LyricsSection key={track.id} lyrics={lyrics} /> : null}
 
             <ReleaseCard facts={releaseFacts} className="md:hidden" />
             <CreditsCard facts={creditFacts} className="md:hidden" />
