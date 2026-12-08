@@ -171,7 +171,7 @@ The data-dependent sections hide themselves correctly when empty. Loading, not-f
 
 Severity: Low
 
-**Today:** No skeleton. The old page stays until the loader resolves; only the global progress bar moves.  
+**Observed:** No skeleton. The old page stays until the loader resolves; only the global progress bar moves.  
 **Contract:** Skeleton shimmer shaped like covers and lines  
 **Gap:** Add a track-page skeleton for the header and the fact rail (wanted by the owner)
 
@@ -179,7 +179,7 @@ Severity: Low
 
 Severity: Medium
 
-**Today:** "Track" breadcrumb + "404 Track not found" ([notfound.png](2026-12-05-track-detail/notfound.png))  
+**Observed:** "Track" breadcrumb + "404 Track not found" ([notfound.png](2026-12-05-track-detail/notfound.png))  
 **Contract:** Inline message with a way forward  
 **Gap:** Friendly copy ("This track isn't in the library any more.") with links back to Library and Search
 
@@ -187,7 +187,7 @@ Severity: Medium
 
 Severity: Medium
 
-**Today:** One muted line, "Audio is not available for this track yet."; Play is disabled with no reason given on the button  
+**Observed:** One muted line, "Audio is not available for this track yet."; Play is disabled with no reason given on the button  
 **Contract:** One line of microcopy plus one action  
 **Gap:** Say why next to the disabled Play; offer "Report issue" or the source link
 
@@ -195,7 +195,7 @@ Severity: Medium
 
 Severity: Low
 
-**Today:** Details shows only what exists (here: Track 1, ISRC)  
+**Observed:** Details shows only what exists (here: Track 1, ISRC)  
 **Contract:** —  
 **Gap:** The new release card and credits must keep a tidy shape with 1–2 facts and hide fully at 0; no "Unknown" rows. Duration already falls back to "Unknown duration" (`app/routes/library.$trackId.tsx#L446`), which should be hidden instead.
 
@@ -203,7 +203,7 @@ Severity: Low
 
 Severity: Low
 
-**Today:** n/a (not shown today)  
+**Observed:** n/a (not shown)  
 **Contract:** —  
 **Gap:** Never played: show "Not played yet" instead of "0 plays"; never-in-library tracks show only "In {n} playlists"
 
@@ -211,7 +211,7 @@ Severity: Low
 
 Severity: Low
 
-**Today:** Whole page replaced by `OfflineUnavailableView`, even for a downloaded track  
+**Observed:** Whole page replaced by `OfflineUnavailableView`, even for a downloaded track  
 **Contract:** Cached and downloaded tracks play normally  
 **Gap:** Show cached track info and Play when the file is downloaded (see Assumptions); otherwise keep the blocker
 
@@ -219,13 +219,13 @@ Severity: Low
 
 Severity: Medium
 
-**Today:** Library add: server toast "Error" + message, and the button reverts. Queue actions: toast titled "Success".  
+**Observed:** Library add: server toast "Error" + message, and the button reverts. Queue actions: toast titled "Success".  
 **Contract:** “Couldn't add it. Try again.” plus Retry  
 **Gap:** Align toast copy with Voice and Tone: no "Success"/"Error" titles, offer Retry on failure
 
 #### Permission
 
-**Today:** Curator tools hidden for listeners; download hidden without access  
+**Observed:** Curator tools hidden for listeners; download hidden without access  
 **Contract:** —  
 **Gap:** OK
 
