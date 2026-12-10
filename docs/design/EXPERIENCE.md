@@ -190,7 +190,7 @@ The public profile (`/users/:username`). It uses the same entity header and two-
 
 **Playlists.** The listener's PUBLIC playlists only (never unlisted or private ones, even for the owner), most recently updated first, as grid playlist cards: cover, title, and the track count with the last update date. Each card links to the playlist and has no play button.
 
-**Phone totals row.** Below 768 px the rail is hidden and a three-column row sits between the header and the first section, with a border above and below: Plays, Listening and Library. Both copies of the totals are always rendered, one hidden with `display: none`; never a JavaScript viewport check. The totals show only when they are public and any of them is above zero.
+**Phone totals row.** Below 768 px the rail's Listening section is hidden and a three-column row sits between the header and the first section, with a border above and below: Plays, Listening and Library. Both copies of the totals are always rendered, one hidden with `display: none`; never a JavaScript viewport check. The totals show only when they are public and any of them is above zero.
 
 **Hidden blocks.** Visitors see nothing for a block the owner has hidden: no heading, no gap. The owner sees the block's heading with one muted line, "Hidden from visitors." (for Most played, one "Most played" heading and no switch); for totals that is a Listening section in the rail from 768 px and in the totals row position below 768 px. These placeholders are interim until the profile privacy stories replace them.
 
