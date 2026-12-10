@@ -18,13 +18,16 @@ import {
   getHeavyRotationTracks,
   getProfileStats,
   getTopArtists,
+  getTopGenres,
   getTopTracks,
 } from "#app/features/listening-insights/index.server.ts";
+import { badgesForCurators } from "#app/features/curator/badges.server.ts";
 import { getRecentlyPlayedTracks } from "#app/features/recently-played/recently-played.server.ts";
 import { getUserIdOrNull } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { getProfilePrivacy } from "#app/utils/profile-privacy.server.ts";
 import { cn, getUserImgSrc } from "#app/utils/misc.tsx";
+import { hasRole, ROLES } from "#app/utils/permissions.ts";
 import { isPlayableTrack } from "#app/utils/playable-track.ts";
 import { getAccessibleTrackIds } from "#app/utils/track-ownership.server.ts";
 import { useOptionalUser } from "#app/utils/user.ts";
@@ -121,7 +124,7 @@ async function getProfileRecentlyPlayed({
 }
 
 export async function loader({ params, request }: LoaderFunctionArgs) {
-  const user = await prisma.user.findFirst({
+  const found = await prisma.user.findFirst({
     select: {
       id: true,
       name: true,
@@ -129,13 +132,17 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
       bio: true,
       createdAt: true,
       image: { select: { id: true, objectKey: true } },
+      roles: { select: { name: true } },
     },
     where: {
       username: params.username,
     },
   });
 
-  invariantResponse(user, "User not found", { status: 404 });
+  invariantResponse(found, "User not found", { status: 404 });
+  // Roles only decide the curator label and badges; they are never sent to the page.
+  const { roles, ...user } = found;
+  const isCurator = hasRole({ roles }, ROLES.curator);
 
   // Privacy is enforced at data time: a block whose toggle is off is never
   // computed and its key is omitted from the returned object entirely.
@@ -145,47 +152,54 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
 
   const requestedPeriod = parsePeriod(new URL(request.url).searchParams.get("period"));
 
-  const [mostPlayed, topArtists, totals, recentlyPlayed, playlistRows] = await Promise.all([
-    // One "Most played" switch gates the whole section and both of its queries (ADR-046).
-    privacy.showMostPlayed
-      ? getMostPlayed({ userId: user.id, viewerId, requested: requestedPeriod })
-      : undefined,
-    privacy.showTopArtists ? getTopArtists({ userId: user.id }) : undefined,
-    privacy.showTotals ? getProfileStats({ userId: user.id }) : undefined,
-    privacy.showRecentlyPlayed
-      ? getProfileRecentlyPlayed({ userId: user.id, viewerId, isOwner })
-      : undefined,
-    // Only PUBLIC playlists are listed (UNLISTED/PRIVATE never appear here, even
-    // for the owner). Skipped entirely when the toggle is off.
-    privacy.showPlaylists
-      ? prisma.userPlaylist.findMany({
-          where: { ownerId: user.id, visibility: "PUBLIC", deletedAt: null },
-          select: {
-            id: true,
-            title: true,
-            createdAt: true,
-            updatedAt: true,
-            _count: { select: { tracks: true } },
-            tracks: {
-              orderBy: { position: "asc" },
-              take: PLAYLIST_COVER_TRACKS,
-              select: {
-                track: {
-                  select: {
-                    id: true,
-                    title: true,
-                    duration: true,
-                    artist: { select: { id: true, name: true } },
-                    coverImage: { select: { objectKey: true } },
+  const [mostPlayed, topGenres, curatorBadges, topArtists, totals, recentlyPlayed, playlistRows] =
+    await Promise.all([
+      // One "Most played" switch gates the whole section and both of its queries (ADR-046).
+      privacy.showMostPlayed
+        ? getMostPlayed({ userId: user.id, viewerId, requested: requestedPeriod })
+        : undefined,
+      // Top genres are derived from the all-time most played tracks: the same switch hides them.
+      privacy.showMostPlayed ? getTopGenres({ userId: user.id }) : undefined,
+      // Read-only: the profile never awards badges. Leftover badges of a former curator stay hidden.
+      isCurator
+        ? badgesForCurators([user.id]).then((byCurator) => byCurator.get(user.id) ?? [])
+        : undefined,
+      privacy.showTopArtists ? getTopArtists({ userId: user.id }) : undefined,
+      privacy.showTotals ? getProfileStats({ userId: user.id }) : undefined,
+      privacy.showRecentlyPlayed
+        ? getProfileRecentlyPlayed({ userId: user.id, viewerId, isOwner })
+        : undefined,
+      // Only PUBLIC playlists are listed (UNLISTED/PRIVATE never appear here, even
+      // for the owner). Skipped entirely when the toggle is off.
+      privacy.showPlaylists
+        ? prisma.userPlaylist.findMany({
+            where: { ownerId: user.id, visibility: "PUBLIC", deletedAt: null },
+            select: {
+              id: true,
+              title: true,
+              createdAt: true,
+              updatedAt: true,
+              _count: { select: { tracks: true } },
+              tracks: {
+                orderBy: { position: "asc" },
+                take: PLAYLIST_COVER_TRACKS,
+                select: {
+                  track: {
+                    select: {
+                      id: true,
+                      title: true,
+                      duration: true,
+                      artist: { select: { id: true, name: true } },
+                      coverImage: { select: { objectKey: true } },
+                    },
                   },
                 },
               },
             },
-          },
-          orderBy: { updatedAt: "desc" },
-        })
-      : undefined,
-  ]);
+            orderBy: { updatedAt: "desc" },
+          })
+        : undefined,
+    ]);
   const playlists = playlistRows?.map((row) => ({
     id: row.id,
     title: row.title,
@@ -198,7 +212,10 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
   return {
     user,
     userJoinedDisplay: joinedFormat.format(user.createdAt),
+    isCurator,
+    ...(curatorBadges?.length ? { curatorBadges } : {}),
     ...(mostPlayed ? { mostPlayed } : {}),
+    ...(topGenres?.length ? { topGenres } : {}),
     ...(topArtists ? { topArtists } : {}),
     ...(totals ? { totals } : {}),
     // One clock for the relative "played" labels, so server and client render the same text.
@@ -311,6 +328,35 @@ function ListeningTotals({
   );
 }
 
+/** Neutral slate pills (never indigo, never links): genres and curator badges. */
+function PillSection({
+  id,
+  title,
+  items,
+}: {
+  id: string;
+  title: string;
+  items: ReadonlyArray<{ key: string; label: string }>;
+}) {
+  return (
+    <section aria-labelledby={id}>
+      <h2 id={id} className="heading-section mb-4">
+        {title}
+      </h2>
+      <ul className="flex flex-wrap gap-2">
+        {items.map((item) => (
+          <li
+            key={item.key}
+            className="inline-flex min-h-7 items-center rounded-full bg-secondary px-3 py-1 text-sm text-secondary-foreground"
+          >
+            {item.label}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 const headerButtonClass = "h-11 md:h-10";
 
 export default function ProfileRoute() {
@@ -337,7 +383,12 @@ export default function ProfileRoute() {
       ? data.totals
       : null;
   const totalsHidden = Boolean(data.hiddenBlocks?.totals);
-  const hasRail = Boolean(totals) || totalsHidden;
+  const topGenres = data.topGenres ?? [];
+  const curatorBadges = data.curatorBadges ?? [];
+  // Top genres and Curator show at every width (after Playlists below md); totals only in
+  // the rail from md, since the phone row carries them below md.
+  const hasDetails = topGenres.length > 0 || curatorBadges.length > 0;
+  const hasRail = Boolean(totals) || totalsHidden || hasDetails;
 
   const hasTopArtists = Boolean(data.topArtists && data.topArtists.length > 0);
   const hasRecentlyPlayed = Boolean(data.recentlyPlayed && data.recentlyPlayed.length > 0);
@@ -358,7 +409,7 @@ export default function ProfileRoute() {
   return (
     <div className="py-8">
       <MusicEntityHeader
-        label="Listener"
+        label={data.isCurator ? "Listener · Curator" : "Listener"}
         title={userDisplayName}
         centerOnMobile
         imageShape="circle"
@@ -407,8 +458,8 @@ export default function ProfileRoute() {
         className={cn(
           "grid grid-cols-1 gap-10",
           hasTwoColumns && "md:grid-cols-[minmax(0,1fr)_340px]",
-          // The main column is empty at md and up: drop the gap above the full-width rail.
-          !hasMainContent && "md:gap-0",
+          // The main column is empty: drop the gap above the full-width rail.
+          !hasMainContent && "gap-0",
         )}
       >
         <div className="flex min-w-0 flex-col gap-10">
@@ -468,13 +519,31 @@ export default function ProfileRoute() {
         </div>
 
         {hasRail ? (
-          <aside aria-label="Listening" className="hidden min-w-0 flex-col gap-8 md:flex">
+          <aside
+            aria-label="Listener details"
+            className={cn("min-w-0 flex-col gap-8", hasDetails ? "flex" : "hidden md:flex")}
+          >
             <ListeningTotals
               totals={totals}
               hidden={totalsHidden}
               listeningSince={data.userJoinedDisplay}
               variant="rail"
+              className="hidden md:block"
             />
+            {topGenres.length > 0 ? (
+              <PillSection
+                id="top-genres-heading"
+                title="Top genres"
+                items={topGenres.map((genre) => ({ key: genre.id, label: genre.name }))}
+              />
+            ) : null}
+            {curatorBadges.length > 0 ? (
+              <PillSection
+                id="curator-heading"
+                title="Curator"
+                items={curatorBadges.map((badge) => ({ key: badge.type, label: badge.label }))}
+              />
+            ) : null}
           </aside>
         ) : null}
       </div>
