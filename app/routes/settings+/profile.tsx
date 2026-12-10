@@ -109,7 +109,7 @@ export default function SettingsFrame() {
   }
 
   return (
-    <main className="container pt-6 pb-24">
+    <main className="pt-6 pb-24">
       <Breadcrumbs
         leading={user ? [{ to: `/users/${user.username}`, label: user.name ?? user.username }] : []}
       />
