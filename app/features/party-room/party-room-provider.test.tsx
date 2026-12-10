@@ -1134,6 +1134,20 @@ describe("PartyRoomProvider playback anchor", () => {
     writeActiveRoomCode("AB3K9Q");
     // The guest device clock runs 10s behind the server.
     const SERVER_AHEAD_MS = 10_000;
+    const roomRaw = {
+      roomId: "room-1",
+      code: "AB3K9Q",
+      status: "open",
+      defaultJoinRole: "listener",
+      roomVersion: 1,
+      currentIndex: 0,
+      isPlaying: true,
+      currentHostParticipantId: "host-1",
+      participants: [],
+      queue: [queueRow("q0", 0), queueRow("q1", 1)],
+      createdAt: new Date().toISOString(),
+      endedAt: null,
+    };
     const sources: Array<{ onmessage: ((ev: { data: string }) => void) | null }> = [];
     vi.stubGlobal(
       "EventSource",
@@ -1163,14 +1177,7 @@ describe("PartyRoomProvider playback anchor", () => {
       }
       return new Response(
         JSON.stringify({
-          roomId: "room-1",
-          code: "AB3K9Q",
-          status: "open",
-          defaultJoinRole: "listener",
-          roomVersion: 1,
-          currentIndex: 0,
-          isPlaying: true,
-          currentHostParticipantId: "host-1",
+          ...roomRaw,
           me: {
             id: "listener-1",
             displayName: "Alex",
@@ -1179,10 +1186,6 @@ describe("PartyRoomProvider playback anchor", () => {
             lastSeenAt: new Date().toISOString(),
             isOriginalHost: false,
           },
-          participants: [],
-          queue: [queueRow("q0", 0), queueRow("q1", 1)],
-          createdAt: new Date().toISOString(),
-          endedAt: null,
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
@@ -1249,5 +1252,22 @@ describe("PartyRoomProvider playback anchor", () => {
     emit({ type: "position", anchor: { queueItemId: "q0" } });
     emit({ type: "position" });
     expect(position()).toBe("none");
+
+    // A takeover keeps the current item but changes the speaker: the old
+    // speaker's playing anchor is stale and must not extrapolate on.
+    emit({
+      type: "position",
+      anchor: { ...anchor, isPlaying: true, serverTimeMs: serverNow() },
+      serverNowMs: serverNow(),
+    });
+    await waitFor(() => expect(position()).not.toBe("none"));
+    emit({
+      type: "room_snapshot",
+      ...roomRaw,
+      roomVersion: 2,
+      isPlaying: false,
+      currentHostParticipantId: "listener-1",
+    });
+    await waitFor(() => expect(position()).toBe("none"));
   });
 });

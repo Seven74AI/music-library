@@ -193,11 +193,14 @@ export function PartyRoomProvider({
   const maxAppliedRoomVersionRef = useRef(0);
   /** Bumped on leave/end/clear so in-flight refresh/SSE completions are ignored. */
   const syncGenerationRef = useRef(0);
-  /** Latest speaker anchor, tagged with the room code whose SSE delivered it. */
+  /** Latest speaker anchor, tagged with the room code and speaker seat when it arrived. */
   const [playbackAnchor, setPlaybackAnchor] = useState<{
     code: string;
+    speakerId: string | null;
     anchor: RoomPlaybackAnchor;
   } | null>(null);
+  /** Current speaker seat, kept in sync with `room` for the SSE handler. */
+  const speakerIdRef = useRef<string | null>(null);
   const serverClockRef = useRef<ServerClockEstimator | null>(null);
   serverClockRef.current ??= createServerClockEstimator();
   const serverClock = serverClockRef.current;
@@ -377,7 +380,7 @@ export function PartyRoomProvider({
           if (typeof payload.serverNowMs === "number") {
             serverClock.addOneWay(payload.serverNowMs, Date.now());
           }
-          setPlaybackAnchor({ code, anchor });
+          setPlaybackAnchor({ code, speakerId: speakerIdRef.current, anchor });
           return;
         }
         if (type === "room_ended") {
@@ -424,6 +427,8 @@ export function PartyRoomProvider({
   // Depend on code/status only so a presence merge does not restart the timer.
   const roomCode = room?.code ?? null;
   const roomStatus = room?.status ?? null;
+  const roomSpeakerId = room?.currentHostParticipantId ?? null;
+  speakerIdRef.current = roomSpeakerId;
   useEffect(() => {
     if (!roomCode || roomStatus !== "open") return;
     let cancelled = false;
@@ -687,14 +692,18 @@ export function PartyRoomProvider({
 
   const playbackValue = useMemo<RoomPlaybackContextValue>(
     () => ({
-      // An anchor belongs to one open room; it is gone once that room clears or changes.
+      // An anchor belongs to one open room and one speaker; a speaker change
+      // (Become / Reclaim host) or a room change makes it stale.
       anchor:
-        playbackAnchor && roomStatus === "open" && playbackAnchor.code === roomCode
+        playbackAnchor &&
+        roomStatus === "open" &&
+        playbackAnchor.code === roomCode &&
+        playbackAnchor.speakerId === roomSpeakerId
           ? playbackAnchor.anchor
           : null,
       clock: serverClock,
     }),
-    [playbackAnchor, roomCode, roomStatus, serverClock],
+    [playbackAnchor, roomCode, roomStatus, roomSpeakerId, serverClock],
   );
 
   return (
