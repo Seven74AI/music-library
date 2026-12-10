@@ -4,7 +4,10 @@ import {
   roomStateAfterAutoplay,
   type RoomAutoplayOutcome,
 } from "#app/components/audio-player-room-playback.ts";
-import { sendHostHeartbeat } from "#app/features/party-room/api.client.ts";
+import {
+  reportRoomPlaybackPosition,
+  sendHostHeartbeat,
+} from "#app/features/party-room/api.client.ts";
 import { type RoomTransportAction } from "#app/features/party-room/types.ts";
 import { speakerProgressHeartbeatDue } from "#app/features/party-room/speaker-progress-heartbeat.ts";
 import { generatePlayId } from "./audio-player-format";
@@ -26,12 +29,63 @@ export function useAudioPlayerRequestRoomTransport(
 
 type SpeakerProgressSample = { time: number | null; sentAt: number };
 
+type RoomSpeakerTarget = { roomId: string; code: string } | null | undefined;
+
+/**
+ * Speaker playback anchor (ADR-047): tell the room where this device is in
+ * the song. Fire-and-forget; only while this device is the room speaker.
+ */
+export function reportRoomSpeakerPosition(
+  roomSpeaker: RoomSpeakerTarget,
+  audio: HTMLAudioElement,
+  trackId: string | null | undefined,
+) {
+  if (!roomSpeaker?.code || !trackId) return;
+  const positionMs = audio.currentTime * 1000;
+  const playbackRate = audio.playbackRate;
+  if (!Number.isFinite(positionMs) || positionMs < 0) return;
+  if (!Number.isFinite(playbackRate) || playbackRate <= 0) return;
+  reportRoomPlaybackPosition(roomSpeaker.code, {
+    trackId,
+    positionMs: Math.round(positionMs),
+    playbackRate,
+    isPlaying: !audio.paused,
+  });
+}
+
+/** Report on play (incl. track start), pause, seek and rate change. No timer of its own. */
+export function useAudioPlayerRoomSpeakerPositionReports({
+  audioRef,
+  roomSpeaker,
+  trackId,
+  audioSrc,
+}: {
+  audioRef: React.RefObject<HTMLAudioElement | null>;
+  roomSpeaker: RoomSpeakerTarget;
+  trackId: string | null | undefined;
+  audioSrc: string | undefined;
+}) {
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !roomSpeaker?.code || !trackId) return;
+    const report = () => reportRoomSpeakerPosition(roomSpeaker, audio, trackId);
+    const events = ["playing", "pause", "seeked", "ratechange"] as const;
+    for (const name of events) audio.addEventListener(name, report);
+    // `audioSrc` re-binds with the player's other media listeners when the source changes.
+    return () => {
+      for (const name of events) audio.removeEventListener(name, report);
+    };
+  }, [audioRef, roomSpeaker, trackId, audioSrc]);
+}
+
 export function runRoomSpeakerProgressHeartbeat(options: {
-  roomSpeaker: { roomId: string; code: string } | null | undefined;
+  roomSpeaker: RoomSpeakerTarget;
   audio: HTMLAudioElement;
   speakerProgressRef: MutableRefObject<SpeakerProgressSample>;
+  /** When set, the progress heartbeat also refreshes the playback anchor. */
+  trackId?: string | null;
 }) {
-  const { roomSpeaker, audio, speakerProgressRef } = options;
+  const { roomSpeaker, audio, speakerProgressRef, trackId } = options;
   const sample = speakerProgressRef.current;
   const decision = speakerProgressHeartbeatDue({
     active: Boolean(roomSpeaker?.code),
@@ -46,6 +100,7 @@ export function runRoomSpeakerProgressHeartbeat(options: {
   if (decision.due && roomSpeaker?.code) {
     sample.sentAt = Date.now();
     void sendHostHeartbeat(roomSpeaker.code).catch(() => {});
+    reportRoomSpeakerPosition(roomSpeaker, audio, trackId);
   }
 }
 

@@ -135,6 +135,8 @@ Implementation tickets: [On-Repeat Snapshots #198](https://github.com/mnlamart/m
 
 - **Room Play Event** — Room-scoped play start/complete for the speaker’s playback. Does **not** write personal `play_started` / `play_completed` **UsageEvent**s and does not feed personal listening insights.
 
+- **Room Playback Anchor** — Where the **Room Speaker** is in the current song: position, playback rate and play/pause, stamped by the server with its own clock (`serverTimeMs`) and the current queue item. Only the speaker reports it; it lives in server memory only (never in the DB, never bumps `roomVersion`) and is dropped when the current item, speaker or room status changes. Clients estimate the server clock and extrapolate the position. See [ADR-047](./decisions/047-room-playback-anchor.md).
+
 ### Karaoke
 
 Owner-approved karaoke words (7 Dec 2026). Use them in UI copy, issue titles and tests. Some screens still show the old labels until their own stories rename them. Editor detail: [karaoke-editor.md](./karaoke-editor.md).

@@ -9,6 +9,7 @@ export {
   ADD_TRACK_RATE_PER_MIN,
   ROOM_SEARCH_RATE_PER_MIN,
   AUDITION_GRANT_RATE_PER_MIN,
+  POSITION_REPORT_RATE_PER_MIN,
   EMPTY_ROOM_TTL_MS,
   NON_SPEAKER_AWAY_MS,
   SPEAKER_SILENCE_GRACE_MS,
@@ -55,6 +56,14 @@ export {
 } from "./capabilities.ts";
 
 export type { RoomCapability } from "./capabilities.ts";
+
+export {
+  roomPlaybackPositionMs,
+  currentQueueItemId,
+  createServerClockEstimator,
+  parseRoomPlaybackAnchor,
+} from "./playback-anchor.ts";
+export type { ServerClockEstimator } from "./playback-anchor.ts";
 export type * from "./types.ts";
 
 import { type RoomQueueItemDto, type RoomSnapshot } from "./types.ts";

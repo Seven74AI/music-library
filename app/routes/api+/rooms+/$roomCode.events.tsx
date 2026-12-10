@@ -4,6 +4,7 @@ import {
   isRoomEventStreamAuthorized,
   requireParticipant,
 } from "#app/features/party-room/party-room.server.ts";
+import { reconcileRoomPlaybackAnchor } from "#app/features/party-room/playback-anchor.server.ts";
 import { partyRoomErrorResponse, resolveActor } from "#app/features/party-room/request.server.ts";
 import {
   encodeSseComment,
@@ -44,6 +45,10 @@ export async function loader({
         if (snapshot) {
           controller.enqueue(encodeSseData({ type: "room_snapshot", ...snapshot }));
         }
+        // Late joiners get where the speaker is right after the snapshot. A
+        // reconnecting client with no anchor on the server drops its own.
+        const anchor = reconcileRoomPlaybackAnchor(room.id, snapshot);
+        controller.enqueue(encodeSseData({ type: "position", anchor, serverNowMs: Date.now() }));
 
         unsubscribe = subscribeRoomEvents(room.id, controller);
 

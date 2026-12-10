@@ -9,6 +9,7 @@
  *   POST   /api/rooms/:code/leave
  *   POST   /api/rooms/:code/end
  *   POST   /api/rooms/:code/heartbeat
+ *   POST   /api/rooms/:code/position       (speaker playback anchor)
  *   POST   /api/rooms/:code/become-host
  *   POST   /api/rooms/:code/reclaim-host
  *   POST   /api/rooms/:code/settings
@@ -22,7 +23,12 @@
  * successful response. A missing cache is not "no room".
  */
 
-import { isRoomKind, SPEAKER_SILENCE_GRACE_MS, type RoomDefaultJoinRole, type RoomRole } from "./constants.ts";
+import {
+  isRoomKind,
+  SPEAKER_SILENCE_GRACE_MS,
+  type RoomDefaultJoinRole,
+  type RoomRole,
+} from "./constants.ts";
 import {
   type CreateRoomInput,
   type JoinRoomInput,
@@ -41,6 +47,7 @@ export const ROOM_API = {
   leave: (code: string) => `/api/rooms/${code}/leave`,
   end: (code: string) => `/api/rooms/${code}/end`,
   heartbeat: (code: string) => `/api/rooms/${code}/heartbeat`,
+  position: (code: string) => `/api/rooms/${code}/position`,
   becomeHost: (code: string) => `/api/rooms/${code}/become-host`,
   reclaimHost: (code: string) => `/api/rooms/${code}/reclaim-host`,
   settings: (code: string) => `/api/rooms/${code}/settings`,
@@ -388,6 +395,8 @@ export type RoomHeartbeatResult = {
   hostTakeoverAvailable: boolean;
   emptySince: string | null;
   participants: Array<{ id: string; lastSeenAt: string }>;
+  /** Server clock (epoch ms) at response; absent on older servers. */
+  serverTimeMs?: number;
 };
 
 export async function sendHostHeartbeat(code: string): Promise<RoomHeartbeatResult | null> {
@@ -539,5 +548,29 @@ export function reportRoomPlayEvent(
     body: JSON.stringify({ type, trackId, playId: playId ?? undefined }),
   }).catch(() => {
     // Analytics must not break playback
+  });
+}
+
+export type RoomPlaybackPositionReport = {
+  trackId: string;
+  positionMs: number;
+  playbackRate: number;
+  isPlaying: boolean;
+};
+
+/**
+ * Fire-and-forget speaker playback anchor report (ADR-047). Rejections
+ * (stale track, not the speaker, rate limit) must not touch playback.
+ */
+export function reportRoomPlaybackPosition(code: string, body: RoomPlaybackPositionReport): void {
+  if (typeof window === "undefined" || !code || !body.trackId) return;
+
+  void fetch(ROOM_API.position(code), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(body),
+  }).catch(() => {
+    // Position sync must not break playback
   });
 }

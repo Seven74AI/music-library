@@ -6,7 +6,11 @@ import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { consoleWarn } from "#tests/setup/setup-test-env.ts";
 import { writeActiveRoomCode } from "./api.client.ts";
-import { PartyRoomProvider, usePartyRoom } from "./party-room-provider.tsx";
+import {
+  PartyRoomProvider,
+  usePartyRoom,
+  useRoomPlaybackPosition,
+} from "./party-room-provider.tsx";
 
 vi.mock("#app/utils/user.ts", () => ({
   useOptionalUser: () => null,
@@ -1085,5 +1089,215 @@ describe("PartyRoomProvider join errors and QR", () => {
     await waitFor(() => {
       expect(screen.getByTestId("api").textContent).toBe("yes");
     });
+  });
+});
+
+describe("PartyRoomProvider playback anchor", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    sessionStorage.clear();
+  });
+
+  function queueRow(id: string, position: number) {
+    return {
+      id,
+      position,
+      trackId: `track-${id}`,
+      addedByParticipantId: "host-1",
+      addedByDisplayName: "Kody",
+      createdAt: new Date().toISOString(),
+      track: {
+        id: `track-${id}`,
+        title: `Song ${id}`,
+        duration: 200,
+        artist: { id: "artist-1", name: "Artist" },
+        coverImage: null,
+        karaoke: { hasReady: false, versionId: null },
+      },
+    };
+  }
+
+  function PositionProbe() {
+    const position = useRoomPlaybackPosition({ tickMs: 50 });
+    return <output data-testid="position">{position === null ? "none" : String(position)}</output>;
+  }
+
+  it("follows the speaker on the server clock and ignores anchors for another item", async () => {
+    writeActiveRoomCode("AB3K9Q");
+    // The guest device clock runs 10s behind the server.
+    const SERVER_AHEAD_MS = 10_000;
+    const roomRaw = {
+      roomId: "room-1",
+      code: "AB3K9Q",
+      status: "open",
+      defaultJoinRole: "listener",
+      roomVersion: 1,
+      currentIndex: 0,
+      isPlaying: true,
+      currentHostParticipantId: "host-1",
+      participants: [],
+      queue: [queueRow("q0", 0), queueRow("q1", 1)],
+      createdAt: new Date().toISOString(),
+      endedAt: null,
+    };
+    const sources: Array<{ onmessage: ((ev: { data: string }) => void) | null }> = [];
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        onmessage: ((ev: { data: string }) => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(public url: string) {
+          sources.push(this);
+        }
+        close() {}
+      },
+    );
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/heartbeat")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            lastSeenAt: new Date().toISOString(),
+            hostTakeoverAvailable: false,
+            emptySince: null,
+            participants: [],
+            serverTimeMs: Date.now() + SERVER_AHEAD_MS,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          ...roomRaw,
+          me: {
+            id: "listener-1",
+            displayName: "Alex",
+            role: "listener",
+            userId: null,
+            lastSeenAt: new Date().toISOString(),
+            isOriginalHost: false,
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    render(
+      <PartyRoomProvider>
+        <PositionProbe />
+      </PartyRoomProvider>,
+    );
+
+    await waitFor(() => expect(sources).toHaveLength(1));
+    await waitFor(() =>
+      expect(
+        vi.mocked(globalThis.fetch).mock.calls.some(([u]) => String(u).includes("/heartbeat")),
+      ).toBe(true),
+    );
+    const emit = (payload: unknown) =>
+      act(() => {
+        sources[0]!.onmessage?.({ data: JSON.stringify(payload) });
+      });
+    const position = () => screen.getByTestId("position").textContent;
+
+    expect(position()).toBe("none");
+
+    // Paused anchor: the reported position, whatever the clock.
+    const serverNow = () => Date.now() + SERVER_AHEAD_MS;
+    const anchor = {
+      queueItemId: "q0",
+      trackId: "track-q0",
+      positionMs: 42_000,
+      playbackRate: 1,
+      isPlaying: false,
+      serverTimeMs: serverNow(),
+    };
+    emit({ type: "position", anchor, serverNowMs: serverNow() });
+    await waitFor(() => expect(position()).toBe("42000"));
+
+    // Playing anchor stamped "now" on the server clock: about 5s, not 0 (an
+    // uncorrected client clock would read it as 10s in the future).
+    emit({
+      type: "position",
+      anchor: { ...anchor, positionMs: 5_000, isPlaying: true, serverTimeMs: serverNow() },
+      serverNowMs: serverNow(),
+    });
+    await waitFor(() => {
+      const value = Number(position());
+      expect(value).toBeGreaterThanOrEqual(5_000);
+      expect(value).toBeLessThan(5_500);
+    });
+    // It advances while playing.
+    const first = Number(position());
+    await waitFor(() => expect(Number(position())).toBeGreaterThan(first));
+
+    // An anchor for another queue item is not the current song.
+    emit({
+      type: "position",
+      anchor: { ...anchor, queueItemId: "q1", trackId: "track-q1" },
+      serverNowMs: serverNow(),
+    });
+    await waitFor(() => expect(position()).toBe("none"));
+
+    // Malformed position events are ignored without error.
+    emit({ type: "position", anchor: { queueItemId: "q0" } });
+    emit({ type: "position" });
+    expect(position()).toBe("none");
+
+    // A takeover keeps the current item but changes the speaker: the old
+    // speaker's playing anchor is stale and must not extrapolate on.
+    emit({
+      type: "position",
+      anchor: { ...anchor, isPlaying: true, serverTimeMs: serverNow() },
+      serverNowMs: serverNow(),
+    });
+    await waitFor(() => expect(position()).not.toBe("none"));
+    emit({
+      type: "room_snapshot",
+      ...roomRaw,
+      roomVersion: 2,
+      isPlaying: false,
+      currentHostParticipantId: "listener-1",
+    });
+    await waitFor(() => expect(position()).toBe("none"));
+    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+
+    // Reclaim: the original speaker is back but has not reported. The
+    // pre-takeover playhead is gone, not parked.
+    emit({ type: "room_snapshot", ...roomRaw, roomVersion: 3, isPlaying: false });
+    await settle();
+    expect(position()).toBe("none");
+
+    // A new report from the speaker is live again.
+    const live = () =>
+      emit({
+        type: "position",
+        anchor: { ...anchor, isPlaying: true, serverTimeMs: serverNow() },
+        serverNowMs: serverNow(),
+      });
+    live();
+    await waitFor(() => expect(position()).not.toBe("none"));
+
+    // Jump away and back to the same row: the old anchor does not come back.
+    emit({ type: "room_snapshot", ...roomRaw, roomVersion: 4, currentIndex: 1 });
+    await waitFor(() => expect(position()).toBe("none"));
+    emit({ type: "room_snapshot", ...roomRaw, roomVersion: 5, currentIndex: 0 });
+    await settle();
+    expect(position()).toBe("none");
+    live();
+    await waitFor(() => expect(position()).not.toBe("none"));
+
+    // An explicit server clear drops it.
+    emit({ type: "position", anchor: null, serverNowMs: serverNow() });
+    await waitFor(() => expect(position()).toBe("none"));
   });
 });
