@@ -40,7 +40,7 @@ Where the speaker is in the current song (ADR-047). Ephemeral: an in-memory map 
 - **Report.** The speaker device POSTs `{ trackId, positionMs, playbackRate, isPlaying }` on `playing`, `pause`, `seeked`, `ratechange` and with each speaker progress heartbeat (`audio-player-room-speaker.ts`; no extra timer). Not the speaker: 403. `trackId` not the current item's track: 409. Bad body: 400. Over 120 a minute: 429.
 - **Stamp and fan-out.** The server stamps `serverTimeMs`, sets `queueItemId` from the row at `currentIndex`, and publishes SSE `{ type: "position", anchor, serverNowMs }`. A new SSE connection gets it right after `room_snapshot` (`anchor: null` when there is none).
 - **Clearing.** Each snapshot emit drops the anchor when the current item, the speaker seat or the room status no longer match; ending the room clears it. A drop publishes `{ type: "position", anchor: null }`. A report re-checks the speaker and current row right before it stores and is refused if a snapshot moved them meanwhile, so an in-flight report cannot restore a dropped anchor.
-- **Client.** The heartbeat response carries `serverTimeMs`. `PartyRoomProvider` estimates the server clock (lowest-RTT heartbeat of the last 16, never below SSE one-way bounds) and exposes `useRoomPlaybackPosition({ tickMs })`: the extrapolated position in ms, or null without an anchor for the current item. The provider drops its anchor on any change of room, speaker or current item, and ignores one for another item. It reads its own context, so anchors do not re-render `usePartyRoom` consumers.
+- **Client.** The heartbeat response carries `serverTimeMs`. `PartyRoomProvider` estimates the server clock (lowest-RTT heartbeat of the last 16, never below SSE one-way bounds) and exposes `useRoomPlaybackPosition({ tickMs, animationFrame })`: the extrapolated position in ms (re-read every `tickMs`, or every animation frame with `animationFrame: true`), or null without an anchor for the current item. The provider drops its anchor on any change of room, speaker or current item, and ignores one for another item. It reads its own context, so anchors do not re-render `usePartyRoom` consumers.
 
 ## UI surfaces
 
@@ -59,6 +59,17 @@ On the host's device, a song with ready karaoke shows the lyrics overlay (`app/c
 - **Fallback.** A blurred cover sits behind the video (a neutral dark backdrop without a cover); if the video fails to load, it is hidden and the cover shows through.
 - **Invite.** The room code and a small join QR code sit in the top-left corner so guests can join from the screen; without a QR code, only the code shows.
 - **Colours.** The sung word and the lead-in dots use the `--karaoke-highlight` token; the Karaoke badge is a neutral slate pill (`secondary`).
+
+## Karaoke room (guests)
+
+Every other seat (not the current speaker) reads the lyrics on its own phone, following the speaker. No video and no audio on guest devices.
+
+- **Panel.** `app/components/party-room/guest-karaoke-lyrics-panel.tsx` sits on the room page (`RoomsHub` and the logged-out guest Room tab) above the song picker and queue, in normal page flow, so the queue and Add a karaoke song stay usable. It is a dark card (`role="region"`, "Karaoke lyrics", `id="karaoke-lyrics"`) with the track title and artist, then the current line and the next one with the sung word highlighted.
+- **Clock.** Position comes only from the room playback anchor: `useRoomPlaybackPosition({ animationFrame: true })` re-reads the extrapolated position every animation frame while the speaker plays and freezes on pause. A seek jumps; a skip drops the old lines and fetches the new item's. Without an anchor yet, the opening lines show with nothing highlighted. The lyrics re-render only when the line or word changes.
+- **Lyrics.** One fetch of `GET /resources/rooms/karaoke/:trackId` per queue item and karaoke version. The panel is absent when the current song cannot be sung (`karaoke.hasReady` false), when the fetch fails, and on the speaker's device (the host overlay shows there).
+- **Grant.** The lyrics endpoint uses the participant grant (`assertRoomParticipantTrackAccess`): any seated participant (not left) of an open room that has the track queued. Not seated, left, another room or an ended room: 403. Room audio and video keep the speaker grant.
+- **Player bar.** A guest's now-playing bar is two links: the bar opens the room, and **Karaoke — sing along!** (only when the song can be sung, 44 px target) opens `/rooms/<code>#karaoke-lyrics`, which scrolls to the panel and focuses it once it shows.
+- **One view.** Host overlay and guest panel both render `KaraokeLyricsView` (`karaoke-lyrics-view.tsx`) with the `--karaoke-highlight` token.
 
 ### Add a karaoke song
 

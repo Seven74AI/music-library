@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router";
 import { roomStateAfterAutoplay } from "#app/components/audio-player-room-playback.ts";
 import { useAudioPlayer } from "#app/components/audio-player-provider";
+import { KARAOKE_LYRICS_ANCHOR } from "#app/components/party-room/guest-karaoke-lyrics-panel.tsx";
 import { KaraokeOverlay } from "#app/components/party-room/karaoke-overlay.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 import { isCurrentHost, splitRoomQueue } from "#app/features/party-room/index.ts";
@@ -18,7 +19,8 @@ import { type FullTrack } from "#app/types/frontend/shared";
  * Coordinates Party Room speaker mode with the personal audio player:
  * - Host device: suspend personal PlayerState persistence; play room queue;
  *   emit room play events (not personal UsageEvent).
- * - Other participants: read-only now-playing bar linking to the room.
+ * - Other participants: read-only now-playing bar linking to the room, plus a
+ *   sing-along link to the guest lyrics panel when the song can be sung.
  */
 export function RoomSpeakerBridge() {
   const party = useOptionalPartyRoom();
@@ -142,33 +144,37 @@ export function RoomSpeakerBridge() {
         }}
         data-testid="room-now-playing-bar"
       >
-        <Link
-          to={`/rooms/${room.code}`}
-          className="container flex items-center gap-3 py-2 text-sm hover:bg-muted/40"
-        >
-          <Icon name="speaker-wave" className="h-4 w-4 shrink-0 text-primary" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-medium">{nowPlaying.track.title}</p>
-            <p className="truncate text-xs text-muted-foreground">
-              {nowPlaying.track.artistName} · Room {room.code}
-            </p>
-            {speakerDisplayName(room) ? (
+        <div className="container flex items-center gap-2">
+          <Link
+            to={`/rooms/${room.code}`}
+            className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-2 text-sm hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+          >
+            <Icon name="speaker-wave" className="h-4 w-4 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium">{nowPlaying.track.title}</p>
               <p className="truncate text-xs text-muted-foreground">
-                {speakerDisplayName(room)} is the speaker
+                {nowPlaying.track.artistName} · Room {room.code}
               </p>
-            ) : null}
-          </div>
+              {speakerDisplayName(room) ? (
+                <p className="truncate text-xs text-muted-foreground">
+                  {speakerDisplayName(room)} is the speaker
+                </p>
+              ) : null}
+            </div>
+            <span className="text-xs text-muted-foreground">View queue</span>
+          </Link>
           {nowPlaying.track.karaoke?.hasReady ? (
-            <span
+            // Opens the guest lyrics panel on the room page (lyrics only, no video).
+            <Link
+              to={{ pathname: `/rooms/${room.code}`, hash: `#${KARAOKE_LYRICS_ANCHOR}` }}
               data-testid="room-karaoke-hint"
-              className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary"
+              className="flex min-h-11 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
             >
               <Icon name="speaker-wave" className="h-3.5 w-3.5" />
               Karaoke — sing along!
-            </span>
+            </Link>
           ) : null}
-          <span className="text-xs text-muted-foreground">View queue</span>
-        </Link>
+        </div>
       </div>
     );
   }
