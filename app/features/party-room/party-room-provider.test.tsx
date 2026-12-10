@@ -1130,6 +1130,13 @@ describe("PartyRoomProvider playback anchor", () => {
     return <output data-testid="position">{position === null ? "none" : String(position)}</output>;
   }
 
+  function FramePositionProbe() {
+    const position = useRoomPlaybackPosition({ animationFrame: true });
+    return (
+      <output data-testid="frame-position">{position === null ? "none" : String(position)}</output>
+    );
+  }
+
   it("follows the speaker on the server clock and ignores anchors for another item", async () => {
     writeActiveRoomCode("AB3K9Q");
     // The guest device clock runs 10s behind the server.
@@ -1191,9 +1198,11 @@ describe("PartyRoomProvider playback anchor", () => {
       );
     }) as typeof fetch;
 
+    const raf = vi.spyOn(window, "requestAnimationFrame");
     render(
       <PartyRoomProvider>
         <PositionProbe />
+        <FramePositionProbe />
       </PartyRoomProvider>,
     );
 
@@ -1236,9 +1245,13 @@ describe("PartyRoomProvider playback anchor", () => {
       expect(value).toBeGreaterThanOrEqual(5_000);
       expect(value).toBeLessThan(5_500);
     });
-    // It advances while playing.
+    // It advances while playing, also on animation frames (guest lyrics).
     const first = Number(position());
     await waitFor(() => expect(Number(position())).toBeGreaterThan(first));
+    const framePosition = () => Number(screen.getByTestId("frame-position").textContent);
+    const firstFrame = framePosition();
+    await waitFor(() => expect(framePosition()).toBeGreaterThan(firstFrame));
+    expect(raf).toHaveBeenCalled();
 
     // An anchor for another queue item is not the current song.
     emit({

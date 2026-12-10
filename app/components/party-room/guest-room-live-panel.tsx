@@ -6,6 +6,7 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { EndRoomButton } from "#app/components/party-room/end-room-button.tsx";
+import { GuestKaraokeLyricsPanel } from "#app/components/party-room/guest-karaoke-lyrics-panel.tsx";
 import { HostFailoverControls } from "#app/components/party-room/host-failover-controls.tsx";
 import { KaraokeSongPicker } from "#app/components/party-room/karaoke-song-picker.tsx";
 import { RoomQueuePanel } from "#app/components/party-room/room-queue-panel.tsx";
@@ -65,6 +66,8 @@ export function GuestRoomLivePanel({
   return (
     <div className="space-y-6">
       <HostFailoverControls />
+
+      {party?.room?.code === code ? <GuestKaraokeLyricsPanel /> : null}
 
       {party?.loading && !party.room ? (
         <p className="text-sm text-muted-foreground">Syncing room…</p>

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { AddPlaylistToRoom } from "#app/components/party-room/add-playlist-to-room.tsx";
 import { EndRoomButton } from "#app/components/party-room/end-room-button.tsx";
+import { GuestKaraokeLyricsPanel } from "#app/components/party-room/guest-karaoke-lyrics-panel.tsx";
 import { HostFailoverControls } from "#app/components/party-room/host-failover-controls.tsx";
 import { KaraokeBadge } from "#app/components/party-room/karaoke-badge.tsx";
 import { KaraokeSongPicker } from "#app/components/party-room/karaoke-song-picker.tsx";
@@ -147,6 +148,8 @@ export function RoomsHub() {
         </header>
 
         <HostFailoverControls />
+
+        <GuestKaraokeLyricsPanel />
 
         {party.canManage ? (
           <div className="flex max-w-xs flex-col gap-2">
