@@ -23,6 +23,19 @@ const SONG_A = [
   [{ word: "Third", start: 5, end: 6 }],
 ];
 const SONG_C = [[{ word: "Encore", start: 0.5, end: 1 }]];
+// First word at 0, and an instrumental spacer between two sung lines.
+const SONG_D = [
+  [
+    { word: "Right", start: 0, end: 0.5 },
+    { word: "away", start: 0.5, end: 1 },
+  ],
+  [
+    { word: "three", start: 4, end: 5 },
+    { word: "four", start: 5, end: 6 },
+  ],
+  [],
+  [{ word: "five", start: 10, end: 11 }],
+];
 
 function item(id: string, position: number, hasReady: boolean) {
   return {
@@ -53,7 +66,7 @@ function room({ meId = "guest-1", currentIndex = 0 }: { meId?: string; currentIn
     currentHostParticipantId: "host-1",
     me: { id: meId, role: meId === "host-1" ? "host" : "listener", displayName: "Me" },
     participants: [],
-    queue: [item("a", 0, true), item("b", 1, false), item("c", 2, true)],
+    queue: [item("a", 0, true), item("b", 1, false), item("c", 2, true), item("d", 3, true)],
     playback: { isPlaying: true, currentIndex, currentTrackId: null },
   };
 }
@@ -83,6 +96,7 @@ describe("GuestKaraokeLyricsPanel", () => {
     const url = String(input);
     if (url.endsWith("/track-a")) return Response.json({ versionId: "v-a", lines: SONG_A });
     if (url.endsWith("/track-c")) return Response.json({ versionId: "v-c", lines: SONG_C });
+    if (url.endsWith("/track-d")) return Response.json({ versionId: "v-d", lines: SONG_D });
     return new Response("nope", { status: 404 });
   });
 
@@ -147,6 +161,24 @@ describe("GuestKaraokeLyricsPanel", () => {
       "/resources/rooms/karaoke/track-c",
       expect.anything(),
     );
+  });
+
+  it("highlights nothing before an anchor even when the first word starts at 0", async () => {
+    mockParty = { room: room({ currentIndex: 3 }) };
+    renderPanel();
+    const panel = await screen.findByRole("region", { name: "Karaoke lyrics" });
+    expect(lineTexts()).toEqual(["Right away", "three four"]);
+    expect(panel.querySelector('[data-word-state="active"]')).toBeNull();
+    expect(screen.queryByTestId("karaoke-lead-in")).toBeNull();
+  });
+
+  it("shows the next sung line past an instrumental spacer", async () => {
+    playbackPosition.mockReturnValue(4_500);
+    mockParty = { room: room({ currentIndex: 3 }) };
+    renderPanel();
+    const panel = await screen.findByRole("region", { name: "Karaoke lyrics" });
+    expect(lineTexts()).toEqual(["three four", "five"]);
+    expect(panel.querySelector('[data-word-state="active"]')).toHaveTextContent("three");
   });
 
   it("is absent on the speaker's device and when the lyrics request fails", async () => {

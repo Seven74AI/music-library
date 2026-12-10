@@ -110,10 +110,10 @@ function GuestLyricsCard({
   // only re-render when the line or word changes.
   const positionMs = useRoomPlaybackPosition({ animationFrame: true });
   const reducedMotion = useReducedMotion();
-  const t = (positionMs ?? 0) / 1000;
-  const view = selectKaraokeView(lines, t);
-  // No anchor yet: show the opening lines without a countdown.
-  const leadIn = positionMs === null ? null : selectKaraokeLeadIn(lines, t);
+  // No anchor yet: select before any word (a first word may start at 0), so
+  // the opening lines show with nothing highlighted and no countdown.
+  const view = selectKaraokeView(lines, positionMs === null ? -Infinity : positionMs / 1000);
+  const leadIn = positionMs === null ? null : selectKaraokeLeadIn(lines, positionMs / 1000);
 
   return (
     <section

@@ -60,14 +60,19 @@ export function KaraokeLyricsView({
   view: KaraokeView | null;
   leadIn: KaraokeLeadIn | null;
   reducedMotion: boolean;
-  /** Cap on visible lines (the selection gives up to three). */
+  /**
+   * Cap on visible lines (the selection gives up to three). Capped views skip
+   * empty instrumental spacers, so the cap counts lines with words.
+   */
   maxLines?: number;
   size: "overlay" | "panel";
 }) {
   const visible = view
     ? maxLines === undefined
       ? view.visible
-      : view.visible.slice(0, maxLines)
+      : view.visible
+          .filter((entry) => entry.state === "current" || (lines[entry.index]?.length ?? 0) > 0)
+          .slice(0, maxLines)
     : [];
   const sizes = SIZE_CLASSES[size];
   return (
