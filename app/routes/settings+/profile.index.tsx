@@ -178,14 +178,14 @@ export async function action({ request }: Route.ActionArgs) {
 
 export async function clientAction(args: Route.ClientActionArgs) {
   const formData = await args.request.clone().formData();
-  // Only the profile page's one-switch saves (they send `section`) get an error result;
-  // the settings form has no error feedback, so its failures still reach the error boundary.
+  // Only one-switch saves (they send `section`, from settings or the profile) get an error
+  // result; any other submission's failure still reaches the error boundary.
   const isSectionSwitchSave =
     formData.get("intent") === privacyUpdateActionIntent && formData.has("section");
   try {
     return await proxyClientActionToServer(args);
   } catch (error) {
-    // The profile's section switches save through a fetcher: a failed save (offline, 429,
+    // Section switches save through a fetcher: a failed save (offline, 429,
     // server error) becomes an error result for their toast, never the route error boundary.
     const isRedirect = error instanceof Response && error.status >= 300 && error.status < 400;
     if (!isSectionSwitchSave || isRedirect) throw error;

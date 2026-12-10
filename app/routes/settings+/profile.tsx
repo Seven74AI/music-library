@@ -97,7 +97,7 @@ export default function SettingsFrame() {
 
   let content: React.ReactNode;
   if (!isOnline || !user) {
-    content = <OfflineUnavailableView />;
+    content = <OfflineUnavailableView headingLevel="h2" />;
   } else if (isIndex) {
     content = <Outlet />;
   } else {

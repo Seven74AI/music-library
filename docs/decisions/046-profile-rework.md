@@ -52,7 +52,7 @@ Accepted
 - **Missing row ⇒ all visible**; **public by default** (ADR-043).
 - `play_completed` as the only signal, with full-duration crediting per completed play (ADR-043).
 - Only `PUBLIC` playlists are listed (ADR-045).
-- Per-block granularity; the Switch + hidden-input bridge on the settings form (ADR-044).
+- Per-block granularity (ADR-044).
 
 ### What this supersedes
 
@@ -70,6 +70,7 @@ From **ADR-044**:
 - "Visitors see the same cards but cannot play them".
 - The owner-placeholder model for hidden blocks, and the owner-only `hiddenBlocks` loader key (ADR-043, ADR-044), replaced by `visibility` (#666).
 - "Public profile layout": the header card (`bg-muted rounded-3xl`), the sections grid, and Edit profile and logout in the header. Replaced by the shared entity header, a main column with a 340 px Listening rail, and no Logout on the profile (see [EXPERIENCE.md › Profile](../design/EXPERIENCE.md#profile)).
+- "Settings": the carded sections Profile photo / Account / Privacy / Security / Data in `bg-muted` panels, and the privacy form's Switch + hidden-input bridge with one Save button. Replaced by a Settings page of white bordered cards (Profile, Privacy, Security, Your data) whose privacy switches each save at once through the same `privacy-update` intent as the profile's switches; the action still accepts the all-five form (#667, see [EXPERIENCE.md › Profile](../design/EXPERIENCE.md#profile), Settings).
 
 They are replaced by the profile rework decisions above. Each takes effect when the story of epic #660 that builds it merges; until then the current behaviour stands.
 

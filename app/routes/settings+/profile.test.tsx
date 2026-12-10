@@ -90,7 +90,9 @@ test("offline, the frame and breadcrumbs stay and the content says so", async ()
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   const { container } = renderFrame("/settings/profile");
 
-  expect(await screen.findByRole("heading", { name: "You're offline" })).toBeInTheDocument();
+  expect(
+    await screen.findByRole("heading", { level: 2, name: "You're offline" }),
+  ).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
   const crumbs = within(screen.getByRole("navigation", { name: "breadcrumb" }));
   expect(crumbs.getByRole("link", { name: "Kody Koala" })).toBeInTheDocument();
