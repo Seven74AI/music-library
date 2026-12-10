@@ -123,7 +123,7 @@ function GuestLyricsCard({
       aria-label="Karaoke lyrics"
       tabIndex={-1}
       data-testid="guest-karaoke-lyrics"
-      className="scroll-mt-20 space-y-4 rounded-lg bg-slate-900 p-4 text-center text-white outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:p-6"
+      className="scroll-mt-44 space-y-4 rounded-lg bg-slate-900 p-4 text-center text-white outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:p-6"
     >
       <header className="space-y-1">
         <h2 className="font-heading text-lg font-bold">{title}</h2>

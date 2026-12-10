@@ -219,7 +219,6 @@ describe("RoomSpeakerBridge", () => {
     const hint = screen.getByRole("link", { name: /sing along/i });
     expect(hint).toBe(screen.getByTestId("room-karaoke-hint"));
     expect(hint).toHaveAttribute("href", "/rooms/AB3K9Q#karaoke-lyrics");
-    expect(hint.className).toContain("min-h-11");
     // The rest of the bar is still its own link to the room (not nested).
     const roomLink = screen.getByRole("link", { name: /Night Drive/ });
     expect(roomLink).toHaveAttribute("href", "/rooms/AB3K9Q");

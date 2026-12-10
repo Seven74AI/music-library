@@ -3,7 +3,7 @@
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { GuestKaraokeLyricsPanel } from "#app/components/party-room/guest-karaoke-lyrics-panel.tsx";
 
 let mockParty: { room: Record<string, unknown> | null } = { room: null };
@@ -166,8 +166,16 @@ describe("GuestKaraokeLyricsPanel", () => {
   });
 
   it("scrolls to and focuses the panel when opened from the sing-along link", async () => {
+    // jsdom has no scrollIntoView; define it for this test only.
     const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: scrollIntoView,
+    });
+    onTestFinished(() => {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    });
     mockParty = { room: room({}) };
     renderPanel("/rooms/AB3K9Q#karaoke-lyrics");
     const panel = await screen.findByRole("region", { name: "Karaoke lyrics" });

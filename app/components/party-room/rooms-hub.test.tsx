@@ -3,7 +3,7 @@
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RoomsHub } from "#app/components/party-room/rooms-hub.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 
@@ -48,6 +48,7 @@ let mockParty = { ...baseParty };
 vi.mock("#app/features/party-room/party-room-provider.tsx", () => ({
   useOptionalPartyRoom: () => mockParty,
   usePartyRoom: () => mockParty,
+  useRoomPlaybackPosition: () => null,
 }));
 
 function renderHub() {
@@ -185,5 +186,60 @@ describe("RoomsHub karaoke song picker", () => {
     mockParty = { ...mockParty, canAddTracks: false };
     renderHub();
     expect(picker()).not.toBeInTheDocument();
+  });
+});
+
+describe("RoomsHub guest karaoke lyrics", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the lyrics panel to a non-speaker seat and keeps the queue and picker usable", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ versionId: "v1", lines: [[{ word: "Sing", start: 1, end: 2 }]] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    openRoom({
+      kind: "karaoke",
+      // Alex (p2) is the speaker; this device is a DJ seat.
+      currentHostParticipantId: "p2",
+      me: {
+        id: "p1",
+        displayName: "Kody",
+        role: "dj",
+        userId: "u1",
+        isGuest: false,
+        lastHeartbeatAt: null,
+        isOriginalHost: false,
+      },
+      queue: [
+        {
+          id: "q0",
+          position: 0,
+          trackId: "track-q0",
+          track: {
+            id: "track-q0",
+            title: "Night Drive",
+            artistName: "Artist",
+            duration: 180,
+            coverObjectKey: null,
+            hasAudio: true,
+            karaoke: { hasReady: true, versionId: "v1" },
+          },
+          addedByParticipantId: "p2",
+          addedByDisplayName: "Alex",
+          createdAt: new Date().toISOString(),
+        },
+      ],
+      playback: { isPlaying: true, currentIndex: 0, currentTrackId: "track-q0" },
+    });
+    mockParty = { ...mockParty, canAddTracks: true };
+    renderHub();
+
+    const panel = await screen.findByRole("region", { name: "Karaoke lyrics" });
+    expect(panel).toHaveTextContent("Sing");
+    expect(fetchMock).toHaveBeenCalledWith("/resources/rooms/karaoke/track-q0", expect.anything());
+    expect(screen.getByRole("heading", { name: "Room queue" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a karaoke song" })).toBeEnabled();
   });
 });
