@@ -33,8 +33,18 @@ function hasAdminSegment(path: string): boolean {
   return path.split("/").includes("admin");
 }
 
+/**
+ * Single-fetch requests carry a `.data` suffix (`/settings/profile.data`, `/_root.data`
+ * for `/`). Strip it like React Router's `getNormalizedPath` so they match their route.
+ */
+function normalizeSingleFetchPath(path: string): string {
+  if (path === "/_root.data") return "/";
+  return path.endsWith(".data") ? path.slice(0, -".data".length) : path;
+}
+
 /** Which per-minute limiter a request should use. */
-export function mutationRateLimitTier(method: string, path: string): MutationRateLimitTier {
+export function mutationRateLimitTier(method: string, rawPath: string): MutationRateLimitTier {
+  const path = normalizeSingleFetchPath(rawPath);
   const isRead = method === "GET" || method === "HEAD";
   if (!isRead && hasAdminSegment(path)) return "admin";
   if (!isRead && SENSITIVE_MUTATION_PATHS.some((candidate) => matchesPath(path, candidate))) {

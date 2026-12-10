@@ -4,7 +4,7 @@ import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts"
 import { prisma } from "#app/utils/db.server.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import { createUser } from "#tests/db-utils.ts";
-import { action, loader } from "./profile.index.tsx";
+import { action, clientAction, loader } from "./profile.index.tsx";
 
 const PATH = "/settings/profile";
 
@@ -96,6 +96,68 @@ describe("privacy-update action", () => {
     expect(aRow).toMatchObject(ALL_OFF);
   });
 
+  test("a single switch from the profile changes only that field, for the session user only", async () => {
+    const a = await createAccount();
+    const b = await createAccount();
+    await prisma.profilePrivacy.create({ data: { userId: b.userId } });
+
+    const body = new FormData();
+    body.set("intent", "privacy-update");
+    body.set("section", "showTopArtists");
+    body.set("userId", b.userId); // attacker-supplied field must be ignored
+    await action(
+      args(
+        new Request(`http://localhost${PATH}`, {
+          method: "POST",
+          body,
+          headers: { cookie: a.cookie },
+        }),
+      ),
+    );
+    expect(await prisma.profilePrivacy.findUnique({ where: { userId: a.userId } })).toMatchObject({
+      ...ALL_ON,
+      showTopArtists: false,
+    });
+    expect(await prisma.profilePrivacy.findUnique({ where: { userId: b.userId } })).toMatchObject(
+      ALL_ON,
+    );
+
+    // Switching it back on leaves the others as they were.
+    await prisma.profilePrivacy.update({
+      where: { userId: a.userId },
+      data: { showTotals: false },
+    });
+    const on = new FormData();
+    on.set("intent", "privacy-update");
+    on.set("section", "showTopArtists");
+    on.set("visible", "on");
+    await action(
+      args(
+        new Request(`http://localhost${PATH}`, {
+          method: "POST",
+          body: on,
+          headers: { cookie: a.cookie },
+        }),
+      ),
+    );
+    expect(await prisma.profilePrivacy.findUnique({ where: { userId: a.userId } })).toMatchObject({
+      ...ALL_ON,
+      showTotals: false,
+    });
+  });
+
+  test("an unknown section is rejected with a 400 and saves nothing", async () => {
+    const { userId, cookie } = await createAccount();
+    const body = new FormData();
+    body.set("intent", "privacy-update");
+    body.set("section", "showEverything");
+    const response = (await action(
+      args(new Request(`http://localhost${PATH}`, { method: "POST", body, headers: { cookie } })),
+    )) as { init: ResponseInit | null };
+    expect(response.init?.status).toBe(400);
+    expect(await prisma.profilePrivacy.findUnique({ where: { userId } })).toBeNull();
+  });
+
   test("loader returns current settings, defaulting to all five true when no row exists", async () => {
     const { userId, cookie } = await createAccount();
     const request = new Request(`http://localhost${PATH}`, { headers: { cookie } });
@@ -163,5 +225,34 @@ describe("update-profile action: About you (bio)", () => {
 
     const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
     expect(user.bio).toBeNull();
+  });
+});
+
+describe("privacy-update clientAction when the save fails", () => {
+  function failedSave(body: FormData) {
+    const request = new Request(`http://localhost${PATH}`, { method: "POST", body });
+    return clientAction({
+      ...args(request),
+      serverAction: () => Promise.reject(new TypeError("Failed to fetch")),
+    } as never);
+  }
+
+  test("a profile switch save (with section) gets an error result for its toast", async () => {
+    const body = new FormData();
+    body.set("intent", "privacy-update");
+    body.set("section", "showMostPlayed");
+    const result = (await failedSave(body)) as unknown as {
+      data: { result: { status: string } };
+      init: { status: number };
+    };
+    expect(result.data.result.status).toBe("error");
+    expect(result.init.status).toBe(503);
+  });
+
+  test("a settings form save (no section) still throws, so it fails visibly", async () => {
+    const body = new FormData();
+    body.set("intent", "privacy-update");
+    body.set("showMostPlayed", "on");
+    await expect(failedSave(body)).rejects.toThrow("Failed to fetch");
   });
 });

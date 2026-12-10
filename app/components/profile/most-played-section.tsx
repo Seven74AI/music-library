@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
 import { NowPlayingBars } from "#app/components/now-playing-bars.tsx";
 import { TrackThumbnail } from "#app/components/track-thumbnail.tsx";
@@ -39,25 +39,52 @@ function formatPlays(count: number) {
 /**
  * The profile's one Most played section (ADR-046): a This month / All time switch kept in
  * `?period=`, and track rows that play for a viewer who may play the track, or link to the
- * track page otherwise.
+ * track page otherwise. `headerAction` (the owner's privacy switch) sits beside the heading
+ * and is never dimmed; `dimmed` marks the section as hidden from visitors.
  */
-export function MostPlayedSection({ mostPlayed }: { mostPlayed: MostPlayedData }) {
+export function MostPlayedSection({
+  mostPlayed,
+  headerAction,
+  dimmed = false,
+}: {
+  mostPlayed: MostPlayedData;
+  headerAction?: React.ReactNode;
+  dimmed?: boolean;
+}) {
   const headingId = useId();
   return (
     <section aria-labelledby={headingId}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 id={headingId} className="heading-section">
-          Most played
-        </h2>
-        <PeriodSwitch active={mostPlayed.period} />
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-3",
+            headerAction && "flex-1",
+            dimmed && "opacity-50",
+          )}
+        >
+          <h2 id={headingId} className="heading-section">
+            Most played
+          </h2>
+          <PeriodSwitch active={mostPlayed.period} />
+        </div>
+        {headerAction}
       </div>
       {/* Keyed by period: switching resets "Show all". */}
-      <MostPlayedList key={mostPlayed.period} {...mostPlayed} />
+      <div className={cn(dimmed && "opacity-50")}>
+        <MostPlayedList key={mostPlayed.period} {...mostPlayed} />
+      </div>
     </section>
   );
 }
 
 function PeriodSwitch({ active }: { active: MostPlayedPeriod }) {
+  // Keep the other params (such as `?as=visitor`) when switching period.
+  const [searchParams] = useSearchParams();
+  const searchFor = (period: MostPlayedPeriod) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("period", period);
+    return `?${next.toString()}`;
+  };
   return (
     <div role="group" aria-label="Period" className="inline-flex rounded-full bg-muted p-1">
       {PERIODS.map((period) => {
@@ -65,7 +92,7 @@ function PeriodSwitch({ active }: { active: MostPlayedPeriod }) {
         return (
           <Link
             key={period.value}
-            to={{ search: `?period=${period.value}` }}
+            to={{ search: searchFor(period.value) }}
             preventScrollReset
             aria-current={isActive ? "true" : undefined}
             className={cn(

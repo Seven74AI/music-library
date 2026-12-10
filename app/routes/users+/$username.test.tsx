@@ -3,6 +3,8 @@
  */
 import { faker } from "@faker-js/faker";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { type ReactElement } from "react";
 import { createRoutesStub } from "react-router";
 import { parseString } from "set-cookie-parser";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -13,8 +15,14 @@ import { ROLES } from "#app/utils/permissions.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import * as listeningInsights from "#app/features/listening-insights/index.server.ts";
 import * as recentlyPlayedServer from "#app/features/recently-played/recently-played.server.ts";
+import * as weeklyWrapServer from "#app/features/weekly-wrap/weekly-wrap.server.ts";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { createTrack, createUser, getUserImages } from "#tests/db-utils.ts";
+import {
+  action as settingsAction,
+  clientAction as settingsClientAction,
+  loader as settingsLoader,
+} from "../settings+/profile.index.tsx";
 import { default as UsernameRoute, loader } from "./$username.tsx";
 
 // Passthrough spies so tests can assert a hidden block's query never runs.
@@ -35,6 +43,12 @@ vi.mock("#app/features/recently-played/recently-played.server.ts", async (import
       typeof import("#app/features/recently-played/recently-played.server.ts")
     >();
   return { ...actual, getRecentlyPlayedTracks: vi.fn(actual.getRecentlyPlayedTracks) };
+});
+
+vi.mock("#app/features/weekly-wrap/weekly-wrap.server.ts", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("#app/features/weekly-wrap/weekly-wrap.server.ts")>();
+  return { ...actual, getWeeklyWrap: vi.fn(actual.getWeeklyWrap) };
 });
 
 vi.mock("#app/components/ui/use-toast.ts", async (importOriginal) => {
@@ -371,12 +385,17 @@ describe("profile loader curator and top genres", () => {
 
     await prisma.profilePrivacy.create({ data: { userId: user.id, showMostPlayed: false } });
     const getTopGenres = vi.mocked(listeningInsights.getTopGenres);
-    for (const cookie of [undefined, await sessionCookie(user.id)]) {
+    const ownerCookie = await sessionCookie(user.id);
+    for (const options of [{}, { cookie: ownerCookie, search: "?as=visitor" }]) {
       getTopGenres.mockClear();
-      const result = await callLoader(user.username, { cookie });
+      const result = await callLoader(user.username, options);
       expect(result).not.toHaveProperty("topGenres");
       expect(getTopGenres).not.toHaveBeenCalled();
     }
+    // The owner still sees them (dimmed with Most played).
+    expect(
+      (await callLoader(user.username, { cookie: ownerCookie })).topGenres?.map((g) => g.name),
+    ).toEqual(["Shoegaze"]);
 
     // Plays on tracks without genres give no list at all.
     const untagged = await seedListener();
@@ -427,7 +446,7 @@ describe("profile loader privacy (data-time omission)", () => {
     const result = await callLoader(user.username);
     for (const key of keys) expect(result).not.toHaveProperty(key);
     // visitors never learn which blocks are hidden
-    expect(result).not.toHaveProperty("hiddenBlocks");
+    expect(result).not.toHaveProperty("visibility");
     // the other blocks still come through
     for (const other of ["mostPlayed", "topArtists", "totals", "recentlyPlayed"].filter(
       (k) => !(keys as readonly string[]).includes(k),
@@ -436,7 +455,7 @@ describe("profile loader privacy (data-time omission)", () => {
     }
   });
 
-  test("showMostPlayed=false runs neither most played query, for any period or viewer", async () => {
+  test("showMostPlayed=false runs neither most played query, for any period, visitor or preview", async () => {
     const { user } = await seedListener();
     await prisma.profilePrivacy.create({
       data: { userId: user.id, showMostPlayed: false },
@@ -446,7 +465,7 @@ describe("profile loader privacy (data-time omission)", () => {
     for (const options of [
       {},
       { search: "?period=all" },
-      { search: "?period=all", cookie: ownerCookie },
+      { search: "?period=all&as=visitor", cookie: ownerCookie },
     ]) {
       vi.mocked(listeningInsights.getTopTracks).mockClear();
       vi.mocked(listeningInsights.getHeavyRotationTracks).mockClear();
@@ -559,29 +578,72 @@ describe("profile loader recently played", () => {
     expect(owner.recentlyPlayed?.[0]).toMatchObject({ playable: false, archiving: true });
 
     const visitor = await prisma.user.create({ select: { id: true }, data: createUser() });
-    for (const cookie of [await sessionCookie(visitor.id), undefined]) {
-      const result = await callLoader(user.username, { cookie });
+    const ownerCookie = await sessionCookie(user.id);
+    for (const options of [
+      { cookie: await sessionCookie(visitor.id) },
+      {},
+      { cookie: ownerCookie, search: "?as=visitor" },
+    ]) {
+      const result = await callLoader(user.username, options);
       expect(result.recentlyPlayed?.[0]?.playable).toBe(false);
       expect(result.recentlyPlayed?.[0]).not.toHaveProperty("archiving");
     }
   });
+});
 
-  test("a hidden Recently played is never computed, for a visitor or the owner", async () => {
+describe("profile loader owner view", () => {
+  test("only the owner gets hidden sections, visibility and This week; preview and others get visitor data", async () => {
     const { user } = await seedListener();
     await prisma.profilePrivacy.create({ data: { userId: user.id, showRecentlyPlayed: false } });
+    const ownerCookie = await sessionCookie(user.id);
+    const other = await prisma.user.create({ select: { id: true }, data: createUser() });
+    const otherCookie = await sessionCookie(other.id);
     const getRecent = vi.mocked(recentlyPlayedServer.getRecentlyPlayedTracks);
+    const getWeeklyWrap = vi.mocked(weeklyWrapServer.getWeeklyWrap);
 
-    getRecent.mockClear();
-    const visitor = await callLoader(user.username);
-    expect(visitor).not.toHaveProperty("recentlyPlayed");
-    expect(visitor).not.toHaveProperty("now");
-    expect(getRecent).not.toHaveBeenCalled();
+    const owner = await callLoader(user.username, { cookie: ownerCookie });
+    expect(owner.mode).toBe("owner");
+    expect(owner.recentlyPlayed).toHaveLength(1);
+    expect(owner.visibility).toEqual({
+      mostPlayed: true,
+      topArtists: true,
+      recentlyPlayed: false,
+      playlists: true,
+      totals: true,
+    });
+    expect(owner.thisWeek).toMatchObject({ finishes: 3, uniqueTracks: 1 });
 
-    getRecent.mockClear();
-    const owner = await callLoader(user.username, { cookie: await sessionCookie(user.id) });
-    expect(owner).not.toHaveProperty("recentlyPlayed");
-    expect(owner.hiddenBlocks).toMatchObject({ recentlyPlayed: true });
-    expect(getRecent).not.toHaveBeenCalled();
+    const signedOut = await callLoader(user.username);
+    expect(signedOut.mode).toBe("visitor");
+    const visitorKeys = Object.keys(signedOut).sort();
+    const cases = [
+      { options: { cookie: ownerCookie, search: "?as=visitor" }, mode: "preview" },
+      { options: { cookie: otherCookie }, mode: "visitor" },
+      { options: { cookie: otherCookie, search: "?as=visitor" }, mode: "visitor" },
+      { options: { search: "?as=visitor" }, mode: "visitor" },
+    ];
+    for (const { options, mode } of cases) {
+      getRecent.mockClear();
+      getWeeklyWrap.mockClear();
+      const result = await callLoader(user.username, options);
+      expect(result.mode).toBe(mode);
+      expect(Object.keys(result).sort()).toEqual(visitorKeys);
+      for (const key of ["recentlyPlayed", "now", "visibility", "thisWeek"]) {
+        expect(result).not.toHaveProperty(key);
+      }
+      // A hidden section and the private week are never computed outside the owner's view.
+      expect(getRecent).not.toHaveBeenCalled();
+      expect(getWeeklyWrap).not.toHaveBeenCalled();
+    }
+  });
+
+  test("an owner with no plays this week gets a null This week", async () => {
+    const user = await prisma.user.create({
+      select: { id: true, username: true },
+      data: createUser(),
+    });
+    const result = await callLoader(user.username, { cookie: await sessionCookie(user.id) });
+    expect(result).toHaveProperty("thisWeek", null);
   });
 });
 
@@ -716,39 +778,6 @@ describe("profile stats UI", () => {
     expect(screen.queryByText(/hidden from visitors/i)).not.toBeInTheDocument();
   });
 
-  test("owner sees placeholders for disabled most played / recently played", async () => {
-    const { user } = await seedListener();
-    await prisma.profilePrivacy.create({
-      data: {
-        userId: user.id,
-        showMostPlayed: false,
-        showRecentlyPlayed: false,
-      },
-    });
-    renderProfile(user.username, await sessionCookie(user.id));
-
-    await screen.findByRole("heading", { level: 2, name: "Most played" }, { timeout: 5000 });
-    expect(screen.getByRole("heading", { level: 2, name: "Recently played" })).toBeInTheDocument();
-    expect(screen.getAllByText("Hidden from visitors.")).toHaveLength(2);
-    expect(screen.queryByRole("link", { name: "All time" })).not.toBeInTheDocument();
-  });
-
-  test("owner sees a 'hidden from visitors' placeholder for hidden blocks", async () => {
-    const { user } = await seedListener();
-    await prisma.profilePrivacy.create({
-      data: { userId: user.id, showTotals: false },
-    });
-    renderProfile(user.username, await sessionCookie(user.id));
-
-    await screen.findByRole("complementary", { name: "Listener details" }, { timeout: 5000 });
-    // Phone position and rail both carry the placeholder.
-    expect(screen.getAllByRole("heading", { level: 2, name: "Listening" })).toHaveLength(2);
-    expect(screen.getAllByText("Hidden from visitors.")).toHaveLength(2);
-    expect(screen.queryByText("Completed plays")).not.toBeInTheDocument();
-    expect(screen.queryByText("Plays")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Most played" })).toBeInTheDocument();
-  });
-
   test("a curator's label, top genres and badges show as neutral pills", async () => {
     const { user, track } = await seedListener();
     await makeCurator(user.id, ["first_edit", "getting_started"]);
@@ -846,11 +875,12 @@ describe("profile playlists block (ADR-045)", () => {
     });
     const result = await callLoader(user.username);
     expect(result).not.toHaveProperty("playlists");
-    expect(result).not.toHaveProperty("hiddenBlocks");
+    expect(result).not.toHaveProperty("visibility");
   });
 
-  test("owner learns the playlists block is hidden", async () => {
+  test("the owner still gets their hidden PUBLIC playlists, marked hidden", async () => {
     const { user } = await seedListener();
+    const { pub } = await seedPlaylists(user.id);
     await prisma.profilePrivacy.create({
       data: { userId: user.id, showPlaylists: false },
     });
@@ -871,8 +901,8 @@ describe("profile playlists block (ADR-045)", () => {
       request,
       context: {} as never,
     } as never);
-    expect(result).not.toHaveProperty("playlists");
-    expect(result.hiddenBlocks).toMatchObject({ playlists: true });
+    expect(result.playlists?.map((playlist) => playlist.id)).toEqual([pub.id]);
+    expect(result.visibility).toMatchObject({ playlists: false });
   });
 
   test("renders a Playlists block linking to each playlist", async () => {
@@ -896,5 +926,204 @@ describe("profile playlists block (ADR-045)", () => {
     expect(within(section).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByText(/unl mix/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/priv mix/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("profile owner view UI", () => {
+  type SettingsAction = Parameters<typeof settingsAction>[0];
+
+  /** The profile plus the settings index route its switches save to. */
+  let profileLoads = 0;
+  function renderOwnerProfile(
+    username: string,
+    cookie: string,
+    { search = "", failSave = false }: { search?: string; failSave?: boolean } = {},
+  ) {
+    const App = createRoutesStub([
+      {
+        id: "root",
+        path: "/",
+        loader: async (args) => {
+          args.request.headers.set("cookie", cookie);
+          return rootLoader({ ...args, context: args.context });
+        },
+        HydrateFallback: () => <div>Loading...</div>,
+        children: [
+          {
+            path: "users/:username",
+            Component: UsernameRoute,
+            loader: async (args) => {
+              profileLoads += 1;
+              args.request.headers.set("cookie", cookie);
+              return loader(args);
+            },
+          },
+          {
+            path: "settings/profile",
+            children: [
+              {
+                index: true,
+                action: async (args) => {
+                  if (failSave) {
+                    // The real clientAction around a server call that never arrives.
+                    return settingsClientAction({
+                      ...args,
+                      // Fails after a short wait, so the optimistic state is observable.
+                      serverAction: () =>
+                        new Promise((_, reject) =>
+                          setTimeout(() => reject(new TypeError("Failed to fetch")), 100),
+                        ),
+                    } as never);
+                  }
+                  args.request.headers.set("cookie", cookie);
+                  return settingsAction(args as unknown as SettingsAction);
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    return render(<App initialEntries={[`/users/${username}${search}`]} />);
+  }
+
+  function lastToast() {
+    const calls = vi.mocked(toast).mock.calls;
+    return calls[calls.length - 1]?.[0] as {
+      description?: string;
+      variant?: string;
+      action?: ReactElement<{ onClick: () => void }>;
+    };
+  }
+
+  test("the owner sees a hidden section dimmed with its switch off, and switches a section off", async () => {
+    const { user } = await seedListener();
+    await prisma.profilePrivacy.create({ data: { userId: user.id, showRecentlyPlayed: false } });
+    const cookie = await sessionCookie(user.id);
+    vi.mocked(toast).mockClear();
+    renderOwnerProfile(user.username, cookie);
+
+    const recent = await screen.findByRole(
+      "region",
+      { name: "Recently played" },
+      { timeout: 5000 },
+    );
+    const recentSwitch = within(recent).getByRole("switch", {
+      name: "Show recently played to visitors",
+    });
+    expect(recentSwitch).toHaveAttribute("aria-checked", "false");
+    expect(within(recent).getByText("Hidden from visitors")).toBeInTheDocument();
+    expect(within(recent).getByRole("heading", { name: "Recently played" })).toHaveClass(
+      "opacity-50",
+    );
+    // The switch itself is never dimmed.
+    expect(recentSwitch.closest(".opacity-50")).toBeNull();
+    expect(screen.getByText("4 of 5 sections visible")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View as visitor" })).toHaveAttribute(
+      "href",
+      `/users/${user.username}?as=visitor`,
+    );
+
+    // This week leads the rail and is marked private.
+    const rail = screen.getByRole("complementary", { name: "Listener details" });
+    const railWeek = within(rail).getByRole("region", { name: "This week" });
+    expect(rail.firstElementChild).toBe(railWeek);
+    expect(within(railWeek).getByText("Only you see this")).toBeInTheDocument();
+
+    const artists = screen.getByRole("region", { name: "Top artists" });
+    const artistsSwitch = within(artists).getByRole("switch", {
+      name: "Show top artists to visitors",
+    });
+    expect(artistsSwitch).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(artistsSwitch);
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "Hidden from visitors.", variant: "success" }),
+      ),
+    );
+    await waitFor(() =>
+      expect(within(artists).getByRole("heading", { name: "Top artists" })).toHaveClass(
+        "opacity-50",
+      ),
+    );
+    expect(artistsSwitch).toHaveAttribute("aria-checked", "false");
+    expect(within(artists).getByText("Hidden from visitors")).toBeInTheDocument();
+    expect(await screen.findByText("3 of 5 sections visible")).toBeInTheDocument();
+    expect(vi.mocked(toast)).toHaveBeenCalledTimes(1);
+
+    const row = await prisma.profilePrivacy.findUniqueOrThrow({ where: { userId: user.id } });
+    expect(row).toMatchObject({
+      showTopArtists: false,
+      showRecentlyPlayed: false,
+      showTotals: true,
+    });
+    const settings = await settingsLoader({
+      request: new Request("http://localhost/settings/profile", { headers: { cookie } }),
+      params: {},
+      context: {},
+    } as never);
+    expect(settings.profilePrivacy.showTopArtists).toBe(false);
+  });
+
+  test("a failed save returns the switch to its saved state and offers Retry; Space toggles it", async () => {
+    const { user } = await seedListener();
+    const cookie = await sessionCookie(user.id);
+    vi.mocked(toast).mockClear();
+    renderOwnerProfile(user.username, cookie, { failSave: true });
+
+    // Both Listening copies (phone row and rail) carry the switch.
+    await screen.findByRole("region", { name: "Top artists" }, { timeout: 5000 });
+    expect(
+      screen.getAllByRole("switch", { name: "Show listening totals to visitors" }),
+    ).toHaveLength(2);
+
+    const toggle = screen.getByRole("switch", { name: "Show most played to visitors" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    const loadsBefore = profileLoads;
+    toggle.focus();
+    await userEvent.keyboard(" ");
+    // Space toggles it at once (optimistic), exposed as aria-checked.
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
+
+    await waitFor(() => expect(lastToast()?.variant).toBe("error"));
+    // A failed save does not reload the page's data (offline, that reload would fail too).
+    expect(profileLoads).toBe(loadsBefore);
+    expect(lastToast().description).toMatch(/try again/i);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(await prisma.profilePrivacy.findUnique({ where: { userId: user.id } })).toBeNull();
+
+    // Retry submits the same change again (and fails again here).
+    lastToast().action?.props.onClick();
+    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledTimes(2));
+    expect(lastToast().variant).toBe("error");
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+  });
+
+  test("the visitor preview shows the preview bar and no owner controls", async () => {
+    const { user } = await seedListener();
+    await prisma.profilePrivacy.create({ data: { userId: user.id, showRecentlyPlayed: false } });
+    renderOwnerProfile(user.username, await sessionCookie(user.id), {
+      search: "?as=visitor&period=month",
+    });
+
+    const bar = await screen.findByRole("region", { name: "Visitor preview" }, { timeout: 5000 });
+    expect(bar).toHaveTextContent("This is how visitors see your profile.");
+    expect(within(bar).getByRole("link", { name: "Back to your view" })).toHaveAttribute(
+      "href",
+      `/users/${user.username}?period=month`,
+    );
+    expect(screen.getByRole("heading", { level: 2, name: "Most played" })).toBeInTheDocument();
+    // Period links keep the preview.
+    expect(screen.getByRole("link", { name: "All time" }).getAttribute("href")).toContain(
+      "as=visitor",
+    );
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Recently played" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "This week" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Edit profile" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View as visitor" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View history" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/sections visible/)).not.toBeInTheDocument();
   });
 });
