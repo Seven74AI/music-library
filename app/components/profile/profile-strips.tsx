@@ -185,7 +185,7 @@ function PlayableRecentCard({
       type="button"
       className={recentCardClass}
       onClick={handleClick}
-      aria-label={`${showPause ? "Pause" : "Play"} ${track.title} by ${track.artist.name}${isCurrent ? ", Now playing" : ""}`}
+      aria-label={`${showPause ? "Pause" : "Play"} ${track.title} by ${track.artist.name}, ${formatPlayedAgo(item.playedAt, now)}${isCurrent ? ", Now playing" : ""}`}
     >
       <RecentCover track={track}>
         {isCurrent ? (
@@ -216,7 +216,7 @@ function LinkRecentCard({ item, now }: { item: ProfileRecentItem; now: number })
       to={`/library/${track.id}`}
       prefetch="intent"
       className={recentCardClass}
-      aria-label={`${track.title} by ${track.artist.name}${item.archiving ? ", Archiving" : ""}`}
+      aria-label={`${track.title} by ${track.artist.name}, ${formatPlayedAgo(item.playedAt, now)}${item.archiving ? ", Archiving" : ""}`}
     >
       <RecentCover track={track}>
         {item.archiving ? (

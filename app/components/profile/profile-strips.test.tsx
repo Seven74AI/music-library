@@ -131,7 +131,7 @@ test("recent cards play for a viewer who may play them and link otherwise", asyn
   renderInRouter(<RecentlyPlayedProfileStrip items={items} now={NOW} />);
 
   // Playable: a button with an always-visible play badge.
-  const play = screen.getByRole("button", { name: "Play Song 3 by Artist 3" });
+  const play = screen.getByRole("button", { name: "Play Song 3 by Artist 3, 3 h ago" });
   expect(within(play).getByTestId("recent-play-badge")).toBeInTheDocument();
   expect(play).toHaveTextContent("Artist 3 · 3 h ago");
   await user.click(play);
@@ -142,14 +142,14 @@ test("recent cards play for a viewer who may play them and link otherwise", asyn
   );
 
   // Not playable: a link to the track page with no play control.
-  const link = screen.getByRole("link", { name: "Song 2 by Artist 2" });
+  const link = screen.getByRole("link", { name: "Song 2 by Artist 2, 2 h ago" });
   expect(link).toHaveAttribute("href", "/library/track-2");
   expect(within(link).queryByTestId("recent-play-badge")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /song 2/i })).not.toBeInTheDocument();
   expect(within(link).queryByText("Archiving")).not.toBeInTheDocument();
 
   // The owner's archiving flag shows a badge; it is still a link.
-  const archiving = screen.getByRole("link", { name: "Song 4 by Artist 4, Archiving" });
+  const archiving = screen.getByRole("link", { name: "Song 4 by Artist 4, 4 h ago, Archiving" });
   expect(archiving).toHaveAttribute("href", "/library/track-4");
   expect(within(archiving).getByText("Archiving")).toBeInTheDocument();
   expect(screen.getAllByText("Archiving")).toHaveLength(1);
@@ -163,7 +163,9 @@ test("the current recent card pauses and resumes", async () => {
     <RecentlyPlayedProfileStrip items={[recentItem(1)]} now={NOW} />,
   );
 
-  const pause = screen.getByRole("button", { name: "Pause Song 1 by Artist 1, Now playing" });
+  const pause = screen.getByRole("button", {
+    name: "Pause Song 1 by Artist 1, 1 h ago, Now playing",
+  });
   expect(screen.getByTestId("now-playing-bars")).toHaveAttribute("data-playing", "true");
   await user.click(pause);
   expect(player.pauseTrack).toHaveBeenCalledTimes(1);
@@ -171,7 +173,9 @@ test("the current recent card pauses and resumes", async () => {
   unmount();
   player.isPlaying = false;
   renderInRouter(<RecentlyPlayedProfileStrip items={[recentItem(1)]} now={NOW} />);
-  await user.click(screen.getByRole("button", { name: "Play Song 1 by Artist 1, Now playing" }));
+  await user.click(
+    screen.getByRole("button", { name: "Play Song 1 by Artist 1, 1 h ago, Now playing" }),
+  );
   expect(player.resumeTrack).toHaveBeenCalledTimes(1);
   expect(player.playPlaylist).not.toHaveBeenCalled();
 });
