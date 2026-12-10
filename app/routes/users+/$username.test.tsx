@@ -9,6 +9,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { loader as rootLoader } from "#app/root.tsx";
 import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
+import { ROLES } from "#app/utils/permissions.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import * as listeningInsights from "#app/features/listening-insights/index.server.ts";
 import * as recentlyPlayedServer from "#app/features/recently-played/recently-played.server.ts";
@@ -23,6 +24,7 @@ vi.mock("#app/features/listening-insights/index.server.ts", async (importOrigina
   return {
     ...actual,
     getTopTracks: vi.fn(actual.getTopTracks),
+    getTopGenres: vi.fn(actual.getTopGenres),
     getHeavyRotationTracks: vi.fn(actual.getHeavyRotationTracks),
   };
 });
@@ -299,6 +301,89 @@ function callLoader(
   } as never);
 }
 
+async function makeCurator(userId: string, badgeTypes: string[] = []) {
+  await prisma.role.upsert({
+    where: { name: ROLES.curator },
+    update: {},
+    create: { name: ROLES.curator, description: "Curator" },
+  });
+  await prisma.user.update({
+    where: { id: userId },
+    data: { roles: { connect: { name: ROLES.curator } } },
+  });
+  await addBadges(userId, badgeTypes);
+}
+
+async function addBadges(curatorId: string, badgeTypes: string[]) {
+  for (const badgeType of badgeTypes) {
+    await prisma.curatorBadge.create({ data: { curatorId, badgeType } });
+  }
+}
+
+/** Gives the track genres (created on first use, so tests can share names). */
+async function tagGenres(trackId: string, names: string[]) {
+  for (const name of names) {
+    const genre = await prisma.genre.upsert({
+      where: { name },
+      update: {},
+      create: { name, normalizedName: name.toLowerCase() },
+    });
+    await prisma.track.update({
+      where: { id: trackId },
+      data: { genres: { connect: { id: genre.id } } },
+    });
+  }
+}
+
+describe("profile loader curator and top genres", () => {
+  test("a curator gets the label and their badges; roles never reach the page", async () => {
+    const { user } = await seedListener();
+    await makeCurator(user.id, ["first_edit", "getting_started"]);
+    const result = await callLoader(user.username);
+    expect(result.isCurator).toBe(true);
+    expect(result.curatorBadges?.map((badge) => badge.label)).toEqual([
+      "First Edit",
+      "Getting Started",
+    ]);
+    expect(result.user).not.toHaveProperty("roles");
+
+    // A curator without badges gets the label but no badge list.
+    const quiet = await seedListener();
+    await makeCurator(quiet.user.id);
+    const quietResult = await callLoader(quiet.user.username);
+    expect(quietResult.isCurator).toBe(true);
+    expect(quietResult).not.toHaveProperty("curatorBadges");
+
+    // Leftover badges of a listener who is no longer a curator stay hidden.
+    const former = await seedListener();
+    await addBadges(former.user.id, ["first_edit"]);
+    const formerResult = await callLoader(former.user.username);
+    expect(formerResult.isCurator).toBe(false);
+    expect(formerResult).not.toHaveProperty("curatorBadges");
+  });
+
+  test("top genres come from completed plays and are never computed when Most played is hidden", async () => {
+    const { user, track } = await seedListener();
+    await tagGenres(track.id, ["Shoegaze"]);
+    expect((await callLoader(user.username)).topGenres?.map((genre) => genre.name)).toEqual([
+      "Shoegaze",
+    ]);
+
+    await prisma.profilePrivacy.create({ data: { userId: user.id, showMostPlayed: false } });
+    const getTopGenres = vi.mocked(listeningInsights.getTopGenres);
+    for (const cookie of [undefined, await sessionCookie(user.id)]) {
+      getTopGenres.mockClear();
+      const result = await callLoader(user.username, { cookie });
+      expect(result).not.toHaveProperty("topGenres");
+      expect(getTopGenres).not.toHaveBeenCalled();
+    }
+
+    // Plays on tracks without genres give no list at all.
+    const untagged = await seedListener();
+    expect(await callLoader(untagged.user.username)).not.toHaveProperty("topGenres");
+  });
+});
+
 describe("profile loader header data", () => {
   test("userJoinedDisplay is a fixed en-US UTC month and year", async () => {
     const user = await prisma.user.create({
@@ -536,7 +621,7 @@ describe("profile stats UI", () => {
     await screen.findByRole("heading", { level: 2, name: "Most played" }, { timeout: 5000 });
     expect(screen.getAllByText("Profile Hit").length).toBeGreaterThan(0);
     // Rail copy (md+): Listening heading with four facts.
-    expect(screen.getByRole("complementary", { name: "Listening" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Listener details" })).toBeInTheDocument();
     // One heading per copy: the rail's, and the phone row's visually hidden one.
     expect(screen.getAllByRole("heading", { level: 2, name: "Listening" })).toHaveLength(2);
     expect(screen.getByText("Completed plays")).toBeInTheDocument();
@@ -560,7 +645,9 @@ describe("profile stats UI", () => {
 
     await screen.findByRole("heading", { level: 2, name: "Most played" }, { timeout: 5000 });
     expect(screen.queryByRole("heading", { name: "Listening" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("complementary", { name: "Listening" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("complementary", { name: "Listener details" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("Plays")).not.toBeInTheDocument();
     expect(screen.queryByText(/hidden from visitors/i)).not.toBeInTheDocument();
   });
@@ -653,13 +740,54 @@ describe("profile stats UI", () => {
     });
     renderProfile(user.username, await sessionCookie(user.id));
 
-    await screen.findByRole("complementary", { name: "Listening" }, { timeout: 5000 });
+    await screen.findByRole("complementary", { name: "Listener details" }, { timeout: 5000 });
     // Phone position and rail both carry the placeholder.
     expect(screen.getAllByRole("heading", { level: 2, name: "Listening" })).toHaveLength(2);
     expect(screen.getAllByText("Hidden from visitors.")).toHaveLength(2);
     expect(screen.queryByText("Completed plays")).not.toBeInTheDocument();
     expect(screen.queryByText("Plays")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Most played" })).toBeInTheDocument();
+  });
+
+  test("a curator's label, top genres and badges show as neutral pills", async () => {
+    const { user, track } = await seedListener();
+    await makeCurator(user.id, ["first_edit", "getting_started"]);
+    const second = await createTrack("Second Hit");
+    await seedPlays(user.id, second.id, 1);
+    await tagGenres(track.id, ["Dream Pop"]);
+    await tagGenres(second.id, ["Ambient"]);
+    renderProfile(user.username);
+
+    await screen.findByRole("heading", { level: 1, name: user.name! }, { timeout: 5000 });
+    expect(screen.getByText("Listener · Curator")).toBeInTheDocument();
+    const rail = screen.getByRole("complementary", { name: "Listener details" });
+
+    const genres = within(rail).getByRole("region", { name: "Top genres" });
+    const genrePills = within(genres).getAllByRole("listitem");
+    // Most played first.
+    expect(genrePills.map((pill) => pill.textContent)).toEqual(["Dream Pop", "Ambient"]);
+    for (const pill of genrePills) {
+      expect(pill).toHaveClass("rounded-full", "bg-secondary", "text-secondary-foreground");
+      expect(pill.className).not.toMatch(/brand|indigo/);
+    }
+    expect(within(genres).queryByRole("link")).not.toBeInTheDocument();
+
+    const curator = within(rail).getByRole("region", { name: "Curator" });
+    const badgePills = within(curator).getAllByRole("listitem");
+    expect(badgePills.map((pill) => pill.textContent)).toEqual(["First Edit", "Getting Started"]);
+    for (const pill of badgePills) expect(pill).toHaveClass("bg-secondary");
+  });
+
+  test("a listener without the curator role or genres gets neither section", async () => {
+    const { user } = await seedListener();
+    await addBadges(user.id, ["first_edit"]);
+    renderProfile(user.username);
+
+    await screen.findByRole("heading", { level: 2, name: "Most played" }, { timeout: 5000 });
+    expect(screen.getByText("Listener")).toBeInTheDocument();
+    expect(screen.queryByText(/curator/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Curator" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Top genres" })).not.toBeInTheDocument();
   });
 
   test("a user with no data shows no empty sections", async () => {
