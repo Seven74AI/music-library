@@ -22,7 +22,7 @@ import { EmailChangeEmail } from "./profile.change-email.server.tsx";
 import { type BreadcrumbHandle } from "./profile.tsx";
 
 export const handle: BreadcrumbHandle & SEOHandle = {
-  breadcrumb: <Icon name="envelope-closed">Change Email</Icon>,
+  breadcrumb: <Icon name="envelope-closed">Change email</Icon>,
   getSitemapEntries: () => null,
 };
 
@@ -115,7 +115,7 @@ export default function ChangeEmailIndex({ loaderData, actionData }: Route.Compo
   const isPending = useIsPending();
   return (
     <div>
-      <h1 className="heading-page">Change Email</h1>
+      <h2 className="heading-section">Change email</h2>
       <p>You will receive an email at the new email address to confirm.</p>
       <p>An email notice will also be sent to your old address {loaderData.user.email}.</p>
       <div className="mx-auto mt-5 max-w-sm">

@@ -1,13 +1,10 @@
 import { invariantResponse } from "@epic-web/invariant";
 import { type SEOHandle } from "#app/utils/seo.ts";
-import { Link, Outlet, useMatches } from "react-router";
-import { type ReactNode } from "react";
-import { z } from "zod";
+import { useEffect, useState } from "react";
+import { Link, Outlet, useLocation } from "react-router";
+import { Breadcrumbs, type BreadcrumbHandle } from "#app/components/breadcrumbs.tsx";
 import { OfflineAwareErrorBoundary } from "#app/components/offline/offline-aware-error-boundary.tsx";
-import { OfflineRouteBlocker } from "#app/components/offline/offline-route-blocker.tsx";
 import { OfflineUnavailableView } from "#app/components/offline/offline-unavailable-view.tsx";
-import { Spacer } from "#app/components/spacer.tsx";
-import { Icon } from "#app/components/ui/icon.tsx";
 import { useOnlineStatus } from "#app/hooks/use-online-status.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
@@ -15,11 +12,11 @@ import { cn } from "#app/utils/misc.tsx";
 import { useOptionalUser } from "#app/utils/user.ts";
 import { type Route } from "./+types/profile.ts";
 
-export const BreadcrumbHandle = z.object({ breadcrumb: z.custom<ReactNode>() });
-export type BreadcrumbHandle = z.infer<typeof BreadcrumbHandle>;
+// Sub-pages import the handle type from here; it is the shared breadcrumbs contract.
+export { BreadcrumbHandle } from "#app/components/breadcrumbs.tsx";
 
 export const handle: BreadcrumbHandle & SEOHandle = {
-  breadcrumb: <Icon name="file-text">Edit Profile</Icon>,
+  breadcrumb: "Settings",
   getSitemapEntries: () => null,
 };
 
@@ -33,70 +30,95 @@ export async function loader({ request }: Route.LoaderArgs) {
   return {};
 }
 
-const BreadcrumbHandleMatch = z.object({
-  handle: BreadcrumbHandle,
-});
+const SETTINGS_PATH = "/settings/profile";
 
-export default function EditUserProfile() {
+const SECTIONS = [
+  { id: "profile", label: "Profile" },
+  { id: "privacy", label: "Privacy" },
+  { id: "security", label: "Security" },
+  { id: "your-data", label: "Your data" },
+] as const;
+
+type SectionId = (typeof SECTIONS)[number]["id"];
+
+function isSectionId(value: string): value is SectionId {
+  return SECTIONS.some((section) => section.id === value);
+}
+
+/**
+ * The section list's current item. On the index it follows the URL hash (read after
+ * hydration, since the server never sees it); a sub-page belongs to the card that links to it.
+ */
+function useActiveSection(isIndex: boolean): SectionId {
+  const { hash, pathname } = useLocation();
+  const [indexSection, setIndexSection] = useState<SectionId>("profile");
+  useEffect(() => {
+    const id = hash.replace(/^#/, "");
+    setIndexSection(isSectionId(id) ? id : "profile");
+  }, [hash]);
+  if (isIndex) return indexSection;
+  return pathname.startsWith(`${SETTINGS_PATH}/photo`) ? "profile" : "security";
+}
+
+function SettingsSectionNav({ active }: { active: SectionId }) {
+  return (
+    <nav aria-label="Settings sections" className="hidden md:block">
+      <ul className="sticky top-24 flex flex-col gap-1">
+        {SECTIONS.map((section) => {
+          const isActive = section.id === active;
+          return (
+            <li key={section.id}>
+              <Link
+                to={`${SETTINGS_PATH}#${section.id}`}
+                aria-current={isActive ? "true" : undefined}
+                className={cn(
+                  "flex min-h-11 items-center rounded-md px-3 text-sm font-medium transition-colors",
+                  isActive
+                    ? "bg-brand-tint text-brand-ink"
+                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                )}
+              >
+                {section.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+export default function SettingsFrame() {
   const isOnline = useOnlineStatus();
   const user = useOptionalUser();
-  const matches = useMatches();
+  const { pathname } = useLocation();
+  const isIndex = pathname.replace(/\/+$/, "") === SETTINGS_PATH;
+  const active = useActiveSection(isIndex);
 
+  let content: React.ReactNode;
   if (!isOnline || !user) {
-    return (
-      <div className="m-auto mt-16 mb-24 max-w-3xl">
-        <main className="bg-muted mx-auto px-6 py-8 md:container md:rounded-3xl">
-          <OfflineUnavailableView />
-        </main>
+    content = <OfflineUnavailableView />;
+  } else if (isIndex) {
+    content = <Outlet />;
+  } else {
+    content = (
+      <div className="rounded-lg border bg-card p-6">
+        <Outlet />
       </div>
     );
   }
 
-  const breadcrumbs = matches.flatMap((m) => {
-    const result = BreadcrumbHandleMatch.safeParse(m);
-    if (!result.success || !result.data.handle.breadcrumb) return [];
-    return [
-      {
-        id: m.id,
-        element: (
-          <Link key={m.id} to={m.pathname} className="flex items-center">
-            {result.data.handle.breadcrumb}
-          </Link>
-        ),
-      },
-    ];
-  });
-
   return (
-    <div className="m-auto mt-16 mb-24 max-w-3xl">
-      <div className="container">
-        <ul className="flex gap-3">
-          <li>
-            <Link className="text-muted-foreground" to={`/users/${user.username}`}>
-              Profile
-            </Link>
-          </li>
-          {breadcrumbs.map((breadcrumb, i, arr) => (
-            <li
-              key={breadcrumb.id}
-              className={cn("flex items-center gap-3", {
-                "text-muted-foreground": i < arr.length - 1,
-              })}
-            >
-              <Icon name="arrow-right" size="sm">
-                {breadcrumb.element}
-              </Icon>
-            </li>
-          ))}
-        </ul>
+    <main className="container pt-6 pb-24">
+      <Breadcrumbs
+        leading={user ? [{ to: `/users/${user.username}`, label: user.name ?? user.username }] : []}
+      />
+      <h1 className="heading-page">Settings</h1>
+      <div className="mt-6 md:grid md:grid-cols-[200px_minmax(0,720px)] md:gap-10">
+        <SettingsSectionNav active={active} />
+        <div className="min-w-0">{content}</div>
       </div>
-      <Spacer size="xs" />
-      <main className="bg-muted mx-auto px-6 py-8 md:container md:rounded-3xl">
-        <OfflineRouteBlocker>
-          <Outlet />
-        </OfflineRouteBlocker>
-      </main>
-    </div>
+    </main>
   );
 }
 
