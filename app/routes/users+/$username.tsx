@@ -724,7 +724,7 @@ function ProfileEmpty({ name, isOwner }: { name: string; isOwner: boolean }) {
       {isOwner ? (
         <>
           <p className="text-base">Nothing here yet.</p>
-          <Button asChild>
+          <Button asChild className={headerButtonClass}>
             <Link to="/library">Go to My Library</Link>
           </Button>
         </>
@@ -753,10 +753,10 @@ function ProfileNotFound({ username }: { username: string }) {
     <div className="flex flex-col items-center gap-4 py-12 text-center">
       <p className="text-base">No listener called “{username}”.</p>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button asChild>
+        <Button asChild className={headerButtonClass}>
           <Link to="/users">Find people</Link>
         </Button>
-        <Button asChild variant="outline">
+        <Button asChild variant="outline" className={headerButtonClass}>
           <Link to="/">Home</Link>
         </Button>
       </div>
