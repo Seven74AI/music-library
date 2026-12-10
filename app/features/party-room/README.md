@@ -38,9 +38,9 @@ This package mixes:
 Where the speaker is in the current song (ADR-047). Ephemeral: an in-memory map per room (`playback-anchor.server.ts`), never in the database, never bumps `roomVersion`.
 
 - **Report.** The speaker device POSTs `{ trackId, positionMs, playbackRate, isPlaying }` on `playing`, `pause`, `seeked`, `ratechange` and with each speaker progress heartbeat (`audio-player-room-speaker.ts`; no extra timer). Not the speaker: 403. `trackId` not the current item's track: 409. Bad body: 400. Over 120 a minute: 429.
-- **Stamp and fan-out.** The server stamps `serverTimeMs`, sets `queueItemId` from the row at `currentIndex`, and publishes SSE `{ type: "position", anchor, serverNowMs }`. A new SSE connection gets it right after `room_snapshot`.
-- **Clearing.** Each snapshot emit drops the anchor when the current item, the speaker seat or the room status no longer match; ending the room clears it.
-- **Client.** The heartbeat response carries `serverTimeMs`. `PartyRoomProvider` estimates the server clock (lowest-RTT heartbeat of the last 16, never below SSE one-way bounds) and exposes `useRoomPlaybackPosition({ tickMs })`: the extrapolated position in ms, or null without an anchor for the current item. It reads its own context, so anchors do not re-render `usePartyRoom` consumers.
+- **Stamp and fan-out.** The server stamps `serverTimeMs`, sets `queueItemId` from the row at `currentIndex`, and publishes SSE `{ type: "position", anchor, serverNowMs }`. A new SSE connection gets it right after `room_snapshot` (`anchor: null` when there is none).
+- **Clearing.** Each snapshot emit drops the anchor when the current item, the speaker seat or the room status no longer match; ending the room clears it. A drop publishes `{ type: "position", anchor: null }`. A report re-checks the speaker and current row right before it stores and is refused if a snapshot moved them meanwhile, so an in-flight report cannot restore a dropped anchor.
+- **Client.** The heartbeat response carries `serverTimeMs`. `PartyRoomProvider` estimates the server clock (lowest-RTT heartbeat of the last 16, never below SSE one-way bounds) and exposes `useRoomPlaybackPosition({ tickMs })`: the extrapolated position in ms, or null without an anchor for the current item. The provider drops its anchor on any change of room, speaker or current item, and ignores one for another item. It reads its own context, so anchors do not re-render `usePartyRoom` consumers.
 
 ## UI surfaces
 

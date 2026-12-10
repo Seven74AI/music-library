@@ -193,14 +193,11 @@ export function PartyRoomProvider({
   const maxAppliedRoomVersionRef = useRef(0);
   /** Bumped on leave/end/clear so in-flight refresh/SSE completions are ignored. */
   const syncGenerationRef = useRef(0);
-  /** Latest speaker anchor, tagged with the room code and speaker seat when it arrived. */
+  /** Latest speaker anchor, tagged with the room code it arrived for. */
   const [playbackAnchor, setPlaybackAnchor] = useState<{
     code: string;
-    speakerId: string | null;
     anchor: RoomPlaybackAnchor;
   } | null>(null);
-  /** Current speaker seat, kept in sync with `room` for the SSE handler. */
-  const speakerIdRef = useRef<string | null>(null);
   const serverClockRef = useRef<ServerClockEstimator | null>(null);
   serverClockRef.current ??= createServerClockEstimator();
   const serverClock = serverClockRef.current;
@@ -375,12 +372,13 @@ export function PartyRoomProvider({
         // (`connected` carries roomId; `room_ended` would wipe queue into "open").
         if (type === "connected") return;
         if (type === "position") {
-          const anchor = parseRoomPlaybackAnchor(payload.anchor);
-          if (!anchor) return;
+          // `anchor: null` is the server dropping it (speaker, item or room changed).
+          const anchor = payload.anchor === null ? null : parseRoomPlaybackAnchor(payload.anchor);
+          if (!anchor && payload.anchor !== null) return;
           if (typeof payload.serverNowMs === "number") {
             serverClock.addOneWay(payload.serverNowMs, Date.now());
           }
-          setPlaybackAnchor({ code, speakerId: speakerIdRef.current, anchor });
+          setPlaybackAnchor(anchor ? { code, anchor } : null);
           return;
         }
         if (type === "room_ended") {
@@ -428,7 +426,26 @@ export function PartyRoomProvider({
   const roomCode = room?.code ?? null;
   const roomStatus = room?.status ?? null;
   const roomSpeakerId = room?.currentHostParticipantId ?? null;
-  speakerIdRef.current = roomSpeakerId;
+  const roomItemId = room
+    ? currentQueueItemId({ queue: room.queue, currentIndex: room.playback.currentIndex })
+    : null;
+
+  // An anchor belongs to one open room, one speaker and one queue item. Drop
+  // it (not just hide it) as soon as any of those moves, so returning to the
+  // same speaker or row later cannot revive a stale playhead. Render-phase
+  // updates, so no frame ever extrapolates a stale anchor.
+  const [anchorSpeakerId, setAnchorSpeakerId] = useState(roomSpeakerId);
+  if (anchorSpeakerId !== roomSpeakerId) {
+    setAnchorSpeakerId(roomSpeakerId);
+    if (playbackAnchor) setPlaybackAnchor(null);
+  } else if (
+    playbackAnchor &&
+    (roomStatus !== "open" ||
+      playbackAnchor.code !== roomCode ||
+      playbackAnchor.anchor.queueItemId !== roomItemId)
+  ) {
+    setPlaybackAnchor(null);
+  }
   useEffect(() => {
     if (!roomCode || roomStatus !== "open") return;
     let cancelled = false;
@@ -692,18 +709,10 @@ export function PartyRoomProvider({
 
   const playbackValue = useMemo<RoomPlaybackContextValue>(
     () => ({
-      // An anchor belongs to one open room and one speaker; a speaker change
-      // (Become / Reclaim host) or a room change makes it stale.
-      anchor:
-        playbackAnchor &&
-        roomStatus === "open" &&
-        playbackAnchor.code === roomCode &&
-        playbackAnchor.speakerId === roomSpeakerId
-          ? playbackAnchor.anchor
-          : null,
+      anchor: playbackAnchor?.anchor ?? null,
       clock: serverClock,
     }),
-    [playbackAnchor, roomCode, roomStatus, roomSpeakerId, serverClock],
+    [playbackAnchor, serverClock],
   );
 
   return (

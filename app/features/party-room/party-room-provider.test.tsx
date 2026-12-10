@@ -1269,5 +1269,35 @@ describe("PartyRoomProvider playback anchor", () => {
       currentHostParticipantId: "listener-1",
     });
     await waitFor(() => expect(position()).toBe("none"));
+    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+
+    // Reclaim: the original speaker is back but has not reported. The
+    // pre-takeover playhead is gone, not parked.
+    emit({ type: "room_snapshot", ...roomRaw, roomVersion: 3, isPlaying: false });
+    await settle();
+    expect(position()).toBe("none");
+
+    // A new report from the speaker is live again.
+    const live = () =>
+      emit({
+        type: "position",
+        anchor: { ...anchor, isPlaying: true, serverTimeMs: serverNow() },
+        serverNowMs: serverNow(),
+      });
+    live();
+    await waitFor(() => expect(position()).not.toBe("none"));
+
+    // Jump away and back to the same row: the old anchor does not come back.
+    emit({ type: "room_snapshot", ...roomRaw, roomVersion: 4, currentIndex: 1 });
+    await waitFor(() => expect(position()).toBe("none"));
+    emit({ type: "room_snapshot", ...roomRaw, roomVersion: 5, currentIndex: 0 });
+    await settle();
+    expect(position()).toBe("none");
+    live();
+    await waitFor(() => expect(position()).not.toBe("none"));
+
+    // An explicit server clear drops it.
+    emit({ type: "position", anchor: null, serverNowMs: serverNow() });
+    await waitFor(() => expect(position()).toBe("none"));
   });
 });

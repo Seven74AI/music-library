@@ -45,11 +45,10 @@ export async function loader({
         if (snapshot) {
           controller.enqueue(encodeSseData({ type: "room_snapshot", ...snapshot }));
         }
-        // Late joiners get where the speaker is right after the snapshot.
+        // Late joiners get where the speaker is right after the snapshot. A
+        // reconnecting client with no anchor on the server drops its own.
         const anchor = reconcileRoomPlaybackAnchor(room.id, snapshot);
-        if (anchor) {
-          controller.enqueue(encodeSseData({ type: "position", anchor, serverNowMs: Date.now() }));
-        }
+        controller.enqueue(encodeSseData({ type: "position", anchor, serverNowMs: Date.now() }));
 
         unsubscribe = subscribeRoomEvents(room.id, controller);
 

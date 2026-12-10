@@ -171,6 +171,8 @@ describe("room playback anchor: speaker to guest", () => {
       })) as Response,
     );
     await guestStream.nextOfType("room_snapshot");
+    // No report yet: the connect replay says there is no anchor.
+    expect((await guestStream.nextOfType("position")).anchor).toBeNull();
 
     let anchor: RoomPlaybackAnchor | null = null;
     const receivePosition = async () => {

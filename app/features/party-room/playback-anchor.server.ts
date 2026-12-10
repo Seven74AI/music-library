@@ -20,6 +20,35 @@ type StoredAnchor = RoomPlaybackAnchor & {
 
 const anchors = remember("party-room-playback-anchors", () => new Map<string, StoredAnchor>());
 
+/**
+ * Last speaker / current item / status each room's snapshots showed, and an
+ * epoch bumped whenever that changes. A report that started under an older
+ * epoch is dropped, so it cannot restore an anchor reconcile just cleared.
+ */
+type RoomPointer = { key: string; epoch: number };
+const pointers = remember("party-room-playback-pointers", () => new Map<string, RoomPointer>());
+
+function pointerEpoch(roomId: string): number {
+  return pointers.get(roomId)?.epoch ?? 0;
+}
+
+/** `key` null: the room is gone or ended (its entry is freed; it never reopens). */
+function movePointer(roomId: string, key: string | null): void {
+  const prev = pointers.get(roomId);
+  if (key === null) {
+    pointers.delete(roomId);
+    return;
+  }
+  if (prev?.key === key) return;
+  pointers.set(roomId, { key, epoch: (prev?.epoch ?? 0) + 1 });
+}
+
+/** Delete the stored anchor and tell clients to drop theirs. */
+function dropAnchor(roomId: string): void {
+  if (!anchors.delete(roomId)) return;
+  publishRoomEvent(roomId, { type: "position", anchor: null, serverNowMs: Date.now() });
+}
+
 function toPublic({ speakerParticipantId: _speaker, ...anchor }: StoredAnchor): RoomPlaybackAnchor {
   return anchor;
 }
@@ -69,6 +98,7 @@ export async function reportRoomPlaybackPosition({
   body: Record<string, unknown>;
   now?: number;
 }): Promise<RoomPlaybackAnchor> {
+  const epoch = pointerEpoch(roomId);
   const participant = await requireParticipant(roomId, actor);
   const room = await prisma.room.findUnique({
     where: { id: roomId },
@@ -102,6 +132,29 @@ export async function reportRoomPlaybackPosition({
     throw new PartyRoomError("conflict", "Reported track is not the current room track", 409);
   }
 
+  // Skip, jump, Become / Reclaim host may have landed while this report
+  // awaited. Re-check the speaker and the current row, then write with no
+  // await in between, so a late report cannot restore a cleared anchor.
+  const latest = await prisma.room.findUnique({
+    where: { id: roomId },
+    select: {
+      status: true,
+      currentIndex: true,
+      currentHostParticipantId: true,
+      queueItems: { where: { id: current.id }, select: { position: true } },
+    },
+  });
+  if (
+    !latest ||
+    latest.status !== ROOM_STATUS.open ||
+    latest.currentHostParticipantId !== participant.id
+  ) {
+    throw new PartyRoomError("forbidden", "Only the speaker can report playback", 403);
+  }
+  if (latest.queueItems[0]?.position !== latest.currentIndex || pointerEpoch(roomId) !== epoch) {
+    throw new PartyRoomError("conflict", "The room moved on during this report", 409);
+  }
+
   const stored: StoredAnchor = {
     queueItemId: current.id,
     trackId: current.trackId,
@@ -123,13 +176,15 @@ export function getRoomPlaybackAnchor(roomId: string): RoomPlaybackAnchor | null
 }
 
 export function clearRoomPlaybackAnchor(roomId: string): void {
-  anchors.delete(roomId);
+  movePointer(roomId, null);
+  dropAnchor(roomId);
 }
 
 /**
  * Drop the anchor when the room snapshot no longer matches it: room gone or
  * ended, speaker changed, or the current queue item changed (skip, jump,
- * remove-current). Called wherever a snapshot is emitted. Returns what is left.
+ * remove-current). Called wherever a snapshot is emitted. A drop publishes
+ * `{ type: "position", anchor: null }`. Returns what is left.
  */
 export function reconcileRoomPlaybackAnchor(
   roomId: string,
@@ -140,15 +195,22 @@ export function reconcileRoomPlaybackAnchor(
     queue: ReadonlyArray<{ id: string; position: number }>;
   } | null,
 ): RoomPlaybackAnchor | null {
+  const itemId = snapshot ? currentQueueItemId(snapshot) : null;
+  movePointer(
+    roomId,
+    snapshot && snapshot.status === ROOM_STATUS.open
+      ? `${snapshot.currentHostParticipantId ?? ""}|${itemId ?? ""}`
+      : null,
+  );
   const stored = anchors.get(roomId);
   if (!stored) return null;
   const stillValid =
     snapshot !== null &&
     snapshot.status === ROOM_STATUS.open &&
     snapshot.currentHostParticipantId === stored.speakerParticipantId &&
-    currentQueueItemId(snapshot) === stored.queueItemId;
+    itemId === stored.queueItemId;
   if (!stillValid) {
-    anchors.delete(roomId);
+    dropAnchor(roomId);
     return null;
   }
   return toPublic(stored);
@@ -157,4 +219,5 @@ export function reconcileRoomPlaybackAnchor(
 /** Test helper — drop every stored anchor. */
 export function resetRoomPlaybackAnchors(): void {
   anchors.clear();
+  pointers.clear();
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { prisma } from "#app/utils/db.server.ts";
 import { createUser } from "#tests/db-utils.ts";
 import { POSITION_REPORT_RATE_PER_MIN } from "./constants.ts";
@@ -202,6 +202,60 @@ describe("room playback anchor store", () => {
     expect(getRoomPlaybackAnchor(room.id)).not.toBeNull();
     await endRoom({ roomId: room.id, actor: guest });
     expect(getRoomPlaybackAnchor(room.id)).toBeNull();
+  });
+
+  test("an in-flight report cannot restore an anchor cleared by skip or takeover", async () => {
+    const { room, host, guest, first, second } = await setupRoom();
+    const events = captureRoomEvents(room.id);
+    const report = { trackId: first.id, positionMs: 12_000, playbackRate: 1, isPlaying: true };
+
+    // A live anchor, then a report that is mid-flight when another request
+    // lands: the report has read the current row, the other request then
+    // reconciles, and only then would the report write.
+    async function reportRacing(body: typeof report, other: () => Promise<unknown>) {
+      const findFirst = prisma.roomQueueItem.findFirst.bind(prisma.roomQueueItem);
+      const spy = vi.spyOn(prisma.roomQueueItem, "findFirst").mockImplementationOnce((async (
+        args: Parameters<typeof findFirst>[0],
+      ) => {
+        const row = await findFirst(args);
+        spy.mockRestore();
+        await other();
+        return row;
+      }) as unknown as typeof prisma.roomQueueItem.findFirst);
+      try {
+        return await reportRoomPlaybackPosition({ roomId: room.id, actor: host, body });
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    await reportRoomPlaybackPosition({ roomId: room.id, actor: host, body: report });
+    events.length = 0;
+    await expectPartyRoomError(
+      reportRacing(report, () => skipNext({ roomId: room.id, actor: host })),
+      409,
+    );
+    expect(getRoomPlaybackAnchor(room.id)).toBeNull();
+    // The clear went out and no stale position followed it.
+    const positions = events.filter((e) => e.type === "position");
+    expect(positions).toEqual([
+      { type: "position", anchor: null, serverNowMs: expect.any(Number) },
+    ]);
+
+    // Same for a takeover, which keeps the current item.
+    const onSecond = { ...report, trackId: second.id };
+    await reportRoomPlaybackPosition({ roomId: room.id, actor: host, body: onSecond });
+    events.length = 0;
+    await expectPartyRoomError(
+      reportRacing(onSecond, () =>
+        becomeHost({ roomId: room.id, actor: guest, now: new Date(Date.now() + 60_000) }),
+      ),
+      403,
+    );
+    expect(getRoomPlaybackAnchor(room.id)).toBeNull();
+    expect(events.filter((e) => e.type === "position")).toEqual([
+      { type: "position", anchor: null, serverNowMs: expect.any(Number) },
+    ]);
   });
 
   test("a burst of reports past the per-minute budget is rate limited", async () => {

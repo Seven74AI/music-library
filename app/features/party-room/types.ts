@@ -93,7 +93,8 @@ export type RoomSseEvent =
   | { type: "version"; roomVersion: number }
   | {
       type: "position";
-      anchor: RoomPlaybackAnchor;
+      /** Null: the anchor was dropped (speaker, current item or room changed). */
+      anchor: RoomPlaybackAnchor | null;
       /** Server clock (epoch ms) when this event was sent; a clock sample for receivers. */
       serverNowMs?: number;
     };
