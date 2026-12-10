@@ -67,9 +67,9 @@ async function postJson(url: string, body: BodyInit) {
     } catch {
       // non-JSON body (e.g. a redirected login page)
     }
-    return { ok: res.ok && json?.success === true, json, network: false };
+    return { ok: res.ok && json?.success === true, json, network: false, status: res.status };
   } catch {
-    return { ok: false, json: null, network: true };
+    return { ok: false, json: null, network: true, status: 0 };
   }
 }
 
@@ -79,7 +79,7 @@ function uploadWithProgress(
   body: FormData,
   onProgress: (pct: number) => void,
 ) {
-  return new Promise<{ ok: boolean; json: any; aborted: boolean }>((resolve) => {
+  return new Promise<{ ok: boolean; json: any; aborted: boolean; status: number }>((resolve) => {
     xhr.open("POST", url);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
@@ -91,16 +91,25 @@ function uploadWithProgress(
       } catch {
         // non-JSON body
       }
-      resolve({ ok: xhr.status < 300 && json?.success === true, json, aborted: false });
+      resolve({
+        ok: xhr.status < 300 && json?.success === true,
+        json,
+        aborted: false,
+        status: xhr.status,
+      });
     };
-    xhr.onerror = () => resolve({ ok: false, json: null, aborted: false });
-    xhr.onabort = () => resolve({ ok: false, json: null, aborted: true });
+    xhr.onerror = () => resolve({ ok: false, json: null, aborted: false, status: 0 });
+    xhr.onabort = () => resolve({ ok: false, json: null, aborted: true, status: 0 });
     xhr.send(body);
   });
 }
 
-function serverMessage(json: any, fallback: string): string {
-  return typeof json?.error === "string" && json.error.trim() ? json.error : fallback;
+/** A server error made safe to show: no field names, ids or byte counts. */
+function serverMessage(json: any, fallback: string, status = 0): string {
+  const error = typeof json?.error === "string" ? json.error.trim() : "";
+  if (status === 413 || /exceeds maximum size/i.test(error)) return "This video is too large.";
+  if (!error || /trackId|videoFileId|\burl\b|required/i.test(error)) return fallback;
+  return error;
 }
 
 /** Turns a create failure into per-field sentences plus one general message. */
@@ -114,9 +123,6 @@ function createErrors(json: any): { fields: FieldErrors; general: string | null 
       else other = true;
     }
     return { fields, general: other ? CREATE_FAILED : null };
-  }
-  if (typeof json?.error === "string" && /disabled/i.test(json.error)) {
-    return { fields: {}, general: GENERATION_OFF };
   }
   return { fields: {}, general: CREATE_FAILED };
 }
@@ -143,6 +149,7 @@ export function CreateKaraokeForm({
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [pendingReplace, setPendingReplace] = useState<PendingReplace | null>(null);
+  const [generationOff, setGenerationOff] = useState(!generationEnabled);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const xhrRef = useRef<XMLHttpRequest | null>(null);
   // Set when Replace is clicked, so the dialog's close does not also run the cancel path.
@@ -210,8 +217,11 @@ export function CreateKaraokeForm({
     form.set("videoFile", file);
     const xhr = new XMLHttpRequest();
     xhrRef.current = xhr;
-    const { ok, json, aborted } = await uploadWithProgress(xhr, "/api/upload-video", form, (pct) =>
-      setVideoProgress({ kind: "file", name: file.name, pct }),
+    const { ok, json, aborted, status } = await uploadWithProgress(
+      xhr,
+      "/api/upload-video",
+      form,
+      (pct) => setVideoProgress({ kind: "file", name: file.name, pct }),
     );
     if (xhrRef.current !== xhr) return;
     xhrRef.current = null;
@@ -221,7 +231,7 @@ export function CreateKaraokeForm({
     if (ok && json?.videoFile?.id) {
       setVideo({ id: json.videoFile.id, label: file.name });
     } else {
-      setVideoError(serverMessage(json, "Couldn't upload the video. Try again."));
+      setVideoError(serverMessage(json, "Couldn't upload the video. Try again.", status));
       resetFileInput();
     }
   }
@@ -230,7 +240,7 @@ export function CreateKaraokeForm({
     setVideoError(null);
     setBusy("video");
     setVideoProgress({ kind: "youtube" });
-    const { ok, json, network } = await postJson(
+    const { ok, json, network, status } = await postJson(
       "/resources/karaoke/attach-youtube",
       new URLSearchParams({ trackId: track.id, url: youtubeUrl.trim() }),
     );
@@ -242,7 +252,7 @@ export function CreateKaraokeForm({
       setVideoError(
         network
           ? "Couldn't attach the video. Try again."
-          : serverMessage(json, "Couldn't attach the video. Try again."),
+          : serverMessage(json, "Couldn't attach the video. Try again.", status),
       );
     }
   }
@@ -250,10 +260,13 @@ export function CreateKaraokeForm({
   function removeVideo() {
     const xhr = xhrRef.current;
     if (xhr) {
+      // During an upload, Remove only cancels it; an earlier video stays attached.
       xhrRef.current = null;
       xhr.abort();
       setBusy(null);
       setVideoProgress(null);
+      resetFileInput();
+      return;
     }
     setVideo(null);
     setVideoError(null);
@@ -272,10 +285,14 @@ export function CreateKaraokeForm({
     });
     if (textSource !== "whisper") params.set("text", text);
     if (video) params.set("videoFileId", video.id);
-    const { ok, json } = await postJson("/resources/karaoke/create", params);
+    const { ok, json, status } = await postJson("/resources/karaoke/create", params);
     setBusy(null);
     if (ok && json?.versionId) {
       void navigate(`/library/${track.id}/karaoke/${json.versionId}`);
+      return;
+    }
+    if (status === 503) {
+      setGenerationOff(true);
       return;
     }
     const { fields, general } = createErrors(json);
@@ -290,14 +307,14 @@ export function CreateKaraokeForm({
 
   const needsText = textSource !== null && textSource !== "whisper";
   const canSubmit =
-    generationEnabled &&
+    !generationOff &&
     textSource !== null &&
     busy === null &&
     (!needsText || text.trim().length > 0);
 
   return (
     <>
-      {!generationEnabled ? (
+      {generationOff ? (
         <p role="status" className="bg-muted mb-4 rounded-md p-3 text-sm">
           {GENERATION_OFF}
         </p>
@@ -309,7 +326,7 @@ export function CreateKaraokeForm({
           void submit();
         }}
       >
-        <fieldset disabled={!generationEnabled} className="min-w-0 space-y-6">
+        <fieldset disabled={generationOff} className="min-w-0 space-y-6">
           <p className="text-muted-foreground text-sm">
             {track.title} — {track.artist}
           </p>
@@ -359,7 +376,7 @@ export function CreateKaraokeForm({
                     variant={textSource === value ? "default" : "outline"}
                     aria-pressed={textSource === value}
                     aria-describedby={noTrackLyrics ? "karaoke-no-track-lyrics" : undefined}
-                    disabled={noTrackLyrics || busy === "lyrics"}
+                    disabled={noTrackLyrics || busy !== null}
                     onClick={() => requestSource(value)}
                   >
                     {label}
@@ -390,6 +407,7 @@ export function CreateKaraokeForm({
                   rows={12}
                   className="min-h-11"
                   value={text}
+                  readOnly={busy === "lyrics"}
                   aria-invalid={fieldErrors.text ? true : undefined}
                   aria-describedby={fieldErrors.text ? "karaoke-text-error" : undefined}
                   onChange={(e) => {
@@ -412,6 +430,7 @@ export function CreateKaraokeForm({
                     type="button"
                     variant="outline"
                     className="min-h-11"
+                    disabled={busy !== null}
                     onClick={() => requestSource("az-genius")}
                   >
                     Try again
@@ -450,7 +469,7 @@ export function CreateKaraokeForm({
                 type="file"
                 accept="video/*"
                 className="min-h-11"
-                disabled={busy === "video"}
+                disabled={busy !== null}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) guardVideo(() => void uploadVideo(file), resetFileInput);
@@ -472,7 +491,7 @@ export function CreateKaraokeForm({
                   type="button"
                   variant="outline"
                   className="min-h-11"
-                  disabled={busy === "video" || !youtubeUrl.trim()}
+                  disabled={busy !== null || !youtubeUrl.trim()}
                   onClick={() => guardVideo(() => void attachYoutube())}
                 >
                   Attach YouTube

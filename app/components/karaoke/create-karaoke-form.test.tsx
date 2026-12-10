@@ -475,7 +475,18 @@ test("unknown field errors go to one plain general alert", async () => {
   expect(screen.queryByText(/videoFileId/)).toBeNull();
 });
 
-test("create error is surfaced and form stays editable", async () => {
+test("a plain create error is surfaced and the form stays editable", async () => {
+  fetchMock.mockImplementation(() => json({ success: false, error: "Track not found" }, 404));
+  const user = userEvent.setup();
+  renderForm();
+  await user.click(source("Transcribe from audio"));
+  await user.click(createButton());
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't create karaoke. Try again.");
+  expect(screen.queryByText(/^Editor/)).toBeNull();
+  expect(source("Paste lyrics")).toBeEnabled();
+});
+
+test("a 503 from Create switches the form to the generation-off state", async () => {
   fetchMock.mockImplementation(() =>
     json({ success: false, error: "Karaoke generation is disabled" }, 503),
   );
@@ -483,11 +494,61 @@ test("create error is surfaced and form stays editable", async () => {
   renderForm();
   await user.click(source("Transcribe from audio"));
   await user.click(createButton());
-  expect(await screen.findByRole("alert")).toHaveTextContent(
+  expect(await screen.findByRole("status")).toHaveTextContent(
     "Karaoke can't be created right now. Generation is switched off.",
   );
-  expect(screen.queryByText(/^Editor/)).toBeNull();
-  expect(source("Paste lyrics")).toBeEnabled();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(source("Paste lyrics")).toBeDisabled();
+  expect(createButton()).toBeDisabled();
+});
+
+test("while a video uploads, sources, YouTube attach and Create are disabled", async () => {
+  const user = userEvent.setup();
+  renderForm();
+  await user.click(source("Transcribe from audio"));
+  await user.type(screen.getByLabelText(/youtube url/i), "https://www.youtube.com/watch?v=x");
+  await user.upload(
+    screen.getByLabelText(/upload video/i),
+    new File(["x"], "clip.mp4", { type: "video/mp4" }),
+  );
+  expect(source("Find lyrics online")).toBeDisabled();
+  expect(source("Paste lyrics")).toBeDisabled();
+  expect(screen.getByRole("button", { name: /attach youtube/i })).toBeDisabled();
+  expect(createButton()).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
+});
+
+test("Remove during a replacement upload keeps the earlier video", async () => {
+  const user = userEvent.setup();
+  renderForm();
+  const input = screen.getByLabelText(/upload video/i);
+  await user.upload(input, new File(["x"], "clip.mp4", { type: "video/mp4" }));
+  await act(async () => lastXhr().respond(200, { success: true, videoFile: { id: "vf2" } }));
+  await user.upload(input, new File(["y"], "other.mp4", { type: "video/mp4" }));
+  await user.click(await screen.findByRole("button", { name: "Replace" }));
+  await user.click(screen.getByRole("button", { name: "Remove" }));
+  expect(lastXhr().aborted).toBe(true);
+  expect(screen.getByText("clip.mp4")).toBeInTheDocument();
+  // Remove on the attached video still clears it.
+  await user.click(screen.getByRole("button", { name: "Remove" }));
+  expect(screen.queryByText("clip.mp4")).toBeNull();
+});
+
+test("a too-large upload says so without raw byte counts", async () => {
+  const user = userEvent.setup();
+  renderForm();
+  await user.upload(
+    screen.getByLabelText(/upload video/i),
+    new File(["x"], "clip.mp4", { type: "video/mp4" }),
+  );
+  await act(async () =>
+    lastXhr().respond(413, {
+      success: false,
+      error: "Video exceeds maximum size of 524288000 bytes",
+    }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent("This video is too large.");
+  expect(screen.queryByText(/524288000/)).toBeNull();
 });
 
 test("submit is blocked until a text source is chosen", () => {
