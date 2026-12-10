@@ -168,7 +168,9 @@ export async function clientAction(args: Route.ClientActionArgs) {
     // server error) becomes an error result for their toast, never the route error boundary.
     const isRedirect = error instanceof Response && error.status >= 300 && error.status < 400;
     if (intent !== privacyUpdateActionIntent || isRedirect) throw error;
-    return { result: { status: "error" as const } };
+    // A 4xx/5xx status skips revalidation: offline, the reload would fail too, and the
+    // switch and its toast must settle now, not after the profile loader.
+    return data({ result: { status: "error" as const } }, { status: 503 });
   }
 }
 

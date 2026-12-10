@@ -933,6 +933,7 @@ describe("profile owner view UI", () => {
   type SettingsAction = Parameters<typeof settingsAction>[0];
 
   /** The profile plus the settings index route its switches save to. */
+  let profileLoads = 0;
   function renderOwnerProfile(
     username: string,
     cookie: string,
@@ -952,6 +953,7 @@ describe("profile owner view UI", () => {
             path: "users/:username",
             Component: UsernameRoute,
             loader: async (args) => {
+              profileLoads += 1;
               args.request.headers.set("cookie", cookie);
               return loader(args);
             },
@@ -966,7 +968,11 @@ describe("profile owner view UI", () => {
                     // The real clientAction around a server call that never arrives.
                     return settingsClientAction({
                       ...args,
-                      serverAction: () => Promise.reject(new TypeError("Failed to fetch")),
+                      // Fails after a short wait, so the optimistic state is observable.
+                      serverAction: () =>
+                        new Promise((_, reject) =>
+                          setTimeout(() => reject(new TypeError("Failed to fetch")), 100),
+                        ),
                     } as never);
                   }
                   args.request.headers.set("cookie", cookie);
@@ -1073,10 +1079,16 @@ describe("profile owner view UI", () => {
     ).toHaveLength(2);
 
     const toggle = screen.getByRole("switch", { name: "Show most played to visitors" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    const loadsBefore = profileLoads;
     toggle.focus();
     await userEvent.keyboard(" ");
+    // Space toggles it at once (optimistic), exposed as aria-checked.
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
 
     await waitFor(() => expect(lastToast()?.variant).toBe("error"));
+    // A failed save does not reload the page's data (offline, that reload would fail too).
+    expect(profileLoads).toBe(loadsBefore);
     expect(lastToast().description).toMatch(/try again/i);
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(await prisma.profilePrivacy.findUnique({ where: { userId: user.id } })).toBeNull();
