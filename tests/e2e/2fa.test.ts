@@ -11,7 +11,7 @@ test(
     const user = await login({ password });
     await navigate("/settings/profile");
 
-    await page.getByRole("link", { name: /enable 2fa/i }).click();
+    await page.getByRole("link", { name: /turn on two-step sign-in/i }).click();
 
     await expect(page).toHaveURL(`/settings/profile/two-factor`);
     const main = page.getByRole("main");

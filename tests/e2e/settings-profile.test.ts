@@ -16,7 +16,7 @@ test("Users can update their basic info", { tag: "@smoke" }, async ({ page, navi
   await page.getByRole("textbox", { name: /^name/i }).fill(newUserData.name);
   await page.getByRole("textbox", { name: /^username/i }).fill(newUserData.username);
 
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.getByRole("button", { name: "Save profile" }).click();
 });
 
 test("Users can update their password", { tag: "@slow" }, async ({ page, navigate, login }) => {
@@ -57,7 +57,7 @@ test(
       .getByRole("img", { name: user.name ?? user.username })
       .getAttribute("src");
 
-    await page.getByRole("link", { name: /change profile photo/i }).click();
+    await page.getByRole("link", { name: /change photo/i }).click();
 
     await expect(page).toHaveURL(`/settings/profile/photo`);
 
