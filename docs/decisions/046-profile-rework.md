@@ -29,7 +29,7 @@ Accepted
 | `showTotals`         | Listening totals | Totals stat row            |
 
 - `showMostPlayed` replaces `showTopTracks` and `showHeavyRotation`. With it off, the loader calls neither `getTopTracks` nor `getHeavyRotationTracks` and returns no `mostPlayed`.
-- The owner's `hiddenBlocks` has a single `mostPlayed` key in place of `topTracks` and `heavyRotation`; the one Most played placeholder reads it.
+- The owner's `hiddenBlocks` has a single `mostPlayed` key in place of `topTracks` and `heavyRotation`; the one Most played placeholder reads it. Superseded by the owner view (story [#666](https://github.com/Seven74AI/music-library/issues/666)): the loader no longer returns `hiddenBlocks`; the owner alone receives `visibility` (one key per section, `true` = visible to visitors) and every section's data.
 - **Migration** (`20261207000000_profile_most_played_and_bio`, hand-written): `showMostPlayed = showTopTracks AND showHeavyRotation`. The stricter choice wins, so nothing a listener hid becomes visible. The other four columns are copied unchanged; users without a row get no row.
 
 ### Listener bio
@@ -68,7 +68,7 @@ From **ADR-044**:
 - Separate Top tracks and Heavy rotation sections, each with its own switch (`showHeavyRotation` is gone).
 - "No time-range control on the profile".
 - "Visitors see the same cards but cannot play them".
-- The owner-placeholder model for hidden blocks.
+- The owner-placeholder model for hidden blocks, and the owner-only `hiddenBlocks` loader key (ADR-043, ADR-044), replaced by `visibility` (#666).
 - "Public profile layout": the header card (`bg-muted rounded-3xl`), the sections grid, and Edit profile and logout in the header. Replaced by the shared entity header, a main column with a 340 px Listening rail, and no Logout on the profile (see [EXPERIENCE.md › Profile](../design/EXPERIENCE.md#profile)).
 
 They are replaced by the profile rework decisions above. Each takes effect when the story of epic #660 that builds it merges; until then the current behaviour stands.
@@ -81,5 +81,5 @@ They are replaced by the profile rework decisions above. Each takes effect when 
 ## Consequences
 
 - One switch now hides two lists. Listeners who had hidden only one of them see both hidden after the migration.
-- `hiddenBlocks.topTracks` and `hiddenBlocks.heavyRotation` no longer exist; consumers read `hiddenBlocks.mostPlayed`.
+- `hiddenBlocks.topTracks` and `hiddenBlocks.heavyRotation` no longer exist. Since #666 `hiddenBlocks` itself is gone; the owner's page reads `visibility.mostPlayed` and the other `visibility` keys.
 - The bio is user-supplied text on a public surface once shown; it must stay plain text wherever it is rendered.

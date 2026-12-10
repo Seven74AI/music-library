@@ -1,5 +1,6 @@
 import { invariantResponse } from "@epic-web/invariant";
-import { type LoaderFunctionArgs, Link, useLoaderData } from "react-router";
+import { useId } from "react";
+import { type LoaderFunctionArgs, Link, useLoaderData, useSearchParams } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
 import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
 import {
@@ -12,6 +13,7 @@ import {
   RecentlyPlayedProfileStrip,
   TopArtistsStrip,
 } from "#app/components/profile/profile-strips.tsx";
+import { SectionPrivacySwitch } from "#app/components/profile/section-privacy-switch.tsx";
 import { Button } from "#app/components/ui/button.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 import {
@@ -23,14 +25,23 @@ import {
 } from "#app/features/listening-insights/index.server.ts";
 import { badgesForCurators } from "#app/features/curator/badges.server.ts";
 import { getRecentlyPlayedTracks } from "#app/features/recently-played/recently-played.server.ts";
+import {
+  getWeeklyWrap,
+  type WeeklyWrapSummary,
+} from "#app/features/weekly-wrap/weekly-wrap.server.ts";
 import { getUserIdOrNull } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { getProfilePrivacy } from "#app/utils/profile-privacy.server.ts";
+import {
+  PROFILE_PRIVACY_FIELDS,
+  PROFILE_SECTIONS,
+  type ProfilePrivacyField,
+  type ProfileVisibility,
+} from "#app/utils/profile-privacy.ts";
 import { cn, getUserImgSrc } from "#app/utils/misc.tsx";
 import { hasRole, ROLES } from "#app/utils/permissions.ts";
 import { isPlayableTrack } from "#app/utils/playable-track.ts";
 import { getAccessibleTrackIds } from "#app/utils/track-ownership.server.ts";
-import { useOptionalUser } from "#app/utils/user.ts";
 import { type Route } from "./+types/$username.ts";
 
 // Fixed locale and time zone so server and client render the same "Month YYYY".
@@ -39,6 +50,12 @@ const joinedFormat = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   timeZone: "UTC",
 });
+
+/**
+ * Who is looking: the owner, the owner previewing the visitor view (`?as=visitor`), or
+ * anyone else. Decided from the session only; `?as=visitor` changes nothing for others.
+ */
+export type ProfileViewMode = "owner" | "preview" | "visitor";
 
 /** `?period=month|all`; anything else counts as no choice. */
 function parsePeriod(value: string | null): MostPlayedPeriod | null {
@@ -144,62 +161,76 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
   const { roles, ...user } = found;
   const isCurator = hasRole({ roles }, ROLES.curator);
 
-  // Privacy is enforced at data time: a block whose toggle is off is never
-  // computed and its key is omitted from the returned object entirely.
   const privacy = await getProfilePrivacy(user.id);
   const viewerId = await getUserIdOrNull(request);
-  const isOwner = viewerId === user.id;
+  const searchParams = new URL(request.url).searchParams;
+  const mode: ProfileViewMode =
+    viewerId !== user.id ? "visitor" : searchParams.get("as") === "visitor" ? "preview" : "owner";
+  const isOwnerView = mode === "owner";
+  // Privacy is enforced at data time: for a visitor (and the owner's preview) a block whose
+  // switch is off is never computed and its key is omitted entirely. The owner sees it all.
+  const show = (field: ProfilePrivacyField) => isOwnerView || privacy[field];
 
-  const requestedPeriod = parsePeriod(new URL(request.url).searchParams.get("period"));
+  const requestedPeriod = parsePeriod(searchParams.get("period"));
 
-  const [mostPlayed, topGenres, curatorBadges, topArtists, totals, recentlyPlayed, playlistRows] =
-    await Promise.all([
-      // One "Most played" switch gates the whole section and both of its queries (ADR-046).
-      privacy.showMostPlayed
-        ? getMostPlayed({ userId: user.id, viewerId, requested: requestedPeriod })
-        : undefined,
-      // Top genres are derived from the all-time most played tracks: the same switch hides them.
-      privacy.showMostPlayed ? getTopGenres({ userId: user.id }) : undefined,
-      // Read-only: the profile never awards badges. Leftover badges of a former curator stay hidden.
-      isCurator
-        ? badgesForCurators([user.id]).then((byCurator) => byCurator.get(user.id) ?? [])
-        : undefined,
-      privacy.showTopArtists ? getTopArtists({ userId: user.id }) : undefined,
-      privacy.showTotals ? getProfileStats({ userId: user.id }) : undefined,
-      privacy.showRecentlyPlayed
-        ? getProfileRecentlyPlayed({ userId: user.id, viewerId, isOwner })
-        : undefined,
-      // Only PUBLIC playlists are listed (UNLISTED/PRIVATE never appear here, even
-      // for the owner). Skipped entirely when the toggle is off.
-      privacy.showPlaylists
-        ? prisma.userPlaylist.findMany({
-            where: { ownerId: user.id, visibility: "PUBLIC", deletedAt: null },
-            select: {
-              id: true,
-              title: true,
-              createdAt: true,
-              updatedAt: true,
-              _count: { select: { tracks: true } },
-              tracks: {
-                orderBy: { position: "asc" },
-                take: PLAYLIST_COVER_TRACKS,
-                select: {
-                  track: {
-                    select: {
-                      id: true,
-                      title: true,
-                      duration: true,
-                      artist: { select: { id: true, name: true } },
-                      coverImage: { select: { objectKey: true } },
-                    },
+  const [
+    mostPlayed,
+    topGenres,
+    curatorBadges,
+    topArtists,
+    totals,
+    recentlyPlayed,
+    playlistRows,
+    thisWeek,
+  ] = await Promise.all([
+    // One "Most played" switch gates the whole section and both of its queries (ADR-046).
+    show("showMostPlayed")
+      ? getMostPlayed({ userId: user.id, viewerId, requested: requestedPeriod })
+      : undefined,
+    // Top genres are derived from the all-time most played tracks: the same switch hides them.
+    show("showMostPlayed") ? getTopGenres({ userId: user.id }) : undefined,
+    // Read-only: the profile never awards badges. Leftover badges of a former curator stay hidden.
+    isCurator
+      ? badgesForCurators([user.id]).then((byCurator) => byCurator.get(user.id) ?? [])
+      : undefined,
+    show("showTopArtists") ? getTopArtists({ userId: user.id }) : undefined,
+    show("showTotals") ? getProfileStats({ userId: user.id }) : undefined,
+    show("showRecentlyPlayed")
+      ? getProfileRecentlyPlayed({ userId: user.id, viewerId, isOwner: isOwnerView })
+      : undefined,
+    // Only PUBLIC playlists are listed (UNLISTED/PRIVATE never appear here, even
+    // for the owner). Skipped entirely when the toggle is off.
+    show("showPlaylists")
+      ? prisma.userPlaylist.findMany({
+          where: { ownerId: user.id, visibility: "PUBLIC", deletedAt: null },
+          select: {
+            id: true,
+            title: true,
+            createdAt: true,
+            updatedAt: true,
+            _count: { select: { tracks: true } },
+            tracks: {
+              orderBy: { position: "asc" },
+              take: PLAYLIST_COVER_TRACKS,
+              select: {
+                track: {
+                  select: {
+                    id: true,
+                    title: true,
+                    duration: true,
+                    artist: { select: { id: true, name: true } },
+                    coverImage: { select: { objectKey: true } },
                   },
                 },
               },
             },
-            orderBy: { updatedAt: "desc" },
-          })
-        : undefined,
-    ]);
+          },
+          orderBy: { updatedAt: "desc" },
+        })
+      : undefined,
+    // The private This week card: the owner only, never the preview.
+    isOwnerView ? getWeeklyWrap(user.id) : undefined,
+  ]);
   const playlists = playlistRows?.map((row) => ({
     id: row.id,
     title: row.title,
@@ -221,16 +252,14 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
     // One clock for the relative "played" labels, so server and client render the same text.
     ...(recentlyPlayed ? { recentlyPlayed, now: Date.now() } : {}),
     ...(playlists ? { playlists } : {}),
-    // Only the owner learns which blocks are hidden (for the placeholder).
-    ...(isOwner
+    mode,
+    // Only the owner learns which sections are hidden, and their week.
+    ...(isOwnerView
       ? {
-          hiddenBlocks: {
-            mostPlayed: !privacy.showMostPlayed,
-            topArtists: !privacy.showTopArtists,
-            totals: !privacy.showTotals,
-            recentlyPlayed: !privacy.showRecentlyPlayed,
-            playlists: !privacy.showPlaylists,
-          },
+          visibility: Object.fromEntries(
+            PROFILE_PRIVACY_FIELDS.map((field) => [PROFILE_SECTIONS[field].key, privacy[field]]),
+          ) as ProfileVisibility,
+          thisWeek: thisWeek ?? null,
         }
       : {}),
   };
@@ -249,44 +278,76 @@ function formatTrackCount(count: number) {
 
 const factLabel = "text-sm font-medium text-muted-foreground";
 
-/** Placeholder the owner sees in place of a block hidden from visitors. */
-function HiddenSection({ title, className }: { title: string; className?: string }) {
+type Totals = { plays: number; librarySize: number; listeningTimeSeconds: number };
+
+/** The owner's switch for one section; null for a visitor or the preview. */
+function privacySwitch(visibility: ProfileVisibility | undefined, field: ProfilePrivacyField) {
+  return visibility ? (
+    <SectionPrivacySwitch field={field} saved={visibility[PROFILE_SECTIONS[field].key]} />
+  ) : null;
+}
+
+/** On the owner's view, a section hidden from visitors is dimmed (never its switch). */
+function isDimmed(visibility: ProfileVisibility | undefined, field: ProfilePrivacyField) {
+  return visibility ? !visibility[PROFILE_SECTIONS[field].key] : false;
+}
+
+/**
+ * A main-column section: the heading with optional actions beside it (the owner's switch,
+ * View history), then the content. `dimmed` fades the heading and content, not the actions.
+ */
+function ProfileSection({
+  title,
+  actions,
+  dimmed = false,
+  children,
+}: {
+  title: string;
+  actions?: React.ReactNode;
+  dimmed?: boolean;
+  children: React.ReactNode;
+}) {
+  const headingId = useId();
   return (
-    <section className={className}>
-      <h2 className="heading-section mb-4">{title}</h2>
-      <p className="text-sm text-muted-foreground">Hidden from visitors.</p>
+    <section aria-labelledby={headingId}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2 id={headingId} className={cn("heading-section", dimmed && "opacity-50")}>
+          {title}
+        </h2>
+        {actions ? <div className="flex flex-wrap items-center gap-x-4">{actions}</div> : null}
+      </div>
+      <div className={cn(dimmed && "opacity-50")}>{children}</div>
     </section>
   );
 }
 
-type Totals = { plays: number; librarySize: number; listeningTimeSeconds: number };
-
 /**
  * Listening totals, rendered twice: a three-column row under the header below `md`
  * (`variant="row"`) and a section in the rail from `md` (`variant="rail"`). The hidden
- * copy is removed with `display: none`, never a JavaScript viewport check.
+ * copy is removed with `display: none`, never a JavaScript viewport check. On the owner's
+ * view both copies carry the Listening switch.
  */
 function ListeningTotals({
   totals,
-  hidden,
   listeningSince,
   variant,
+  visibility,
   className,
 }: {
-  totals: Totals | null;
-  hidden: boolean;
+  totals: Totals;
   listeningSince: string;
   variant: "row" | "rail";
+  visibility: ProfileVisibility | undefined;
   className?: string;
 }) {
-  if (!totals) {
-    return hidden ? <HiddenSection title="Listening" className={className} /> : null;
-  }
+  const dimmed = isDimmed(visibility, "showTotals");
+  const toggle = privacySwitch(visibility, "showTotals");
   if (variant === "row") {
     return (
       <section className={className}>
         <h2 className="sr-only">Listening</h2>
-        <dl className="grid grid-cols-3 gap-2 border-y py-4">
+        {toggle ? <div className="flex justify-end">{toggle}</div> : null}
+        <dl className={cn("grid grid-cols-3 gap-2 border-y py-4", dimmed && "opacity-50")}>
           <div className="min-w-0">
             <dt className={factLabel}>Plays</dt>
             <dd className="text-base">{totals.plays}</dd>
@@ -305,8 +366,11 @@ function ListeningTotals({
   }
   return (
     <section className={className}>
-      <h2 className="heading-section mb-4">Listening</h2>
-      <dl className="grid grid-cols-2 gap-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2 className={cn("heading-section", dimmed && "opacity-50")}>Listening</h2>
+        {toggle}
+      </div>
+      <dl className={cn("grid grid-cols-2 gap-4", dimmed && "opacity-50")}>
         <div>
           <dt className={factLabel}>Completed plays</dt>
           <dd className="text-base">{totals.plays}</dd>
@@ -328,18 +392,58 @@ function ListeningTotals({
   );
 }
 
+/** The owner's private weekly summary; never sent to a visitor or the preview. */
+function ThisWeekCard({ wrap, className }: { wrap: WeeklyWrapSummary; className?: string }) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className={cn("rounded-2xl border p-4", className)}>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 id={headingId} className="heading-section">
+          This week
+        </h2>
+        <p className="text-sm text-muted-foreground">Only you see this</p>
+      </div>
+      <dl className={cn("grid gap-2", wrap.dayStreak != null ? "grid-cols-3" : "grid-cols-2")}>
+        <div className="min-w-0">
+          <dt className={factLabel}>Finishes</dt>
+          <dd className="text-base">{wrap.finishes}</dd>
+        </div>
+        <div className="min-w-0">
+          <dt className={factLabel}>Tracks</dt>
+          <dd className="text-base">{wrap.uniqueTracks}</dd>
+        </div>
+        {wrap.dayStreak != null ? (
+          <div className="min-w-0">
+            <dt className={factLabel}>Day streak</dt>
+            <dd className="text-base">{wrap.dayStreak}</dd>
+          </div>
+        ) : null}
+      </dl>
+      <Link
+        to="/history"
+        prefetch="intent"
+        className="mt-2 inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline md:min-h-0"
+      >
+        View history
+      </Link>
+    </section>
+  );
+}
+
 /** Neutral slate pills (never indigo, never links): genres and curator badges. */
 function PillSection({
   id,
   title,
   items,
+  dimmed = false,
 }: {
   id: string;
   title: string;
   items: ReadonlyArray<{ key: string; label: string }>;
+  dimmed?: boolean;
 }) {
   return (
-    <section aria-labelledby={id}>
+    <section aria-labelledby={id} className={cn(dimmed && "opacity-50")}>
       <h2 id={id} className="heading-section mb-4">
         {title}
       </h2>
@@ -358,16 +462,27 @@ function PillSection({
 }
 
 const headerButtonClass = "h-11 md:h-10";
+const quietLinkClass =
+  "inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline md:min-h-0";
 
 export default function ProfileRoute() {
   const data = useLoaderData<typeof loader>();
+  const [searchParams] = useSearchParams();
   const user = data.user;
   const userDisplayName = user.name ?? user.username;
-  const loggedInUser = useOptionalUser();
-  const isLoggedInUser = user.id === loggedInUser?.id;
+  const isOwnerView = data.mode === "owner";
+  const visibility = data.visibility;
+  const profilePath = `/users/${user.username}`;
+
+  // Entering and leaving the visitor preview keeps the other params (such as `?period=`).
+  const previewParams = new URLSearchParams(searchParams);
+  previewParams.set("as", "visitor");
+  const ownerParams = new URLSearchParams(searchParams);
+  ownerParams.delete("as");
+  const ownerSearch = ownerParams.toString();
 
   const copyProfileLink = async () => {
-    const url = `${window.location.origin}/users/${user.username}`;
+    const url = `${window.location.origin}${profilePath}`;
     try {
       await navigator.clipboard.writeText(url);
       toast({ description: "Link copied.", variant: "success" });
@@ -382,32 +497,40 @@ export default function ProfileRoute() {
     (data.totals.plays > 0 || data.totals.librarySize > 0 || data.totals.listeningTimeSeconds > 0)
       ? data.totals
       : null;
-  const totalsHidden = Boolean(data.hiddenBlocks?.totals);
+  const thisWeek = data.thisWeek ?? null;
   const topGenres = data.topGenres ?? [];
   const curatorBadges = data.curatorBadges ?? [];
-  // Top genres and Curator show at every width (after Playlists below md); totals only in
-  // the rail from md, since the phone row carries them below md.
+  // Top genres and Curator show at every width (after Playlists below md); This week and
+  // totals only in the rail from md, since they sit under the header below md.
   const hasDetails = topGenres.length > 0 || curatorBadges.length > 0;
-  const hasRail = Boolean(totals) || totalsHidden || hasDetails;
+  const hasRail = Boolean(totals) || Boolean(thisWeek) || hasDetails;
 
   const hasTopArtists = Boolean(data.topArtists && data.topArtists.length > 0);
   const hasRecentlyPlayed = Boolean(data.recentlyPlayed && data.recentlyPlayed.length > 0);
   const hasPlaylists = Boolean(data.playlists && data.playlists.length > 0);
-  const hidden = data.hiddenBlocks;
   const hasMainContent =
-    Boolean(data.mostPlayed) ||
-    hasTopArtists ||
-    hasRecentlyPlayed ||
-    hasPlaylists ||
-    Boolean(
-      hidden &&
-      (hidden.mostPlayed || hidden.topArtists || hidden.recentlyPlayed || hidden.playlists),
-    );
+    Boolean(data.mostPlayed) || hasTopArtists || hasRecentlyPlayed || hasPlaylists;
   // The rail column only exists when both sides have something at md and up.
   const hasTwoColumns = hasRail && hasMainContent;
+  const visibleCount = visibility ? Object.values(visibility).filter(Boolean).length : 0;
 
   return (
     <div className="py-8">
+      {data.mode === "preview" ? (
+        <section
+          aria-label="Visitor preview"
+          className="mb-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b pb-2"
+        >
+          <p className="text-sm">This is how visitors see your profile.</p>
+          <Link
+            to={{ pathname: profilePath, search: ownerSearch ? `?${ownerSearch}` : "" }}
+            className={cn(quietLinkClass, "text-foreground underline")}
+          >
+            Back to your view
+          </Link>
+        </section>
+      ) : null}
+
       <MusicEntityHeader
         label={data.isCurator ? "Listener · Curator" : "Listener"}
         title={userDisplayName}
@@ -427,12 +550,19 @@ export default function ProfileRoute() {
         description={user.bio}
         actions={
           <div className="flex flex-wrap justify-center gap-2 md:justify-start">
-            {isLoggedInUser ? (
-              <Button variant="outline" asChild className={headerButtonClass}>
-                <Link to="/settings/profile" prefetch="intent">
-                  Edit profile
-                </Link>
-              </Button>
+            {isOwnerView ? (
+              <>
+                <Button variant="outline" asChild className={headerButtonClass}>
+                  <Link to="/settings/profile" prefetch="intent">
+                    Edit profile
+                  </Link>
+                </Button>
+                <Button variant="outline" asChild className={headerButtonClass}>
+                  <Link to={{ pathname: profilePath, search: `?${previewParams.toString()}` }}>
+                    View as visitor
+                  </Link>
+                </Button>
+              </>
             ) : null}
             <Button
               type="button"
@@ -446,13 +576,28 @@ export default function ProfileRoute() {
         }
       />
 
-      <ListeningTotals
-        totals={totals}
-        hidden={totalsHidden}
-        listeningSince={data.userJoinedDisplay}
-        variant="row"
-        className="mb-8 md:hidden"
-      />
+      {visibility ? (
+        <div className="mb-8 text-sm text-muted-foreground">
+          <p>
+            This is your profile. Switch a section off to hide it from visitors; you still see it
+            here.
+          </p>
+          <p>
+            {visibleCount} of {PROFILE_PRIVACY_FIELDS.length} sections visible
+          </p>
+        </div>
+      ) : null}
+
+      {totals ? (
+        <ListeningTotals
+          totals={totals}
+          listeningSince={data.userJoinedDisplay}
+          variant="row"
+          visibility={visibility}
+          className="mb-8 md:hidden"
+        />
+      ) : null}
+      {thisWeek ? <ThisWeekCard wrap={thisWeek} className="mb-8 md:hidden" /> : null}
 
       <div
         className={cn(
@@ -465,56 +610,54 @@ export default function ProfileRoute() {
         <div className="flex min-w-0 flex-col gap-10">
           {data.mostPlayed ? (
             // Keyed by listener: moving to another profile resets "Show all".
-            <MostPlayedSection key={user.id} mostPlayed={data.mostPlayed} />
-          ) : hidden?.mostPlayed ? (
-            <HiddenSection title="Most played" />
+            <MostPlayedSection
+              key={user.id}
+              mostPlayed={data.mostPlayed}
+              headerAction={privacySwitch(visibility, "showMostPlayed")}
+              dimmed={isDimmed(visibility, "showMostPlayed")}
+            />
           ) : null}
 
           {data.topArtists && hasTopArtists ? (
-            <section aria-labelledby="top-artists-heading">
-              <h2 id="top-artists-heading" className="heading-section mb-4">
-                Top artists
-              </h2>
+            <ProfileSection
+              title="Top artists"
+              actions={privacySwitch(visibility, "showTopArtists")}
+              dimmed={isDimmed(visibility, "showTopArtists")}
+            >
               <TopArtistsStrip artists={data.topArtists} />
-            </section>
-          ) : hidden?.topArtists ? (
-            <HiddenSection title="Top artists" />
+            </ProfileSection>
           ) : null}
 
           {data.recentlyPlayed && hasRecentlyPlayed ? (
-            <section aria-labelledby="recently-played-heading">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h2 id="recently-played-heading" className="heading-section">
-                  Recently played
-                </h2>
-                {isLoggedInUser ? (
-                  <Link
-                    to="/history"
-                    prefetch="intent"
-                    className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline md:min-h-0"
-                  >
-                    View history
-                  </Link>
-                ) : null}
-              </div>
+            <ProfileSection
+              title="Recently played"
+              actions={
+                isOwnerView ? (
+                  <>
+                    <Link to="/history" prefetch="intent" className={quietLinkClass}>
+                      View history
+                    </Link>
+                    {privacySwitch(visibility, "showRecentlyPlayed")}
+                  </>
+                ) : null
+              }
+              dimmed={isDimmed(visibility, "showRecentlyPlayed")}
+            >
               <RecentlyPlayedProfileStrip
                 items={data.recentlyPlayed}
                 now={data.now ?? Date.now()}
               />
-            </section>
-          ) : hidden?.recentlyPlayed ? (
-            <HiddenSection title="Recently played" />
+            </ProfileSection>
           ) : null}
 
           {data.playlists && hasPlaylists ? (
-            <section aria-labelledby="playlists-heading">
-              <h2 id="playlists-heading" className="heading-section mb-4">
-                Playlists
-              </h2>
+            <ProfileSection
+              title="Playlists"
+              actions={privacySwitch(visibility, "showPlaylists")}
+              dimmed={isDimmed(visibility, "showPlaylists")}
+            >
               <PlaylistsStrip playlists={data.playlists} />
-            </section>
-          ) : hidden?.playlists ? (
-            <HiddenSection title="Playlists" />
+            </ProfileSection>
           ) : null}
         </div>
 
@@ -523,18 +666,23 @@ export default function ProfileRoute() {
             aria-label="Listener details"
             className={cn("min-w-0 flex-col gap-8", hasDetails ? "flex" : "hidden md:flex")}
           >
-            <ListeningTotals
-              totals={totals}
-              hidden={totalsHidden}
-              listeningSince={data.userJoinedDisplay}
-              variant="rail"
-              className="hidden md:block"
-            />
+            {thisWeek ? <ThisWeekCard wrap={thisWeek} className="hidden md:block" /> : null}
+            {totals ? (
+              <ListeningTotals
+                totals={totals}
+                listeningSince={data.userJoinedDisplay}
+                variant="rail"
+                visibility={visibility}
+                className="hidden md:block"
+              />
+            ) : null}
             {topGenres.length > 0 ? (
               <PillSection
                 id="top-genres-heading"
                 title="Top genres"
                 items={topGenres.map((genre) => ({ key: genre.id, label: genre.name }))}
+                // Top genres follow Most played: dimmed with it, no switch of their own.
+                dimmed={isDimmed(visibility, "showMostPlayed")}
               />
             ) : null}
             {curatorBadges.length > 0 ? (

@@ -128,8 +128,15 @@ app.use(
 
 // When running tests or running in development, we want to effectively disable
 // rate limiting because playwright tests are very fast and we don't want to
-// have to wait for the rate limit to reset between tests.
-const maxMultiple = IS_PROD ? 1 : 10_000;
+// have to wait for the rate limit to reset between tests. CI runs Playwright
+// against a production build (`start:mocks`), so the Playwright web server's
+// `PLAYWRIGHT_TEST_BASE_URL` with `MOCKS=true` marks that case too (env.server.ts
+// rejects that URL in a real production deploy): without a `fly-client-ip` every
+// test shares one key, and the 10/min sensitive tier would throttle the whole
+// run's login, signup and passkey posts.
+const IS_PLAYWRIGHT_SERVER =
+  Boolean(process.env.PLAYWRIGHT_TEST_BASE_URL) && process.env.MOCKS === "true";
+const maxMultiple = IS_PROD && !IS_PLAYWRIGHT_SERVER ? 1 : 10_000;
 const rateLimitDefault = {
   windowMs: 60 * 1000,
   limit: 1000 * maxMultiple,
