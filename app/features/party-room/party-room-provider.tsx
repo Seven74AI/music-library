@@ -737,10 +737,14 @@ export function useOptionalPartyRoom(): PartyRoomContextValue | null {
 
 /**
  * Where the room speaker is in the current song, in ms, extrapolated on the
- * server clock and re-read every `tickMs` while playing. Null with no anchor,
- * outside a provider, or when the anchor is for another queue item.
+ * server clock and re-read every `tickMs` while playing (every animation frame
+ * with `animationFrame: true`). Null with no anchor, outside a provider, or
+ * when the anchor is for another queue item.
  */
-export function useRoomPlaybackPosition({ tickMs = 250 }: { tickMs?: number } = {}): number | null {
+export function useRoomPlaybackPosition({
+  tickMs = 250,
+  animationFrame = false,
+}: { tickMs?: number; animationFrame?: boolean } = {}): number | null {
   const playback = useContext(RoomPlaybackContext);
   const room = useContext(PartyRoomContext)?.room ?? null;
   const anchor = playback?.anchor ?? null;
@@ -752,9 +756,18 @@ export function useRoomPlaybackPosition({ tickMs = 250 }: { tickMs?: number } = 
 
   useEffect(() => {
     if (!live?.isPlaying) return;
+    if (animationFrame && typeof window.requestAnimationFrame === "function") {
+      let raf = 0;
+      const loop = () => {
+        setTick((n) => n + 1);
+        raf = window.requestAnimationFrame(loop);
+      };
+      raf = window.requestAnimationFrame(loop);
+      return () => window.cancelAnimationFrame(raf);
+    }
     const id = window.setInterval(() => setTick((n) => n + 1), Math.max(16, tickMs));
     return () => window.clearInterval(id);
-  }, [live, tickMs]);
+  }, [live, tickMs, animationFrame]);
 
   if (!live || !playback) return null;
   return roomPlaybackPositionMs(live, playback.clock.serverNow(Date.now()));

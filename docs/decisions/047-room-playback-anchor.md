@@ -26,7 +26,7 @@ A Party Room shares play state, `currentIndex` and the current track id (ADR-030
 - **Fan-out.** Each accepted report publishes SSE `{ type: "position", anchor, serverNowMs }`. A new SSE connection receives `connected`, `room_snapshot`, then `position` with the stored anchor, or `anchor: null` when there is none, so a reconnecting client drops a stale one. `serverNowMs` is the send time, so a late-joiner replay is still a valid clock sample.
 - **Client clock.** The heartbeat response gains `serverTimeMs` (presence behaviour unchanged). Clients keep the last 16 heartbeat round trips and use the NTP midpoint of the lowest-RTT sample. SSE `serverNowMs` gives one-way lower bounds (`offset ≥ serverMs − clientRecvMs`) that the estimate never drops below.
 - **Extrapolation.** `positionMs + (serverNow − serverTimeMs) × playbackRate` while playing; `positionMs` while paused; never below 0. Clients drop (not just hide) their anchor when the open room, the speaker seat or the current queue item changes, and drop an anchor whose `queueItemId` is not their current item, so returning to the same speaker or row cannot revive an old playhead. Older clients ignore the unknown `position` event.
-- **Client surface.** `useRoomPlaybackPosition({ tickMs })` reads a separate `RoomPlaybackContext`, so anchors every 2.5 s do not re-render every `usePartyRoom` consumer.
+- **Client surface.** `useRoomPlaybackPosition({ tickMs, animationFrame })` reads a separate `RoomPlaybackContext`, so anchors every 2.5 s do not re-render every `usePartyRoom` consumer. With `animationFrame: true` it re-reads the position every animation frame while playing instead of every `tickMs`.
 
 ## Alternatives considered
 
@@ -39,4 +39,4 @@ A Party Room shares play state, `currentIndex` and the current track id (ADR-030
 
 - New `app/features/party-room/playback-anchor.ts` (pure math, clock estimator) and `playback-anchor.server.ts` (store, report, reconcile).
 - Multi-machine deployment would need anchor fan-out with the SSE fan-out.
-- The lyrics UI for guests is a later story; nothing here is named after it.
+- Guest lyrics ([#680](https://github.com/Seven74AI/music-library/issues/680)) follow the speaker from this anchor only, re-read per animation frame. To read them, the karaoke lyrics endpoint (`/resources/rooms/karaoke/:trackId`) moved from the speaker grant to a participant grant: any seated participant of an open room that has the track queued. Room audio and video stay speaker-only.

@@ -7,7 +7,11 @@ import {
   useKaraokeLyrics,
 } from "#app/features/party-room/karaoke-lyrics-store.ts";
 import {
-  KARAOKE_LEAD_IN_SECONDS,
+  KaraokeLyricsView,
+  karaokeViewKey,
+  useReducedMotion,
+} from "#app/components/party-room/karaoke-lyrics-view.tsx";
+import {
   selectKaraokeLeadIn,
   selectKaraokeView,
   type KaraokeLeadIn,
@@ -15,7 +19,6 @@ import {
 } from "#app/features/track-video/karaoke-active.ts";
 import { type KaraokeLines } from "#app/features/track-video/karaoke-lines.ts";
 import { coverImageUrl } from "#app/utils/cover-image-url.ts";
-import { cn } from "#app/utils/misc.tsx";
 
 /** Re-seek the muted video only when it drifts further than this from the audio clock. */
 const VIDEO_DRIFT_SECONDS = 0.3;
@@ -33,31 +36,7 @@ type KaraokeFrame = {
 };
 
 function frameKey(frame: KaraokeFrame): string {
-  const { view } = frame;
-  return `${view.currentLineIndex}|${view.activeWordIndex}|${view.sungWordCount}|${view.visible
-    .map((l) => l.index)
-    .join(",")}|${frame.leadIn?.secondsLeft ?? 0}|${frame.beforePlay ? 1 : 0}`;
-}
-
-function prefersReducedMotion() {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
-
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(query.matches);
-    const onChange = () => setReduced(prefersReducedMotion());
-    query.addEventListener?.("change", onChange);
-    return () => query.removeEventListener?.("change", onChange);
-  }, []);
-  return reduced;
+  return `${karaokeViewKey(frame.view, frame.leadIn)}|${frame.beforePlay ? 1 : 0}`;
 }
 
 /** Hide the overlay and move focus out of it (it is about to unmount). */
@@ -303,85 +282,15 @@ export function KaraokeOverlay({
             <p className="mt-4 text-xl text-white/80">Press play to start.</p>
           </div>
         ) : (
-          <>
-            {leadIn ? <LeadInDots leadIn={leadIn} reducedMotion={reducedMotion} /> : null}
-            {view?.visible.map((entry) => {
-              const line = lines[entry.index] ?? [];
-              const isCurrent = entry.state === "current";
-              return (
-                <p
-                  key={entry.index}
-                  data-testid="karaoke-line"
-                  data-line-state={entry.state}
-                  className={cn(
-                    "min-h-[1.5em] font-semibold text-white transition-opacity duration-300 motion-reduce:transition-none",
-                    isCurrent ? "text-4xl md:text-6xl" : "text-2xl opacity-60 md:text-4xl",
-                  )}
-                >
-                  {line.map((word, i) => {
-                    const state = !isCurrent
-                      ? "upcoming"
-                      : i === view.activeWordIndex
-                        ? "active"
-                        : i < view.sungWordCount
-                          ? "sung"
-                          : "upcoming";
-                    return (
-                      <span
-                        // Index key is safe: words come from a fixed snapshot and never reorder.
-                        // eslint-disable-next-line react/no-array-index-key
-                        key={i}
-                        data-word-state={state}
-                        className={cn(
-                          "mr-[0.25em] inline-block transition-colors duration-100 motion-reduce:transition-none",
-                          state === "active" && "text-karaoke-highlight",
-                          state === "sung" && "text-white",
-                          state === "upcoming" && isCurrent && "text-white/60",
-                        )}
-                      >
-                        {word.word}
-                      </span>
-                    );
-                  })}
-                </p>
-              );
-            })}
-          </>
+          <KaraokeLyricsView
+            lines={lines}
+            view={view}
+            leadIn={leadIn}
+            reducedMotion={reducedMotion}
+            size="overlay"
+          />
         )}
       </div>
-    </div>
-  );
-}
-
-/**
- * "Get ready" countdown above the next line: one dot per second left, the
- * last one going out as the first word starts. Reduced motion: all three dots,
- * static.
- */
-function LeadInDots({ leadIn, reducedMotion }: { leadIn: KaraokeLeadIn; reducedMotion: boolean }) {
-  return (
-    <div
-      data-testid="karaoke-lead-in"
-      data-reduced-motion={reducedMotion ? "true" : undefined}
-      aria-hidden="true"
-      className="flex justify-center gap-3"
-    >
-      {Array.from({ length: KARAOKE_LEAD_IN_SECONDS }, (_, i) => {
-        const lit = reducedMotion || i < leadIn.secondsLeft;
-        return (
-          <span
-            // Fixed-length decorative dots.
-            // eslint-disable-next-line react/no-array-index-key
-            key={i}
-            data-dot-lit={lit ? "true" : "false"}
-            className={cn(
-              "size-4 rounded-full bg-karaoke-highlight",
-              !reducedMotion && "transition-opacity duration-200",
-              lit ? "opacity-100" : "opacity-20",
-            )}
-          />
-        );
-      })}
     </div>
   );
 }

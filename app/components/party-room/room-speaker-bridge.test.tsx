@@ -204,18 +204,25 @@ describe("RoomSpeakerBridge", () => {
     expect(screen.queryByTestId("karaoke-overlay")).toBeNull();
   });
 
-  it("guest bar shows a sing-along hint only when the current track has ready karaoke", () => {
+  it("guest bar links the sing-along hint to the lyrics panel only when the song can be sung", () => {
     const plain = roomFixture({ meId: "listener-1", isPlaying: true });
     mockParty = { room: plain, transport };
     const first = renderBridge();
     expect(screen.queryByTestId("room-karaoke-hint")).toBeNull();
+    expect(screen.getAllByRole("link")).toHaveLength(1);
     first.unmount();
 
     const karaoke = roomFixture({ meId: "listener-1", isPlaying: true });
     (karaoke.queue[0]!.track as { karaoke: unknown }).karaoke = { hasReady: true, versionId: "v1" };
     mockParty = { room: karaoke, transport };
     renderBridge();
-    expect(screen.getByTestId("room-karaoke-hint")).toHaveTextContent("Karaoke — sing along!");
+    const hint = screen.getByRole("link", { name: /sing along/i });
+    expect(hint).toBe(screen.getByTestId("room-karaoke-hint"));
+    expect(hint).toHaveAttribute("href", "/rooms/AB3K9Q#karaoke-lyrics");
+    // The rest of the bar is still its own link to the room (not nested).
+    const roomLink = screen.getByRole("link", { name: /Night Drive/ });
+    expect(roomLink).toHaveAttribute("href", "/rooms/AB3K9Q");
+    expect(roomLink).not.toContainElement(hint);
   });
 
   it("does not pause the room when audio actually starts", async () => {

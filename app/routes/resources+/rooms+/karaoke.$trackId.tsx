@@ -1,13 +1,15 @@
 /**
- * Party Room karaoke lyrics (host-only playback).
- * Same speaker grant as room audio/video (ADR-030); returns the parsed
- * word-timed `lines` of the track's current karaoke version when it is ready.
+ * Party Room karaoke lyrics, for the host overlay and the guest lyrics panel.
+ * Participant grant (ADR-047): any seated participant of an open room that has
+ * the track queued; audio and video keep the speaker-only grant (ADR-030).
+ * Returns the parsed word-timed `lines` of the track's current karaoke version
+ * when it is ready.
  */
 
 import { type LoaderFunctionArgs } from "react-router";
 import { parseKaraokeLines } from "#app/features/track-video/karaoke-lines.ts";
 import { partyRoomErrorResponse, resolveActor } from "#app/features/party-room/request.server.ts";
-import { assertRoomSpeakerTrackAccess } from "#app/features/party-room/speaker-audio.server.ts";
+import { assertRoomParticipantTrackAccess } from "#app/features/party-room/speaker-audio.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
@@ -18,7 +20,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     }
 
     const actor = await resolveActor(request);
-    await assertRoomSpeakerTrackAccess(actor, trackId);
+    await assertRoomParticipantTrackAccess(actor, trackId);
 
     const karaoke = await prisma.trackKaraoke.findUnique({
       where: { trackId },
