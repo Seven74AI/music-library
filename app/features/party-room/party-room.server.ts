@@ -18,6 +18,7 @@ import {
 } from "./constants.ts";
 import { hasReadyKaraokeVersion } from "#app/features/track-video/karaoke-ready.ts";
 import { createGuestToken, hashGuestToken } from "./guest-token.server.ts";
+import { clearRoomPlaybackAnchor, reconcileRoomPlaybackAnchor } from "./playback-anchor.server.ts";
 import { isParticipantAway } from "./presence.ts";
 import { publishRoomEvent } from "./sse.server.ts";
 
@@ -292,6 +293,8 @@ async function refreshStillSeatedGuestInRoom({
 
 async function emitRoomSnapshot(roomId: string) {
   const snapshot = await getRoomSnapshot(roomId);
+  // A changed current item, speaker or status invalidates the playback anchor.
+  reconcileRoomPlaybackAnchor(roomId, snapshot);
   if (snapshot) {
     publishRoomEvent(roomId, { type: "room_snapshot", ...snapshot });
   }
@@ -1088,6 +1091,7 @@ export async function endRoom({
   }
 
   if (result.status === ROOM_STATUS.ended) {
+    clearRoomPlaybackAnchor(roomId);
     publishRoomEvent(roomId, {
       type: "room_ended",
       roomId,
@@ -1194,7 +1198,13 @@ export async function heartbeat({ roomId, actor }: { roomId: string; actor: Part
     data: { lastSeenAt: now },
   });
   const presence = await reconcileRoomPresence(roomId, now);
-  return { ok: true as const, lastSeenAt: now.toISOString(), ...presence };
+  return {
+    ok: true as const,
+    lastSeenAt: now.toISOString(),
+    ...presence,
+    // Server clock for client offset estimation (playback anchor, ADR-047).
+    serverTimeMs: Date.now(),
+  };
 }
 
 export async function becomeHost({

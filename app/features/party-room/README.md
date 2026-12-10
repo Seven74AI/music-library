@@ -21,6 +21,7 @@ This package mixes:
 | `POST` | `/api/rooms/:code/leave`          | Leave                                                                                     |
 | `POST` | `/api/rooms/:code/end`            | Host end                                                                                  |
 | `POST` | `/api/rooms/:code/heartbeat`      | Presence heartbeat for any seated participant                                             |
+| `POST` | `/api/rooms/:code/position`       | Speaker playback anchor report (current speaker only; see Playback anchor)                |
 | `POST` | `/api/rooms/:code/become-host`    | Takeover                                                                                  |
 | `POST` | `/api/rooms/:code/reclaim-host`   | Reclaim host for `reclaimParticipantId`                                                   |
 | `POST` | `/api/rooms/:code/settings`       | `defaultJoinRole`                                                                         |
@@ -31,6 +32,15 @@ This package mixes:
 | `GET`  | `/api/rooms/:code/karaoke-tracks` | Singable tracks for the karaoke song picker (Host/DJ seats, karaoke rooms only)           |
 
 `GET /api/rooms/current` returns this browser's open seat (signed-in user or `en_room_guest` cookie). `sessionStorage` (`party-room.active-code`) caches that code after a successful response. A missing cache is not "no room." Guests also return through that cookie on document GETs.
+
+## Playback anchor
+
+Where the speaker is in the current song (ADR-047). Ephemeral: an in-memory map per room (`playback-anchor.server.ts`), never in the database, never bumps `roomVersion`.
+
+- **Report.** The speaker device POSTs `{ trackId, positionMs, playbackRate, isPlaying }` on `playing`, `pause`, `seeked`, `ratechange` and with each speaker progress heartbeat (`audio-player-room-speaker.ts`; no extra timer). Not the speaker: 403. `trackId` not the current item's track: 409. Bad body: 400. Over 120 a minute: 429.
+- **Stamp and fan-out.** The server stamps `serverTimeMs`, sets `queueItemId` from the row at `currentIndex`, and publishes SSE `{ type: "position", anchor, serverNowMs }`. A new SSE connection gets it right after `room_snapshot`.
+- **Clearing.** Each snapshot emit drops the anchor when the current item, the speaker seat or the room status no longer match; ending the room clears it.
+- **Client.** The heartbeat response carries `serverTimeMs`. `PartyRoomProvider` estimates the server clock (lowest-RTT heartbeat of the last 16, never below SSE one-way bounds) and exposes `useRoomPlaybackPosition({ tickMs })`: the extrapolated position in ms, or null without an anchor for the current item. It reads its own context, so anchors do not re-render `usePartyRoom` consumers.
 
 ## UI surfaces
 

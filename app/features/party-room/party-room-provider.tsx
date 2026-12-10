@@ -46,7 +46,14 @@ import {
   type RoomDefaultJoinRole,
   type RoomRole,
 } from "./constants.ts";
-import { type RoomSnapshot, type RoomTransportAction } from "./types.ts";
+import {
+  createServerClockEstimator,
+  currentQueueItemId,
+  parseRoomPlaybackAnchor,
+  roomPlaybackPositionMs,
+  type ServerClockEstimator,
+} from "./playback-anchor.ts";
+import { type RoomPlaybackAnchor, type RoomSnapshot, type RoomTransportAction } from "./types.ts";
 import { useOptionalUser } from "#app/utils/user.ts";
 
 type PartyRoomContextValue = {
@@ -81,6 +88,17 @@ type PartyRoomContextValue = {
 };
 
 const PartyRoomContext = createContext<PartyRoomContextValue | null>(null);
+
+/**
+ * Speaker playback anchor + server clock (ADR-047). Separate from
+ * PartyRoomContext so ~2.5s anchors do not re-render every usePartyRoom consumer.
+ */
+type RoomPlaybackContextValue = {
+  anchor: RoomPlaybackAnchor | null;
+  clock: ServerClockEstimator;
+};
+
+const RoomPlaybackContext = createContext<RoomPlaybackContextValue | null>(null);
 
 function mergeHeartbeat(room: RoomSnapshot, beat: RoomHeartbeatResult): RoomSnapshot {
   const seenAt = new Map(
@@ -175,6 +193,14 @@ export function PartyRoomProvider({
   const maxAppliedRoomVersionRef = useRef(0);
   /** Bumped on leave/end/clear so in-flight refresh/SSE completions are ignored. */
   const syncGenerationRef = useRef(0);
+  /** Latest speaker anchor, tagged with the room code whose SSE delivered it. */
+  const [playbackAnchor, setPlaybackAnchor] = useState<{
+    code: string;
+    anchor: RoomPlaybackAnchor;
+  } | null>(null);
+  const serverClockRef = useRef<ServerClockEstimator | null>(null);
+  serverClockRef.current ??= createServerClockEstimator();
+  const serverClock = serverClockRef.current;
 
   const applyRoom = useCallback((next: RoomSnapshot | null, options?: { freshSeat?: boolean }) => {
     if (!next) {
@@ -184,6 +210,7 @@ export function PartyRoomProvider({
       roomVersionRef.current = maxAppliedRoomVersionRef.current;
       qrByCodeRef.current = null;
       setQrLoadError(null);
+      setPlaybackAnchor(null);
       setRoom(null);
       roomCodeRef.current = null;
       return;
@@ -344,6 +371,15 @@ export function PartyRoomProvider({
         // Handshake / non-snapshot events must not be treated as RoomSnapshots
         // (`connected` carries roomId; `room_ended` would wipe queue into "open").
         if (type === "connected") return;
+        if (type === "position") {
+          const anchor = parseRoomPlaybackAnchor(payload.anchor);
+          if (!anchor) return;
+          if (typeof payload.serverNowMs === "number") {
+            serverClock.addOneWay(payload.serverNowMs, Date.now());
+          }
+          setPlaybackAnchor({ code, anchor });
+          return;
+        }
         if (type === "room_ended") {
           applyRoom(null);
           writeActiveRoomCode(null);
@@ -380,7 +416,7 @@ export function PartyRoomProvider({
       es.close();
       if (eventSourceRef.current === es) eventSourceRef.current = null;
     };
-  }, [applyRoom, meUserId, refresh, room?.code, room?.status]);
+  }, [applyRoom, meUserId, refresh, room?.code, room?.status, serverClock]);
 
   // Every open room page heartbeats ~2.5s, for every role. Visible pages keep
   // this interval even while playback is paused. A locked screen throttles it;
@@ -393,9 +429,13 @@ export function PartyRoomProvider({
     let cancelled = false;
 
     const tick = () => {
+      const sentAt = Date.now();
       void sendHostHeartbeat(roomCode)
         .then((beat) => {
           if (cancelled || !beat) return;
+          if (typeof beat.serverTimeMs === "number") {
+            serverClock.addRoundTrip(sentAt, beat.serverTimeMs, Date.now());
+          }
           setRoom((prev) => (prev && prev.code === roomCode ? mergeHeartbeat(prev, beat) : prev));
         })
         .catch(() => {});
@@ -406,7 +446,7 @@ export function PartyRoomProvider({
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [roomCode, roomStatus]);
+  }, [roomCode, roomStatus, serverClock]);
 
   const create = useCallback(
     async (defaultJoinRole: RoomDefaultJoinRole = "listener") => {
@@ -645,7 +685,23 @@ export function PartyRoomProvider({
     transport,
   ]);
 
-  return <PartyRoomContext.Provider value={value}>{children}</PartyRoomContext.Provider>;
+  const playbackValue = useMemo<RoomPlaybackContextValue>(
+    () => ({
+      // An anchor belongs to one open room; it is gone once that room clears or changes.
+      anchor:
+        playbackAnchor && roomStatus === "open" && playbackAnchor.code === roomCode
+          ? playbackAnchor.anchor
+          : null,
+      clock: serverClock,
+    }),
+    [playbackAnchor, roomCode, roomStatus, serverClock],
+  );
+
+  return (
+    <PartyRoomContext.Provider value={value}>
+      <RoomPlaybackContext.Provider value={playbackValue}>{children}</RoomPlaybackContext.Provider>
+    </PartyRoomContext.Provider>
+  );
 }
 
 export function usePartyRoom(): PartyRoomContextValue {
@@ -659,4 +715,29 @@ export function usePartyRoom(): PartyRoomContextValue {
 /** Safe when provider may be absent (e.g. tests / marketing). */
 export function useOptionalPartyRoom(): PartyRoomContextValue | null {
   return useContext(PartyRoomContext);
+}
+
+/**
+ * Where the room speaker is in the current song, in ms, extrapolated on the
+ * server clock and re-read every `tickMs` while playing. Null with no anchor,
+ * outside a provider, or when the anchor is for another queue item.
+ */
+export function useRoomPlaybackPosition({ tickMs = 250 }: { tickMs?: number } = {}): number | null {
+  const playback = useContext(RoomPlaybackContext);
+  const room = useContext(PartyRoomContext)?.room ?? null;
+  const anchor = playback?.anchor ?? null;
+  const currentItemId = room
+    ? currentQueueItemId({ queue: room.queue, currentIndex: room.playback.currentIndex })
+    : null;
+  const live = anchor && anchor.queueItemId === currentItemId ? anchor : null;
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    if (!live?.isPlaying) return;
+    const id = window.setInterval(() => setTick((n) => n + 1), Math.max(16, tickMs));
+    return () => window.clearInterval(id);
+  }, [live, tickMs]);
+
+  if (!live || !playback) return null;
+  return roomPlaybackPositionMs(live, playback.clock.serverNow(Date.now()));
 }
