@@ -18,6 +18,13 @@ describe("mutationRateLimitTier", () => {
     expect(mutationRateLimitTier("GET", "/verify")).toBe("sensitive");
   });
 
+  test("single-fetch mutations (`.data` suffix) use their route's tier", () => {
+    expect(mutationRateLimitTier("POST", "/settings/profile.data")).toBe("sensitive");
+    expect(mutationRateLimitTier("POST", "/login.data")).toBe("sensitive");
+    expect(mutationRateLimitTier("POST", "/admin/users.data")).toBe("admin");
+    expect(mutationRateLimitTier("POST", "/playlists/playlist-1.data")).toBe("general");
+  });
+
   test("reading an admin page uses the normal read tier", () => {
     expect(mutationRateLimitTier("GET", "/admin/audio-queue")).toBe("read");
     expect(mutationRateLimitTier("HEAD", "/admin/users")).toBe("read");

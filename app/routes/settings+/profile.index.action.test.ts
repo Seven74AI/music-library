@@ -4,7 +4,7 @@ import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts"
 import { prisma } from "#app/utils/db.server.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import { createUser } from "#tests/db-utils.ts";
-import { action, loader } from "./profile.index.tsx";
+import { action, clientAction, loader } from "./profile.index.tsx";
 
 const PATH = "/settings/profile";
 
@@ -225,5 +225,34 @@ describe("update-profile action: About you (bio)", () => {
 
     const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
     expect(user.bio).toBeNull();
+  });
+});
+
+describe("privacy-update clientAction when the save fails", () => {
+  function failedSave(body: FormData) {
+    const request = new Request(`http://localhost${PATH}`, { method: "POST", body });
+    return clientAction({
+      ...args(request),
+      serverAction: () => Promise.reject(new TypeError("Failed to fetch")),
+    } as never);
+  }
+
+  test("a profile switch save (with section) gets an error result for its toast", async () => {
+    const body = new FormData();
+    body.set("intent", "privacy-update");
+    body.set("section", "showMostPlayed");
+    const result = (await failedSave(body)) as unknown as {
+      data: { result: { status: string } };
+      init: { status: number };
+    };
+    expect(result.data.result.status).toBe("error");
+    expect(result.init.status).toBe(503);
+  });
+
+  test("a settings form save (no section) still throws, so it fails visibly", async () => {
+    const body = new FormData();
+    body.set("intent", "privacy-update");
+    body.set("showMostPlayed", "on");
+    await expect(failedSave(body)).rejects.toThrow("Failed to fetch");
   });
 });

@@ -160,14 +160,18 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export async function clientAction(args: Route.ClientActionArgs) {
-  const intent = (await args.request.clone().formData()).get("intent");
+  const formData = await args.request.clone().formData();
+  // Only the profile page's one-switch saves (they send `section`) get an error result;
+  // the settings form has no error feedback, so its failures still reach the error boundary.
+  const isSectionSwitchSave =
+    formData.get("intent") === privacyUpdateActionIntent && formData.has("section");
   try {
     return await proxyClientActionToServer(args);
   } catch (error) {
     // The profile's section switches save through a fetcher: a failed save (offline, 429,
     // server error) becomes an error result for their toast, never the route error boundary.
     const isRedirect = error instanceof Response && error.status >= 300 && error.status < 400;
-    if (intent !== privacyUpdateActionIntent || isRedirect) throw error;
+    if (!isSectionSwitchSave || isRedirect) throw error;
     // A 4xx/5xx status skips revalidation: offline, the reload would fail too, and the
     // switch and its toast must settle now, not after the profile loader.
     return data({ result: { status: "error" as const } }, { status: 503 });
