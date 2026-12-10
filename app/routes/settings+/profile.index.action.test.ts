@@ -96,6 +96,68 @@ describe("privacy-update action", () => {
     expect(aRow).toMatchObject(ALL_OFF);
   });
 
+  test("a single switch from the profile changes only that field, for the session user only", async () => {
+    const a = await createAccount();
+    const b = await createAccount();
+    await prisma.profilePrivacy.create({ data: { userId: b.userId } });
+
+    const body = new FormData();
+    body.set("intent", "privacy-update");
+    body.set("section", "showTopArtists");
+    body.set("userId", b.userId); // attacker-supplied field must be ignored
+    await action(
+      args(
+        new Request(`http://localhost${PATH}`, {
+          method: "POST",
+          body,
+          headers: { cookie: a.cookie },
+        }),
+      ),
+    );
+    expect(await prisma.profilePrivacy.findUnique({ where: { userId: a.userId } })).toMatchObject({
+      ...ALL_ON,
+      showTopArtists: false,
+    });
+    expect(await prisma.profilePrivacy.findUnique({ where: { userId: b.userId } })).toMatchObject(
+      ALL_ON,
+    );
+
+    // Switching it back on leaves the others as they were.
+    await prisma.profilePrivacy.update({
+      where: { userId: a.userId },
+      data: { showTotals: false },
+    });
+    const on = new FormData();
+    on.set("intent", "privacy-update");
+    on.set("section", "showTopArtists");
+    on.set("visible", "on");
+    await action(
+      args(
+        new Request(`http://localhost${PATH}`, {
+          method: "POST",
+          body: on,
+          headers: { cookie: a.cookie },
+        }),
+      ),
+    );
+    expect(await prisma.profilePrivacy.findUnique({ where: { userId: a.userId } })).toMatchObject({
+      ...ALL_ON,
+      showTotals: false,
+    });
+  });
+
+  test("an unknown section is rejected with a 400 and saves nothing", async () => {
+    const { userId, cookie } = await createAccount();
+    const body = new FormData();
+    body.set("intent", "privacy-update");
+    body.set("section", "showEverything");
+    const response = (await action(
+      args(new Request(`http://localhost${PATH}`, { method: "POST", body, headers: { cookie } })),
+    )) as { init: ResponseInit | null };
+    expect(response.init?.status).toBe(400);
+    expect(await prisma.profilePrivacy.findUnique({ where: { userId } })).toBeNull();
+  });
+
   test("loader returns current settings, defaulting to all five true when no row exists", async () => {
     const { userId, cookie } = await createAccount();
     const request = new Request(`http://localhost${PATH}`, { headers: { cookie } });

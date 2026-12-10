@@ -15,6 +15,7 @@ import { requireUserId, sessionKey } from "#app/utils/auth.server.ts";
 import { requireRecentVerification } from "#app/routes/_auth+/verify.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { getProfilePrivacy } from "#app/utils/profile-privacy.server.ts";
+import { PROFILE_PRIVACY_FIELDS, type ProfilePrivacySettings } from "#app/utils/profile-privacy.ts";
 import { getUserImgSrc, useDoubleCheck } from "#app/utils/misc.tsx";
 import { proxyClientActionToServer } from "#app/utils/server-proxy-client-action.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
@@ -87,8 +88,31 @@ const PrivacyFormSchema = z.object({
   showPlaylists: checkboxSchema,
   showTotals: checkboxSchema,
 });
+/** One switch from the profile page: `section` names the field, `visible` is "on"/absent. */
+const PrivacySwitchSchema = z.object({
+  section: z.enum(PROFILE_PRIVACY_FIELDS),
+  visible: checkboxSchema,
+});
 
+/**
+ * Saves the settings form (all five switches) or, when `section` is sent, that one switch
+ * only. Always the session user's row: any `userId` in the form is ignored.
+ */
 async function privacyUpdateAction({ userId, formData }: ProfileActionArgs) {
+  if (formData.has("section")) {
+    const submission = parseWithZod(formData, { schema: PrivacySwitchSchema });
+    if (submission.status !== "success") {
+      return data({ result: submission.reply() }, { status: 400 });
+    }
+    const { section, visible } = submission.value;
+    const change: Partial<ProfilePrivacySettings> = { [section]: visible };
+    await prisma.profilePrivacy.upsert({
+      where: { userId },
+      create: { userId, ...change },
+      update: change,
+    });
+    return { result: submission.reply() };
+  }
   const submission = parseWithZod(formData, { schema: PrivacyFormSchema });
   if (submission.status !== "success") {
     return data({ result: submission.reply() }, { status: 400 });
@@ -136,7 +160,16 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export async function clientAction(args: Route.ClientActionArgs) {
-  return proxyClientActionToServer(args);
+  const intent = (await args.request.clone().formData()).get("intent");
+  try {
+    return await proxyClientActionToServer(args);
+  } catch (error) {
+    // The profile's section switches save through a fetcher: a failed save (offline, 429,
+    // server error) becomes an error result for their toast, never the route error boundary.
+    const isRedirect = error instanceof Response && error.status >= 300 && error.status < 400;
+    if (intent !== privacyUpdateActionIntent || isRedirect) throw error;
+    return { result: { status: "error" as const } };
+  }
 }
 
 function SettingsSection({
