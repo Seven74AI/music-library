@@ -142,4 +142,5 @@ The product need is an **in-person party**: many people want to queue tracks on 
 ## References
 
 - ADR-015 Queue Spine · ADR-017 PlayerState / no mid-track resume · ADR-004 WS removal · ADR-016 UsageEvent
+- ADR-047 Room Playback Anchor — ephemeral, server-clocked speaker position shared over the room SSE (no guest audio)
 - Epic: [#284](https://github.com/mnlamart/music-library/issues/284)

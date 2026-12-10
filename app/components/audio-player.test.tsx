@@ -133,6 +133,7 @@ vi.mock("#app/features/usage-analytics/report-play-event.client.ts", () => ({
 
 vi.mock("#app/features/party-room/api.client.ts", () => ({
   reportRoomPlayEvent: vi.fn(),
+  reportRoomPlaybackPosition: vi.fn(),
   sendHostHeartbeat: vi.fn(),
 }));
 

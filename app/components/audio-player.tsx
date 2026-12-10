@@ -13,6 +13,7 @@ import {
   runRoomSpeakerProgressHeartbeat,
   useAudioPlayerRequestRoomTransport,
   useAudioPlayerRoomSpeakerPlayback,
+  useAudioPlayerRoomSpeakerPositionReports,
   useRoomAutoplayOutcomeRef,
 } from "./audio-player-room-speaker";
 import { useAudioPlayerSleepTimer } from "./audio-player-sleep-timer";
@@ -687,6 +688,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
     }
   }, [track, emitPlayEvent, requestRoomTransport, roomSpeaker, roomTransportRef]);
 
+  useAudioPlayerRoomSpeakerPositionReports({ audioRef, roomSpeaker, trackId, audioSrc });
+
   useAudioPlayerRoomSpeakerPlayback({
     audioRef,
     roomSpeaker,
@@ -818,7 +821,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
         setCurrentTime(audio.currentTime);
         updateMediaSessionPositionState(audio);
       }
-      runRoomSpeakerProgressHeartbeat({ roomSpeaker, audio, speakerProgressRef });
+      runRoomSpeakerProgressHeartbeat({ roomSpeaker, audio, speakerProgressRef, trackId });
       const currentTime = audio.currentTime;
       if (loopMode === "one" && trackId) {
         if (userSeekRef.current) {
