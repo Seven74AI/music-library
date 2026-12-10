@@ -64,7 +64,7 @@ function renderCard(props: Partial<ComponentProps<typeof PlaylistCard>> = {}) {
     { initialEntries: ["/"] },
   );
 
-  render(<RouterProvider router={router} />);
+  return render(<RouterProvider router={router} />);
 }
 
 beforeEach(() => {
@@ -87,9 +87,13 @@ test("does not render an edit button", () => {
   expect(screen.queryByLabelText(/edit/i)).not.toBeInTheDocument();
 });
 
-test("hides play when the playlist has no tracks", () => {
-  renderCard({ tracks: [] });
+test("hides play when the playlist has no tracks or play is turned off", () => {
+  const { unmount } = renderCard({ tracks: [] });
+  expect(screen.queryByRole("button", { name: /play chill vibes/i })).not.toBeInTheDocument();
+  unmount();
 
+  renderCard({ showPlayButton: false });
+  expect(screen.getByTestId("playlist-card")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /play chill vibes/i })).not.toBeInTheDocument();
   expect(mockPlayUserPlaylist).not.toHaveBeenCalled();
 });

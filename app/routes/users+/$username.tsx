@@ -1,13 +1,17 @@
 import { invariantResponse } from "@epic-web/invariant";
 import { type LoaderFunctionArgs, Link, useLoaderData } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
-import { HomeRecentTrackCard } from "#app/components/home/home-recent-track-card.tsx";
 import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
 import {
   type MostPlayedData,
   type MostPlayedPeriod,
   MostPlayedSection,
 } from "#app/components/profile/most-played-section.tsx";
+import {
+  PlaylistsStrip,
+  RecentlyPlayedProfileStrip,
+  TopArtistsStrip,
+} from "#app/components/profile/profile-strips.tsx";
 import { Button } from "#app/components/ui/button.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 import {
@@ -81,6 +85,41 @@ async function getMostPlayed({
   };
 }
 
+/** Playlist tracks used for the card's cover collage. */
+const PLAYLIST_COVER_TRACKS = 4;
+
+/**
+ * Recently played, with each card `playable` under the same rule as Most played: a
+ * signed-in viewer the audio route would serve, and the track has audio. Other cards ship
+ * no audio files. `archiving` (no audio yet) is sent to the owner only.
+ */
+async function getProfileRecentlyPlayed({
+  userId,
+  viewerId,
+  isOwner,
+}: {
+  userId: string;
+  viewerId: string | null;
+  isOwner: boolean;
+}) {
+  const recent = await getRecentlyPlayedTracks({ userId, limit: 10 });
+  const accessible = viewerId
+    ? await getAccessibleTrackIds({ userId: viewerId, trackIds: recent.map((r) => r.track.id) })
+    : new Set<string>();
+  return recent.map((item) => {
+    const hasAudio = isPlayableTrack(item.track);
+    const playable = accessible.has(item.track.id) && hasAudio;
+    const card: { playedAt: Date; playable: boolean; archiving?: true; track: typeof item.track } =
+      {
+        playedAt: item.playedAt,
+        playable,
+        track: playable ? item.track : { ...item.track, audioFiles: [] },
+      };
+    if (isOwner && !hasAudio) card.archiving = true;
+    return card;
+  });
+}
+
 export async function loader({ params, request }: LoaderFunctionArgs) {
   const user = await prisma.user.findFirst({
     select: {
@@ -114,7 +153,7 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
     privacy.showTopArtists ? getTopArtists({ userId: user.id }) : undefined,
     privacy.showTotals ? getProfileStats({ userId: user.id }) : undefined,
     privacy.showRecentlyPlayed
-      ? getRecentlyPlayedTracks({ userId: user.id, limit: 10 })
+      ? getProfileRecentlyPlayed({ userId: user.id, viewerId, isOwner })
       : undefined,
     // Only PUBLIC playlists are listed (UNLISTED/PRIVATE never appear here, even
     // for the owner). Skipped entirely when the toggle is off.
@@ -124,7 +163,24 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
           select: {
             id: true,
             title: true,
+            createdAt: true,
+            updatedAt: true,
             _count: { select: { tracks: true } },
+            tracks: {
+              orderBy: { position: "asc" },
+              take: PLAYLIST_COVER_TRACKS,
+              select: {
+                track: {
+                  select: {
+                    id: true,
+                    title: true,
+                    duration: true,
+                    artist: { select: { id: true, name: true } },
+                    coverImage: { select: { objectKey: true } },
+                  },
+                },
+              },
+            },
           },
           orderBy: { updatedAt: "desc" },
         })
@@ -134,6 +190,9 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
     id: row.id,
     title: row.title,
     trackCount: row._count.tracks,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    tracks: row.tracks.map((entry) => entry.track),
   }));
 
   return {
@@ -142,7 +201,8 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
     ...(mostPlayed ? { mostPlayed } : {}),
     ...(topArtists ? { topArtists } : {}),
     ...(totals ? { totals } : {}),
-    ...(recentlyPlayed ? { recentlyPlayed } : {}),
+    // One clock for the relative "played" labels, so server and client render the same text.
+    ...(recentlyPlayed ? { recentlyPlayed, now: Date.now() } : {}),
     ...(playlists ? { playlists } : {}),
     // Only the owner learns which blocks are hidden (for the placeholder).
     ...(isOwner
@@ -248,27 +308,6 @@ function ListeningTotals({
         </div>
       </dl>
     </section>
-  );
-}
-
-type CardTrack = Parameters<typeof HomeRecentTrackCard>[0]["track"];
-
-/**
- * Profile-specific grid of track cards (Recently played). Deliberately not the hub
- * strips: those link to owner-gated pages ("View history") that are wrong on a public
- * profile. Playback stays owner-gated server-side; visitors see the same cards.
- */
-function TrackCardGrid({ tracks }: { tracks: CardTrack[] }) {
-  const playableTracks = tracks.filter(isPlayableTrack);
-  return (
-    <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-      {tracks.map((track, index) => (
-        // HomeRecentTrackCard hardcodes a strip width; force it to fill the grid cell.
-        <li key={track.id} className="[&>button]:w-full">
-          <HomeRecentTrackCard track={track} index={index} playableTracks={playableTracks} />
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -385,17 +424,7 @@ export default function ProfileRoute() {
               <h2 id="top-artists-heading" className="heading-section mb-4">
                 Top artists
               </h2>
-              <ol className="flex flex-col gap-2">
-                {data.topArtists.map((row, index) => (
-                  <li key={row.artist.id} className="flex items-baseline gap-3">
-                    <span className="w-6 text-right text-muted-foreground">{index + 1}</span>
-                    <span className="font-medium">{row.artist.name}</span>
-                    <span className="ml-auto text-muted-foreground">
-                      {row.count} {row.count === 1 ? "play" : "plays"}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+              <TopArtistsStrip artists={data.topArtists} />
             </section>
           ) : hidden?.topArtists ? (
             <HiddenSection title="Top artists" />
@@ -403,10 +432,24 @@ export default function ProfileRoute() {
 
           {data.recentlyPlayed && hasRecentlyPlayed ? (
             <section aria-labelledby="recently-played-heading">
-              <h2 id="recently-played-heading" className="heading-section mb-4">
-                Recently played
-              </h2>
-              <TrackCardGrid tracks={data.recentlyPlayed.map((item) => item.track as CardTrack)} />
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h2 id="recently-played-heading" className="heading-section">
+                  Recently played
+                </h2>
+                {isLoggedInUser ? (
+                  <Link
+                    to="/history"
+                    prefetch="intent"
+                    className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline md:min-h-0"
+                  >
+                    View history
+                  </Link>
+                ) : null}
+              </div>
+              <RecentlyPlayedProfileStrip
+                items={data.recentlyPlayed}
+                now={data.now ?? Date.now()}
+              />
             </section>
           ) : hidden?.recentlyPlayed ? (
             <HiddenSection title="Recently played" />
@@ -417,22 +460,7 @@ export default function ProfileRoute() {
               <h2 id="playlists-heading" className="heading-section mb-4">
                 Playlists
               </h2>
-              <ul className="flex flex-col gap-2">
-                {data.playlists.map((playlist) => (
-                  <li key={playlist.id} className="flex items-baseline gap-3">
-                    <Link
-                      to={`/playlists/${playlist.id}`}
-                      prefetch="intent"
-                      className="font-medium hover:underline"
-                    >
-                      {playlist.title}
-                    </Link>
-                    <span className="ml-auto text-muted-foreground">
-                      {formatTrackCount(playlist.trackCount)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <PlaylistsStrip playlists={data.playlists} />
             </section>
           ) : hidden?.playlists ? (
             <HiddenSection title="Playlists" />
