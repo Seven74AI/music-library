@@ -1,8 +1,16 @@
 import { invariantResponse } from "@epic-web/invariant";
 import { useId } from "react";
-import { type LoaderFunctionArgs, Link, useLoaderData, useSearchParams } from "react-router";
-import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
+import {
+  isRouteErrorResponse,
+  type LoaderFunctionArgs,
+  Link,
+  useLoaderData,
+  useParams,
+  useRouteError,
+  useSearchParams,
+} from "react-router";
 import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
+import { PageErrorBoundary } from "#app/components/page-error.tsx";
 import {
   type MostPlayedData,
   type MostPlayedPeriod,
@@ -492,7 +500,7 @@ export default function ProfileRoute() {
   };
 
   // Totals show under the same condition as before: data present and any value above zero.
-  const totals =
+  const anyTotals =
     data.totals &&
     (data.totals.plays > 0 || data.totals.librarySize > 0 || data.totals.listeningTimeSeconds > 0)
       ? data.totals
@@ -500,16 +508,23 @@ export default function ProfileRoute() {
   const thisWeek = data.thisWeek ?? null;
   const topGenres = data.topGenres ?? [];
   const curatorBadges = data.curatorBadges ?? [];
-  // Top genres and Curator show at every width (after Playlists below md); This week and
-  // totals only in the rail from md, since they sit under the header below md.
-  const hasDetails = topGenres.length > 0 || curatorBadges.length > 0;
-  const hasRail = Boolean(totals) || Boolean(thisWeek) || hasDetails;
 
   const hasTopArtists = Boolean(data.topArtists && data.topArtists.length > 0);
   const hasRecentlyPlayed = Boolean(data.recentlyPlayed && data.recentlyPlayed.length > 0);
   const hasPlaylists = Boolean(data.playlists && data.playlists.length > 0);
   const hasMainContent =
     Boolean(data.mostPlayed) || hasTopArtists || hasRecentlyPlayed || hasPlaylists;
+  // Decided from what the loader returned, so a visitor cannot tell hidden sections from
+  // a listener with nothing to show. Library size alone is not content (no plays yet), and
+  // curator badges are not listening content.
+  const isEmpty =
+    !hasMainContent && !(anyTotals && anyTotals.plays > 0) && topGenres.length === 0 && !thisWeek;
+  // An empty profile shows the empty line instead of the Listening totals.
+  const totals = isEmpty ? null : anyTotals;
+  // Top genres and Curator show at every width (after Playlists below md); This week and
+  // totals only in the rail from md, since they sit under the header below md.
+  const hasDetails = topGenres.length > 0 || curatorBadges.length > 0;
+  const hasRail = Boolean(totals) || Boolean(thisWeek) || hasDetails;
   // The rail column only exists when both sides have something at md and up.
   const hasTwoColumns = hasRail && hasMainContent;
   const visibleCount = visibility ? Object.values(visibility).filter(Boolean).length : 0;
@@ -536,12 +551,13 @@ export default function ProfileRoute() {
         title={userDisplayName}
         centerOnMobile
         imageShape="circle"
-        imageUrl={getUserImgSrc(user.image?.objectKey)}
+        // No photo, or a photo that fails to load: the generated cover seeded from the
+        // username shows in the round frame, never the default silhouette.
+        imageUrl={user.image ? getUserImgSrc(user.image.objectKey) : null}
+        coverSeed={{ title: user.username }}
         // The name is the <h1> beside it: the photo adds nothing for screen readers.
         imageAlt=""
-        // Generated covers are for music only: the default avatar is a transparent PNG, so
-        // drop the generated layer under it and show the photo on a muted circle instead.
-        imageClassName="h-28 w-28 bg-muted md:h-48 md:w-48 [&>img:first-child]:hidden"
+        imageClassName="h-28 w-28 md:h-48 md:w-48"
         metadata={
           <p className="text-sm text-muted-foreground">
             @{user.username} · Joined {data.userJoinedDisplay}
@@ -576,7 +592,9 @@ export default function ProfileRoute() {
         }
       />
 
-      {visibility ? (
+      {isEmpty ? (
+        <ProfileEmpty name={userDisplayName} isOwner={isOwnerView} />
+      ) : visibility ? (
         <div className="mb-8 text-sm text-muted-foreground">
           <p>
             This is your profile. Switch a section off to hide it from visitors; you still see it
@@ -699,26 +717,58 @@ export default function ProfileRoute() {
   );
 }
 
-export const meta: Route.MetaFunction = ({ loaderData, params }) => {
-  const displayName = loaderData?.user.name ?? params.username;
+/** A profile with nothing to show: one line, and for the owner one way to start listening. */
+function ProfileEmpty({ name, isOwner }: { name: string; isOwner: boolean }) {
+  return (
+    <div className="mb-8 flex flex-col items-center gap-4 text-center md:items-start md:text-left">
+      {isOwner ? (
+        <>
+          <p className="text-base">Nothing here yet.</p>
+          <Button asChild>
+            <Link to="/library">Go to My Library</Link>
+          </Button>
+        </>
+      ) : (
+        <p className="text-base">{name} hasn't played anything yet.</p>
+      )}
+    </div>
+  );
+}
+
+export const meta: Route.MetaFunction = ({ loaderData, error }) => {
+  if (!loaderData) {
+    const notFound = isRouteErrorResponse(error) && error.status === 404;
+    return [{ title: notFound ? "Listener not found | 7D Music" : "Profile | 7D Music" }];
+  }
+  const displayName = loaderData.user.name ?? loaderData.user.username;
   return [
-    { title: `${displayName} | Music Library` },
-    {
-      name: "description",
-      content: `Profile of ${displayName} on Music Library`,
-    },
+    { title: `${displayName} | 7D Music` },
+    { name: "description", content: `Profile of ${displayName} on 7D Music` },
   ];
 };
 
-function UserNotFound404({
-  params,
-}: {
-  error: { data?: unknown };
-  params: Record<string, string | undefined>;
-}) {
-  return <p>No user with the username "{params.username}" exists</p>;
+/** An unknown username: one line and two ways on, inside the app frame. */
+function ProfileNotFound({ username }: { username: string }) {
+  return (
+    <div className="flex flex-col items-center gap-4 py-12 text-center">
+      <p className="text-base">No listener called “{username}”.</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button asChild>
+          <Link to="/users">Find people</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/">Home</Link>
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function ErrorBoundary() {
-  return <GeneralErrorBoundary statusHandlers={{ 404: UserNotFound404 }} />;
+  const error = useRouteError();
+  const params = useParams();
+  if (isRouteErrorResponse(error) && error.status === 404) {
+    return <ProfileNotFound username={params.username ?? ""} />;
+  }
+  return <PageErrorBoundary />;
 }

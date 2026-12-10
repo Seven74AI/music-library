@@ -1,5 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { type Navigation, useLocation, useNavigation } from "react-router";
+import { isProfilePending, ProfileSkeleton } from "#app/components/profile/profile-skeleton.tsx";
 import { Skeleton } from "#app/components/ui/skeleton.tsx";
 
 const TRACK_DETAIL_PATH = /^\/library\/[^/]+\/?$/;
@@ -115,25 +116,32 @@ export function TrackDetailSkeleton() {
 }
 
 /**
- * Wraps the shell outlet: while a track detail page loads, the current page is hidden (kept
- * mounted and laid out, so a cancelled navigation keeps its state) and the skeleton is laid over
- * it at the top of the viewport.
+ * Wraps the shell outlet: while a track detail page or a profile loads, the current page is
+ * hidden (kept mounted and laid out, so a cancelled navigation keeps its state) and that page's
+ * skeleton is laid over it at the top of the viewport. One outlet picks the skeleton by target
+ * path, so two outlets never nest and hide each other's children.
  *
  * The window never scrolls here. React Router saves the committed page's scroll position from
  * `window.scrollY` at the start of every navigation, including one that cancels this load (Back,
  * or another link), so moving or shortening the document would make the page restore at the top.
  * `visibility: hidden` keeps its height; `inert` keeps it out of focus and the accessibility tree.
  */
-export function TrackDetailPendingOutlet({ children }: { children: ReactNode }) {
+export function PagePendingOutlet({ children }: { children: ReactNode }) {
   const navigation = useNavigation();
   const location = useLocation();
-  const pending = isTrackDetailPending(navigation, location.pathname);
+  const pendingKind = isTrackDetailPending(navigation, location.pathname)
+    ? "track"
+    : isProfilePending(navigation, location.pathname)
+      ? "profile"
+      : null;
+  const pending = pendingKind !== null;
   const containerRef = useRef<HTMLDivElement>(null);
   const skeletonRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<{ top: number; minHeight: number } | null>(null);
 
+  // Keyed on which skeleton shows: a pending track load can turn into a pending profile load.
   useLayoutEffect(() => {
-    if (!pending) {
+    if (!pendingKind) {
       setPlacement(null);
       return;
     }
@@ -144,12 +152,14 @@ export function TrackDetailPendingOutlet({ children }: { children: ReactNode }) 
     const top = Math.max(0, -container.getBoundingClientRect().top);
     // Grow (never shrink) the area so the skeleton does not run over the footer.
     setPlacement({ top, minHeight: top + skeleton.offsetHeight });
-  }, [pending]);
+  }, [pendingKind]);
 
   return (
     <div
       ref={containerRef}
-      className={pending ? "relative" : "contents"}
+      // `flow-root` keeps the hidden page's top margin inside this box, so the skeleton at
+      // `top: 0` starts at the content area rather than below a collapsed margin.
+      className={pending ? "relative flow-root" : "contents"}
       style={pending && placement ? { minHeight: placement.minHeight } : undefined}
     >
       <div
@@ -161,7 +171,7 @@ export function TrackDetailPendingOutlet({ children }: { children: ReactNode }) 
       </div>
       {pending ? (
         <div ref={skeletonRef} className="absolute inset-x-0" style={{ top: placement?.top ?? 0 }}>
-          <TrackDetailSkeleton />
+          {pendingKind === "track" ? <TrackDetailSkeleton /> : <ProfileSkeleton />}
         </div>
       ) : null}
     </div>
