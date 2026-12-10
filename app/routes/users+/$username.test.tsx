@@ -11,6 +11,7 @@ import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts"
 import { prisma } from "#app/utils/db.server.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import * as listeningInsights from "#app/features/listening-insights/index.server.ts";
+import * as recentlyPlayedServer from "#app/features/recently-played/recently-played.server.ts";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { createTrack, createUser, getUserImages } from "#tests/db-utils.ts";
 import { default as UsernameRoute, loader } from "./$username.tsx";
@@ -24,6 +25,14 @@ vi.mock("#app/features/listening-insights/index.server.ts", async (importOrigina
     getTopTracks: vi.fn(actual.getTopTracks),
     getHeavyRotationTracks: vi.fn(actual.getHeavyRotationTracks),
   };
+});
+
+vi.mock("#app/features/recently-played/recently-played.server.ts", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("#app/features/recently-played/recently-played.server.ts")
+    >();
+  return { ...actual, getRecentlyPlayedTracks: vi.fn(actual.getRecentlyPlayedTracks) };
 });
 
 vi.mock("#app/components/ui/use-toast.ts", async (importOriginal) => {
@@ -472,12 +481,22 @@ describe("profile loader recently played", () => {
     }
   });
 
-  test("a hidden Recently played is never computed for a visitor", async () => {
+  test("a hidden Recently played is never computed, for a visitor or the owner", async () => {
     const { user } = await seedListener();
     await prisma.profilePrivacy.create({ data: { userId: user.id, showRecentlyPlayed: false } });
-    const result = await callLoader(user.username);
-    expect(result).not.toHaveProperty("recentlyPlayed");
-    expect(result).not.toHaveProperty("now");
+    const getRecent = vi.mocked(recentlyPlayedServer.getRecentlyPlayedTracks);
+
+    getRecent.mockClear();
+    const visitor = await callLoader(user.username);
+    expect(visitor).not.toHaveProperty("recentlyPlayed");
+    expect(visitor).not.toHaveProperty("now");
+    expect(getRecent).not.toHaveBeenCalled();
+
+    getRecent.mockClear();
+    const owner = await callLoader(user.username, { cookie: await sessionCookie(user.id) });
+    expect(owner).not.toHaveProperty("recentlyPlayed");
+    expect(owner.hiddenBlocks).toMatchObject({ recentlyPlayed: true });
+    expect(getRecent).not.toHaveBeenCalled();
   });
 });
 
