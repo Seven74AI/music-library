@@ -39,7 +39,7 @@ import { href as iconsHref } from "./components/ui/icon.tsx";
 import { Icon } from "./components/ui/icon.tsx";
 import { DuplicatePlaylistDialogProvider } from "./components/duplicate-playlist-dialog.tsx";
 import { Toaster } from "./components/ui/toaster.tsx";
-import { TrackDetailPendingOutlet } from "./components/track-detail-skeleton.tsx";
+import { PagePendingOutlet } from "./components/track-detail-skeleton.tsx";
 import { maybeRedirectLoggedOutGuestToOpenRoom } from "./features/party-room/guest-return.server.ts";
 import { PartyRoomProvider } from "./features/party-room/party-room-provider.tsx";
 import { RoomSpeakerBridge } from "./components/party-room/room-speaker-bridge.tsx";
@@ -396,9 +396,9 @@ function ShellLayout() {
           <PageVisibilityAttribute />
           <PullToRefreshProvider>
             <RevealProvider>
-              <TrackDetailPendingOutlet>
+              <PagePendingOutlet>
                 <Outlet />
-              </TrackDetailPendingOutlet>
+              </PagePendingOutlet>
             </RevealProvider>
           </PullToRefreshProvider>
         </div>

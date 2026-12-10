@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import { CoverArt } from "#app/components/cover-art.tsx";
+import { CoverArt, type CoverSeed } from "#app/components/cover-art.tsx";
 import { cn } from "#app/utils/misc.tsx";
 
 interface MusicEntityHeaderProps {
@@ -7,6 +7,8 @@ interface MusicEntityHeaderProps {
   title: string;
   /** Artist name for tracks: tracks seed their generated cover from title + artist, other entities from title only. */
   coverArtist?: string | null;
+  /** Overrides the generated cover's seed (the profile seeds from the username, not the name). */
+  coverSeed?: CoverSeed;
   imageUrl?: string | null;
   imageAlt?: string;
   imageShape?: "square" | "circle";
@@ -25,6 +27,7 @@ export function MusicEntityHeader({
   label,
   title,
   coverArtist,
+  coverSeed,
   imageUrl,
   imageAlt,
   imageShape = "square",
@@ -45,7 +48,7 @@ export function MusicEntityHeader({
       )}
     >
       <CoverArt
-        seed={{ title, artist: coverArtist }}
+        seed={coverSeed ?? { title, artist: coverArtist }}
         src={imageUrl}
         alt={imageAlt ?? title}
         radius="grid"

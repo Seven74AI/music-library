@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   isTrackDetailPath,
   isTrackDetailPending,
-  TrackDetailPendingOutlet,
+  PagePendingOutlet,
 } from "./track-detail-skeleton.tsx";
 
 describe("which navigations show the track skeleton", () => {
@@ -70,9 +70,9 @@ function renderApp(trackLoader: () => Promise<unknown>) {
           <nav>
             <Link to="/search">Search</Link>
           </nav>
-          <TrackDetailPendingOutlet>
+          <PagePendingOutlet>
             <Outlet />
-          </TrackDetailPendingOutlet>
+          </PagePendingOutlet>
         </>
       ),
       children: [
