@@ -1003,7 +1003,7 @@ describe("profile owner view UI", () => {
       { timeout: 5000 },
     );
     const recentSwitch = within(recent).getByRole("switch", {
-      name: "Show Recently played to visitors",
+      name: "Show recently played to visitors",
     });
     expect(recentSwitch).toHaveAttribute("aria-checked", "false");
     expect(within(recent).getByText("Hidden from visitors")).toBeInTheDocument();
@@ -1026,7 +1026,7 @@ describe("profile owner view UI", () => {
 
     const artists = screen.getByRole("region", { name: "Top artists" });
     const artistsSwitch = within(artists).getByRole("switch", {
-      name: "Show Top artists to visitors",
+      name: "Show top artists to visitors",
     });
     expect(artistsSwitch).toHaveAttribute("aria-checked", "true");
     await userEvent.click(artistsSwitch);
@@ -1069,10 +1069,10 @@ describe("profile owner view UI", () => {
     // Both Listening copies (phone row and rail) carry the switch.
     await screen.findByRole("region", { name: "Top artists" }, { timeout: 5000 });
     expect(
-      screen.getAllByRole("switch", { name: "Show Listening totals to visitors" }),
+      screen.getAllByRole("switch", { name: "Show listening totals to visitors" }),
     ).toHaveLength(2);
 
-    const toggle = screen.getByRole("switch", { name: "Show Most played to visitors" });
+    const toggle = screen.getByRole("switch", { name: "Show most played to visitors" });
     toggle.focus();
     await userEvent.keyboard(" ");
 
@@ -1096,7 +1096,8 @@ describe("profile owner view UI", () => {
     });
 
     const bar = await screen.findByRole("region", { name: "Visitor preview" }, { timeout: 5000 });
-    expect(within(bar).getByRole("link", { name: "Back to your profile" })).toHaveAttribute(
+    expect(bar).toHaveTextContent("This is how visitors see your profile.");
+    expect(within(bar).getByRole("link", { name: "Back to your view" })).toHaveAttribute(
       "href",
       `/users/${user.username}?period=month`,
     );

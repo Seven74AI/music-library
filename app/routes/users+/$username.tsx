@@ -519,14 +519,15 @@ export default function ProfileRoute() {
       {data.mode === "preview" ? (
         <section
           aria-label="Visitor preview"
-          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-muted px-4 py-3"
+          className="mb-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b pb-2"
         >
-          <p className="text-sm">You're viewing your profile as a visitor sees it.</p>
-          <Button variant="outline" asChild className={headerButtonClass}>
-            <Link to={{ pathname: profilePath, search: ownerSearch ? `?${ownerSearch}` : "" }}>
-              Back to your profile
-            </Link>
-          </Button>
+          <p className="text-sm">This is how visitors see your profile.</p>
+          <Link
+            to={{ pathname: profilePath, search: ownerSearch ? `?${ownerSearch}` : "" }}
+            className={cn(quietLinkClass, "text-foreground underline")}
+          >
+            Back to your view
+          </Link>
         </section>
       ) : null}
 

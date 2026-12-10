@@ -93,7 +93,7 @@ export function SectionPrivacySwitch({
         id={id}
         checked={checked}
         onCheckedChange={setVisible}
-        aria-label={`Show ${PROFILE_SECTIONS[field].label} to visitors`}
+        aria-label={`Show ${PROFILE_SECTIONS[field].label.toLowerCase()} to visitors`}
         className="relative after:absolute after:-inset-3 after:content-['']"
       />
       <label htmlFor={id} className="cursor-pointer text-sm text-muted-foreground">
