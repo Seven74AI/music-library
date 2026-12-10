@@ -18,6 +18,7 @@ export {
 } from "./heavy-rotation.ts";
 export { getHeavyRotationTracks } from "./heavy-rotation.server.ts";
 export { getTopArtists, PROFILE_TOP_LIST_CAP, type TopArtist } from "./top-artists.server.ts";
+export { getTopGenres, type TopGenre } from "./top-genres.server.ts";
 export {
   getProfileStats,
   getTopTracks,
