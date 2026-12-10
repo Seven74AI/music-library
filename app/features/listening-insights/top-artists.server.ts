@@ -6,7 +6,7 @@ export const PROFILE_TOP_LIST_CAP = 10;
 
 export type TopArtist = {
   count: number;
-  artist: { id: string; name: string };
+  artist: { id: string; name: string; imageUrl: string | null };
 };
 
 /**
@@ -34,11 +34,11 @@ export async function getTopArtists({
   `;
   if (rows.length === 0) return [];
 
-  const artistById = new Map<string, { id: string; name: string }>();
+  const artistById = new Map<string, TopArtist["artist"]>();
   for (const idChunk of chunkArray(rows.map((r) => r.artistId))) {
     const artists = await prisma.artist.findMany({
       where: { id: { in: idChunk } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, imageUrl: true },
     });
     for (const artist of artists) artistById.set(artist.id, artist);
   }

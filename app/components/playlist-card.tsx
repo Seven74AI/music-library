@@ -31,6 +31,8 @@ interface PlaylistCardProps {
   visibility?: "PRIVATE" | "PUBLIC" | "UNLISTED";
   /** `list` = Spotify-style row (default). `grid` = slim cover tile. */
   variant?: "list" | "grid";
+  /** Show the play overlay (default). Off makes the card a pure link, e.g. on a profile where the viewer may not play another listener's playlist. */
+  showPlayButton?: boolean;
   className?: string;
 }
 
@@ -46,6 +48,7 @@ export function PlaylistCard({
   to,
   visibility,
   variant = "list",
+  showPlayButton = true,
   className,
 }: PlaylistCardProps) {
   const [isHovered, setIsHovered] = useState(false);
@@ -56,7 +59,7 @@ export function PlaylistCard({
   const trackLabel = `${displayTrackCount} track${displayTrackCount !== 1 ? "s" : ""}`;
   const updatedLabel = `Updated ${new Date(updatedAt).toLocaleDateString()}`;
   const metaLabel = `${trackLabel} · ${updatedLabel}`;
-  const canPlay = tracks.length > 0;
+  const canPlay = showPlayButton && tracks.length > 0;
   const showPlay = canPlay && (isHovered || isMobile);
 
   const playButton = canPlay ? (
