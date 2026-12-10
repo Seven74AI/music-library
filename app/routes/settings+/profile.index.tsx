@@ -590,8 +590,7 @@ async function deleteDataAction({ request, userId }: ProfileActionArgs) {
   await prisma.user.delete({ where: { id: userId } });
   return redirectWithToast("/", {
     type: "destructive",
-    title: "Data Deleted",
-    description: "All of your data has been deleted",
+    description: "Your account and data are deleted.",
   });
 }
 

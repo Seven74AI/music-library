@@ -2,10 +2,10 @@
  * @vitest-environment jsdom
  */
 import { faker } from "@faker-js/faker";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement } from "react";
-import { createRoutesStub } from "react-router";
+import { createRoutesStub, data } from "react-router";
 import { parseString } from "set-cookie-parser";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { loader as rootLoader } from "#app/root.tsx";
@@ -18,12 +18,13 @@ import * as recentlyPlayedServer from "#app/features/recently-played/recently-pl
 import * as weeklyWrapServer from "#app/features/weekly-wrap/weekly-wrap.server.ts";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { createTrack, createUser, getUserImages } from "#tests/db-utils.ts";
+import { consoleError, consoleWarn } from "#tests/setup/setup-test-env.ts";
 import {
   action as settingsAction,
   clientAction as settingsClientAction,
   loader as settingsLoader,
 } from "../settings+/profile.index.tsx";
-import { default as UsernameRoute, loader } from "./$username.tsx";
+import { ErrorBoundary, meta, default as UsernameRoute, loader } from "./$username.tsx";
 
 // Passthrough spies so tests can assert a hidden block's query never runs.
 vi.mock("#app/features/listening-insights/index.server.ts", async (importOriginal) => {
@@ -818,15 +819,144 @@ describe("profile stats UI", () => {
     expect(screen.queryByRole("heading", { name: "Curator" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Top genres" })).not.toBeInTheDocument();
   });
+});
 
-  test("a user with no data shows no empty sections", async () => {
+describe("profile states", () => {
+  function renderStates(
+    username: string,
+    {
+      cookie,
+      search = "",
+      profileLoader = loader,
+    }: {
+      cookie?: string;
+      search?: string;
+      profileLoader?: typeof loader;
+    } = {},
+  ) {
+    const App = createRoutesStub([
+      {
+        id: "root",
+        path: "/",
+        loader: async (args) => {
+          if (cookie) args.request.headers.set("cookie", cookie);
+          return rootLoader({ ...args, context: args.context });
+        },
+        HydrateFallback: () => <div>Loading...</div>,
+        children: [
+          {
+            path: "users/:username",
+            Component: UsernameRoute,
+            ErrorBoundary,
+            loader: async (args) => {
+              if (cookie) args.request.headers.set("cookie", cookie);
+              return profileLoader(args);
+            },
+          },
+        ],
+      },
+    ]);
+    return render(<App initialEntries={[`/users/${username}${search}`]} />);
+  }
+
+  test("an empty profile: the owner gets one line and Go to My Library, visitors the name line; no photo shows the generated cover", async () => {
     const user = await prisma.user.create({
       select: { id: true, username: true, name: true },
       data: createUser(),
     });
-    renderProfile(user.username);
-    await screen.findByRole("heading", { level: 1, name: user.name! }, { timeout: 5000 });
+    const ownerCookie = await sessionCookie(user.id);
+
+    const { container } = renderStates(user.username, { cookie: ownerCookie });
+    expect(await screen.findByText("Nothing here yet.", {}, { timeout: 5000 })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Go to My Library" })).toHaveAttribute(
+      "href",
+      "/library",
+    );
     expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+    expect(screen.queryByText(/sections visible/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/This is your profile/)).not.toBeInTheDocument();
+    // No photo: the generated cover in the round frame, never the default silhouette.
+    const images = Array.from(container.querySelectorAll("img"));
+    expect(images.some((img) => img.getAttribute("src")?.startsWith("data:"))).toBe(true);
+    expect(images.some((img) => img.getAttribute("src")?.includes("/img/user.png"))).toBe(false);
+    for (const img of images) expect(img).toHaveAttribute("alt", "");
+    cleanup();
+
+    for (const options of [{}, { cookie: ownerCookie, search: "?as=visitor" }]) {
+      renderStates(user.username, options);
+      expect(
+        await screen.findByText(`${user.name} hasn't played anything yet.`, {}, { timeout: 5000 }),
+      ).toBeVisible();
+      expect(screen.queryByText("Nothing here yet.")).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Go to My Library" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  test("a visitor cannot tell a profile with every section hidden from an empty one", async () => {
+    const { user } = await seedListener();
+    await prisma.profilePrivacy.create({
+      data: {
+        userId: user.id,
+        showMostPlayed: false,
+        showTopArtists: false,
+        showRecentlyPlayed: false,
+        showPlaylists: false,
+        showTotals: false,
+      },
+    });
+
+    const { container } = renderStates(user.username);
+    expect(
+      await screen.findByText(`${user.name} hasn't played anything yet.`, {}, { timeout: 5000 }),
+    ).toBeVisible();
+    expect(container).not.toHaveTextContent(/hidden/i);
+    expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+    cleanup();
+
+    // The owner still sees their sections, not the empty line.
+    renderStates(user.username, { cookie: await sessionCookie(user.id) });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Most played" }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Nothing here yet.")).not.toBeInTheDocument();
+  });
+
+  test("an unknown username offers Find people and Home; any other failure offers Retry", async () => {
+    renderStates("nobody-by-this-name");
+    expect(
+      await screen.findByText("No listener called “nobody-by-this-name”.", {}, { timeout: 5000 }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Find people" })).toHaveAttribute("href", "/users");
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    cleanup();
+
+    consoleError.mockImplementation(() => {});
+    consoleWarn.mockImplementation(() => {});
+    renderStates("anyone", {
+      profileLoader: async () => {
+        throw data({ error: "database unavailable" }, { status: 500 });
+      },
+    });
+    expect(await screen.findByRole("button", { name: "Retry" }, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Find people" })).not.toBeInTheDocument();
+  });
+
+  test("the title names the listener on 7D Music, or says the listener was not found", async () => {
+    const user = await prisma.user.create({
+      select: { id: true, username: true, name: true },
+      data: createUser(),
+    });
+    const loaderData = await callLoader(user.username);
+    const titleOf = (tags: ReturnType<typeof meta>) => {
+      const tag = tags.find((descriptor) => descriptor && "title" in descriptor);
+      return tag && "title" in tag ? tag.title : undefined;
+    };
+    expect(titleOf(meta({ loaderData, params: {} } as never))).toBe(`${user.name} | 7D Music`);
+    expect(titleOf(meta({ loaderData: undefined, params: { username: "x" } } as never))).toMatch(
+      /not found/i,
+    );
   });
 });
 
