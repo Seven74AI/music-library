@@ -5,7 +5,7 @@ import { faker } from "@faker-js/faker";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement } from "react";
-import { createRoutesStub, data } from "react-router";
+import { createRoutesStub, data, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import { parseString } from "set-cookie-parser";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { loader as rootLoader } from "#app/root.tsx";
@@ -954,9 +954,77 @@ describe("profile states", () => {
       return tag && "title" in tag ? tag.title : undefined;
     };
     expect(titleOf(meta({ loaderData, params: {} } as never))).toBe(`${user.name} | 7D Music`);
-    expect(titleOf(meta({ loaderData: undefined, params: { username: "x" } } as never))).toMatch(
-      /not found/i,
+    const titleOnError = (error: unknown) =>
+      titleOf(meta({ loaderData: undefined, error, params: { username: "x" } } as never));
+    expect(titleOnError(new ErrorResponse(404, "Not Found", null))).toMatch(/not found/i);
+    // Only a 404 says the listener is missing; any other failure gets a neutral title.
+    for (const error of [new ErrorResponse(500, "Server Error", null), new Error("boom")]) {
+      expect(titleOnError(error)).toMatch(/7D Music/);
+      expect(titleOnError(error)).not.toMatch(/not found/i);
+    }
+  });
+
+  test("tracks in the library without a play still read as empty, with no Listening totals", async () => {
+    const user = await prisma.user.create({
+      select: { id: true, username: true, name: true },
+      data: createUser(),
+    });
+    const track = await createTrack("Unplayed Song");
+    await prisma.userTrack.create({ data: { userId: user.id, trackId: track.id } });
+
+    renderStates(user.username, { cookie: await sessionCookie(user.id) });
+    expect(await screen.findByText("Nothing here yet.", {}, { timeout: 5000 })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Go to My Library" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+    expect(screen.queryByText(/sections visible/)).not.toBeInTheDocument();
+    cleanup();
+
+    renderStates(user.username);
+    expect(
+      await screen.findByText(`${user.name} hasn't played anything yet.`, {}, { timeout: 5000 }),
+    ).toBeVisible();
+    expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+  });
+
+  test("a photo that fails to load leaves the generated cover, with no alt text", async () => {
+    const userImages = await getUserImages();
+    const user = await prisma.user.create({
+      select: { username: true, name: true },
+      data: { ...createUser(), image: { create: userImages[0] } },
+    });
+    const { container } = renderStates(user.username);
+    await screen.findByRole("heading", { level: 1, name: user.name! }, { timeout: 5000 });
+    const photo = Array.from(container.querySelectorAll("img")).find((img) =>
+      img.getAttribute("src")?.startsWith("/resources/images"),
     );
+    expect(photo).toBeDefined();
+    fireEvent.error(photo!);
+
+    const images = Array.from(container.querySelectorAll("img"));
+    const cover = images.find((img) => img.getAttribute("src")?.startsWith("data:"));
+    expect(cover).toBeDefined();
+    expect(cover).toBeVisible();
+    expect(images.some((img) => img.getAttribute("src")?.includes("/img/user.png"))).toBe(false);
+    for (const img of images) expect(img).toHaveAttribute("alt", "");
+  });
+
+  test("an empty curator profile shows the empty line with the Curator badges beside it", async () => {
+    const user = await prisma.user.create({
+      select: { id: true, username: true, name: true },
+      data: createUser(),
+    });
+    await makeCurator(user.id, ["first_edit"]);
+
+    renderStates(user.username);
+    expect(
+      await screen.findByText(`${user.name} hasn't played anything yet.`, {}, { timeout: 5000 }),
+    ).toBeVisible();
+    const curator = screen.getByRole("region", { name: "Curator" });
+    expect(
+      within(curator)
+        .getAllByRole("listitem")
+        .map((pill) => pill.textContent),
+    ).toEqual(["First Edit"]);
   });
 });
 

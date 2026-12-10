@@ -129,18 +129,19 @@ export function TrackDetailSkeleton() {
 export function PagePendingOutlet({ children }: { children: ReactNode }) {
   const navigation = useNavigation();
   const location = useLocation();
-  const pendingSkeleton = isTrackDetailPending(navigation, location.pathname) ? (
-    <TrackDetailSkeleton />
-  ) : isProfilePending(navigation, location.pathname) ? (
-    <ProfileSkeleton />
-  ) : null;
-  const pending = pendingSkeleton !== null;
+  const pendingKind = isTrackDetailPending(navigation, location.pathname)
+    ? "track"
+    : isProfilePending(navigation, location.pathname)
+      ? "profile"
+      : null;
+  const pending = pendingKind !== null;
   const containerRef = useRef<HTMLDivElement>(null);
   const skeletonRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<{ top: number; minHeight: number } | null>(null);
 
+  // Keyed on which skeleton shows: a pending track load can turn into a pending profile load.
   useLayoutEffect(() => {
-    if (!pending) {
+    if (!pendingKind) {
       setPlacement(null);
       return;
     }
@@ -151,7 +152,7 @@ export function PagePendingOutlet({ children }: { children: ReactNode }) {
     const top = Math.max(0, -container.getBoundingClientRect().top);
     // Grow (never shrink) the area so the skeleton does not run over the footer.
     setPlacement({ top, minHeight: top + skeleton.offsetHeight });
-  }, [pending]);
+  }, [pendingKind]);
 
   return (
     <div
@@ -170,7 +171,7 @@ export function PagePendingOutlet({ children }: { children: ReactNode }) {
       </div>
       {pending ? (
         <div ref={skeletonRef} className="absolute inset-x-0" style={{ top: placement?.top ?? 0 }}>
-          {pendingSkeleton}
+          {pendingKind === "track" ? <TrackDetailSkeleton /> : <ProfileSkeleton />}
         </div>
       ) : null}
     </div>

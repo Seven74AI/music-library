@@ -500,7 +500,7 @@ export default function ProfileRoute() {
   };
 
   // Totals show under the same condition as before: data present and any value above zero.
-  const totals =
+  const anyTotals =
     data.totals &&
     (data.totals.plays > 0 || data.totals.librarySize > 0 || data.totals.listeningTimeSeconds > 0)
       ? data.totals
@@ -508,22 +508,26 @@ export default function ProfileRoute() {
   const thisWeek = data.thisWeek ?? null;
   const topGenres = data.topGenres ?? [];
   const curatorBadges = data.curatorBadges ?? [];
-  // Top genres and Curator show at every width (after Playlists below md); This week and
-  // totals only in the rail from md, since they sit under the header below md.
-  const hasDetails = topGenres.length > 0 || curatorBadges.length > 0;
-  const hasRail = Boolean(totals) || Boolean(thisWeek) || hasDetails;
 
   const hasTopArtists = Boolean(data.topArtists && data.topArtists.length > 0);
   const hasRecentlyPlayed = Boolean(data.recentlyPlayed && data.recentlyPlayed.length > 0);
   const hasPlaylists = Boolean(data.playlists && data.playlists.length > 0);
   const hasMainContent =
     Boolean(data.mostPlayed) || hasTopArtists || hasRecentlyPlayed || hasPlaylists;
+  // Decided from what the loader returned, so a visitor cannot tell hidden sections from
+  // a listener with nothing to show. Library size alone is not content (no plays yet), and
+  // curator badges are not listening content.
+  const isEmpty =
+    !hasMainContent && !(anyTotals && anyTotals.plays > 0) && topGenres.length === 0 && !thisWeek;
+  // An empty profile shows the empty line instead of the Listening totals.
+  const totals = isEmpty ? null : anyTotals;
+  // Top genres and Curator show at every width (after Playlists below md); This week and
+  // totals only in the rail from md, since they sit under the header below md.
+  const hasDetails = topGenres.length > 0 || curatorBadges.length > 0;
+  const hasRail = Boolean(totals) || Boolean(thisWeek) || hasDetails;
   // The rail column only exists when both sides have something at md and up.
   const hasTwoColumns = hasRail && hasMainContent;
   const visibleCount = visibility ? Object.values(visibility).filter(Boolean).length : 0;
-  // Decided from what the loader returned, so a visitor cannot tell hidden sections from
-  // a listener with nothing to show. Curator badges are not listening content.
-  const isEmpty = !hasMainContent && !totals && topGenres.length === 0 && !thisWeek;
 
   return (
     <div className="py-8">
@@ -731,8 +735,11 @@ function ProfileEmpty({ name, isOwner }: { name: string; isOwner: boolean }) {
   );
 }
 
-export const meta: Route.MetaFunction = ({ loaderData }) => {
-  if (!loaderData) return [{ title: "Listener not found | 7D Music" }];
+export const meta: Route.MetaFunction = ({ loaderData, error }) => {
+  if (!loaderData) {
+    const notFound = isRouteErrorResponse(error) && error.status === 404;
+    return [{ title: notFound ? "Listener not found | 7D Music" : "Profile | 7D Music" }];
+  }
   const displayName = loaderData.user.name ?? loaderData.user.username;
   return [
     { title: `${displayName} | 7D Music` },
