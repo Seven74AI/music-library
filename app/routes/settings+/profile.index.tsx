@@ -3,10 +3,21 @@ import { getZodConstraint, parseWithZod } from "@conform-to/zod/v4";
 import { invariantResponse } from "@epic-web/invariant";
 import { type SEOHandle } from "#app/utils/seo.ts";
 import { Img } from "openimg/react";
-import { useState } from "react";
+import { useId } from "react";
 import { data, Link, useFetcher } from "react-router";
 import { z } from "zod";
 import { ErrorList, Field } from "#app/components/forms.tsx";
+import { useSectionPrivacy } from "#app/components/profile/section-privacy-switch.tsx";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "#app/components/ui/alert-dialog.tsx";
 import { Button } from "#app/components/ui/button.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 import { StatusButton } from "#app/components/ui/status-button.tsx";
@@ -15,7 +26,12 @@ import { requireUserId, sessionKey } from "#app/utils/auth.server.ts";
 import { requireRecentVerification } from "#app/routes/_auth+/verify.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { getProfilePrivacy } from "#app/utils/profile-privacy.server.ts";
-import { PROFILE_PRIVACY_FIELDS, type ProfilePrivacySettings } from "#app/utils/profile-privacy.ts";
+import {
+  PROFILE_PRIVACY_FIELDS,
+  PROFILE_SECTIONS,
+  type ProfilePrivacyField,
+  type ProfilePrivacySettings,
+} from "#app/utils/profile-privacy.ts";
 import { getUserImgSrc, useDoubleCheck } from "#app/utils/misc.tsx";
 import { proxyClientActionToServer } from "#app/utils/server-proxy-client-action.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
@@ -55,6 +71,7 @@ export async function loader({ request }: Route.LoaderArgs) {
               expirationDate: { gt: new Date() },
             },
           },
+          passkey: true,
         },
       },
     },
@@ -161,14 +178,14 @@ export async function action({ request }: Route.ActionArgs) {
 
 export async function clientAction(args: Route.ClientActionArgs) {
   const formData = await args.request.clone().formData();
-  // Only the profile page's one-switch saves (they send `section`) get an error result;
-  // the settings form has no error feedback, so its failures still reach the error boundary.
+  // Only one-switch saves (they send `section`, from settings or the profile) get an error
+  // result; any other submission's failure still reaches the error boundary.
   const isSectionSwitchSave =
     formData.get("intent") === privacyUpdateActionIntent && formData.has("section");
   try {
     return await proxyClientActionToServer(args);
   } catch (error) {
-    // The profile's section switches save through a fetcher: a failed save (offline, 429,
+    // Section switches save through a fetcher: a failed save (offline, 429,
     // server error) becomes an error result for their toast, never the route error boundary.
     const isRedirect = error instanceof Response && error.status >= 300 && error.status < 400;
     if (!isSectionSwitchSave || isRedirect) throw error;
@@ -178,99 +195,85 @@ export async function clientAction(args: Route.ClientActionArgs) {
   }
 }
 
-function SettingsSection({
+/** One white bordered card of the settings page; the section list links to its `id`. */
+function SettingsCard({
   id,
   title,
+  description,
   children,
 }: {
   id: string;
   title: string;
+  description: string;
   children: React.ReactNode;
 }) {
+  const headingId = `${id}-heading`;
   return (
-    <section aria-labelledby={id} className="bg-muted rounded-3xl p-6 md:p-8">
-      <h2 id={id} className="text-h4 mb-4">
+    <section
+      id={id}
+      aria-labelledby={headingId}
+      className="scroll-mt-24 rounded-lg border bg-card p-6"
+    >
+      <h2 id={headingId} className="heading-section">
         {title}
       </h2>
-      {children}
+      <p className="text-muted-foreground mt-1 text-sm">{description}</p>
+      <div className="mt-6">{children}</div>
     </section>
   );
 }
 
+type LoaderData = Route.ComponentProps["loaderData"];
+
 export default function EditUserProfile({ loaderData }: Route.ComponentProps) {
   return (
-    <div className="flex flex-col gap-8">
-      <SettingsSection id="profile-photo-heading" title="Profile photo">
-        <div className="flex justify-center">
-          <div className="relative size-52">
-            <Img
-              src={getUserImgSrc(loaderData.user.image?.objectKey)}
-              alt={loaderData.user.name ?? loaderData.user.username}
-              className="h-full w-full rounded-full object-cover"
-              width={832}
-              height={832}
-              isAboveFold
-            />
-            <Button
-              asChild
-              variant="outline"
-              className="absolute top-3 -right-3 flex size-10 items-center justify-center rounded-full p-0"
-            >
-              <Link
-                preventScrollReset
-                to="photo"
-                title="Change profile photo"
-                aria-label="Change profile photo"
-              >
-                <Icon name="camera" className="size-4" />
-              </Link>
-            </Button>
-          </div>
+    <div className="flex flex-col gap-6">
+      <SettingsCard
+        id="profile"
+        title="Profile"
+        description="Your photo, name and bio show on your public profile."
+      >
+        <div className="mb-6 flex items-center gap-4">
+          <Img
+            src={getUserImgSrc(loaderData.user.image?.objectKey)}
+            alt={loaderData.user.name ?? loaderData.user.username}
+            className="size-24 shrink-0 rounded-full object-cover"
+            width={192}
+            height={192}
+            isAboveFold
+          />
+          <Button asChild variant="outline" className="whitespace-nowrap">
+            <Link preventScrollReset to="photo">
+              <Icon name="camera">Change photo</Icon>
+            </Link>
+          </Button>
         </div>
-      </SettingsSection>
-
-      <SettingsSection id="account-heading" title="Account">
         <UpdateProfile loaderData={loaderData} />
-      </SettingsSection>
+      </SettingsCard>
 
-      <SettingsSection id="privacy-heading" title="Privacy">
-        <ProfilePrivacyForm settings={loaderData.profilePrivacy} />
-      </SettingsSection>
+      <SettingsCard
+        id="privacy"
+        title="Privacy"
+        description="Your listening stats are public by default. Switch a section off to hide it from visitors."
+      >
+        <PrivacySettings settings={loaderData.profilePrivacy} username={loaderData.user.username} />
+      </SettingsCard>
 
-      <SettingsSection id="security-heading" title="Security">
-        <div className="flex flex-col gap-6">
-          <div>
-            <Link to="change-email">
-              <Icon name="envelope-closed">Change email from {loaderData.user.email}</Icon>
-            </Link>
-          </div>
-          <div>
-            <Link to="two-factor">
-              {loaderData.isTwoFactorEnabled ? (
-                <Icon name="lock-closed">2FA is enabled</Icon>
-              ) : (
-                <Icon name="lock-open-1">Enable 2FA</Icon>
-              )}
-            </Link>
-          </div>
-          <div>
-            <Link to={loaderData.hasPassword ? "password" : "password/create"}>
-              <Icon name="dots-horizontal">
-                {loaderData.hasPassword ? "Change Password" : "Create a Password"}
-              </Icon>
-            </Link>
-          </div>
-          <div>
-            <Link to="passkeys">
-              <Icon name="passkey">Manage passkeys</Icon>
-            </Link>
-          </div>
-        </div>
-      </SettingsSection>
+      <SettingsCard
+        id="security"
+        title="Security"
+        description="How you sign in, and where you are signed in."
+      >
+        <SecuritySettings loaderData={loaderData} />
+      </SettingsCard>
 
-      <SettingsSection id="data-heading" title="Data">
-        <div className="flex flex-col gap-6">
-          <div>
+      <SettingsCard
+        id="your-data"
+        title="Your data"
+        description="Download a copy of everything you have stored, or delete your account."
+      >
+        <div className="flex flex-wrap gap-3">
+          <Button asChild variant="outline" className="whitespace-nowrap">
             <Link
               reloadDocument
               download="music-library-data.json"
@@ -278,11 +281,10 @@ export default function EditUserProfile({ loaderData }: Route.ComponentProps) {
             >
               <Icon name="download">Download your data</Icon>
             </Link>
-          </div>
-          <SignOutOfSessions loaderData={loaderData} />
-          <DeleteData />
+          </Button>
+          <DeleteAccount />
         </div>
-      </SettingsSection>
+      </SettingsCard>
     </div>
   );
 }
@@ -347,7 +349,12 @@ function UpdateProfile({ loaderData }: { loaderData: Route.ComponentProps["loade
 
   return (
     <fetcher.Form method="POST" {...getFormProps(form)}>
-      <div className="grid grid-cols-1 gap-x-10 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-6 md:grid-cols-2">
+        <Field
+          labelProps={{ htmlFor: fields.name.id, children: "Name" }}
+          inputProps={getInputProps(fields.name, { type: "text" })}
+          errors={fields.name.errors}
+        />
         <Field
           labelProps={{
             htmlFor: fields.username.id,
@@ -355,11 +362,6 @@ function UpdateProfile({ loaderData }: { loaderData: Route.ComponentProps["loade
           }}
           inputProps={getInputProps(fields.username, { type: "text" })}
           errors={fields.username.errors}
-        />
-        <Field
-          labelProps={{ htmlFor: fields.name.id, children: "Name" }}
-          inputProps={getInputProps(fields.name, { type: "text" })}
-          errors={fields.name.errors}
         />
       </div>
       <Field
@@ -370,98 +372,165 @@ function UpdateProfile({ loaderData }: { loaderData: Route.ComponentProps["loade
 
       <ErrorList errors={form.errors} id={form.errorId} />
 
-      <div className="mt-8 flex justify-center">
+      <div className="mt-6 flex">
         <StatusButton
           type="submit"
-          size="wide"
           name="intent"
           value={profileUpdateActionIntent}
+          className="whitespace-nowrap"
           status={fetcher.state !== "idle" ? "pending" : (form.status ?? "idle")}
         >
-          Save changes
+          Save profile
         </StatusButton>
       </div>
     </fetcher.Form>
   );
 }
 
-/**
- * Radix `Switch` renders a `<button role="switch">`, not an input, so it submits
- * nothing by itself. The paired hidden input carries the existing `"on"`/absent
- * contract (`checkboxSchema`) into FormData.
- */
-function PrivacyToggle({
-  name,
-  label,
-  defaultChecked,
-}: {
-  name: string;
-  label: string;
-  defaultChecked: boolean;
-}) {
-  const [checked, setChecked] = useState(defaultChecked);
-  const id = `privacy-${name}`;
+/** One line under each switch's title: what visitors stop seeing when it is off. */
+const PRIVACY_DESCRIPTIONS = {
+  showMostPlayed: "Your most played tracks and top genres.",
+  showTopArtists: "The artists you play most.",
+  showRecentlyPlayed: "Tracks you finished lately.",
+  showPlaylists: "Your public playlists.",
+  showTotals: "Plays, listening time and library size.",
+} as const satisfies Record<ProfilePrivacyField, string>;
+
+/** Saves at once through the profile's section-switch hook: same request, same toasts. */
+function PrivacyRow({ field, saved }: { field: ProfilePrivacyField; saved: boolean }) {
+  const id = useId();
+  const titleId = `${id}-title`;
+  const descriptionId = `${id}-description`;
+  const { checked, setVisible } = useSectionPrivacy(field, saved);
   return (
-    <div className="flex items-center gap-3">
-      <Switch id={id} checked={checked} onCheckedChange={setChecked} />
-      <input type="hidden" name={name} value={checked ? "on" : ""} />
-      <label htmlFor={id}>{label}</label>
-    </div>
+    <li className="flex min-h-14 items-center justify-between gap-4 py-2">
+      <div className="min-w-0">
+        <p id={titleId} className="font-medium">
+          {PROFILE_SECTIONS[field].label}
+        </p>
+        <p id={descriptionId} className="text-muted-foreground text-sm">
+          {PRIVACY_DESCRIPTIONS[field]}
+        </p>
+      </div>
+      <Switch
+        checked={checked}
+        onCheckedChange={setVisible}
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        className="relative after:absolute after:-inset-3 after:content-['']"
+      />
+    </li>
   );
 }
 
-function ProfilePrivacyForm({
+function PrivacySettings({
   settings,
+  username,
 }: {
-  settings: Route.ComponentProps["loaderData"]["profilePrivacy"];
+  settings: LoaderData["profilePrivacy"];
+  username: string;
 }) {
-  const fetcher = useFetcher<typeof privacyUpdateAction>();
-  const toggles = [
-    { name: "showMostPlayed", label: "Most played", checked: settings.showMostPlayed },
-    { name: "showTopArtists", label: "Top artists", checked: settings.showTopArtists },
-    {
-      name: "showRecentlyPlayed",
-      label: "Recently played",
-      checked: settings.showRecentlyPlayed,
-    },
-    { name: "showPlaylists", label: "Playlists", checked: settings.showPlaylists },
-    { name: "showTotals", label: "Listening totals", checked: settings.showTotals },
-  ] as const;
-
   return (
-    <fetcher.Form method="POST" aria-labelledby="privacy-heading">
-      <p className="text-muted-foreground text-sm">
-        Your listening stats are public by default: anyone can see the blocks you leave enabled on
-        your profile. Turn a block off to hide it from visitors.
-      </p>
-      <div className="mt-4 flex flex-col gap-3">
-        {toggles.map((toggle) => (
-          <PrivacyToggle
-            key={toggle.name}
-            name={toggle.name}
-            label={toggle.label}
-            defaultChecked={toggle.checked}
-          />
+    <>
+      <ul className="divide-y">
+        {PROFILE_PRIVACY_FIELDS.map((field) => (
+          <PrivacyRow key={field} field={field} saved={settings[field]} />
         ))}
-      </div>
-      <div className="mt-6 flex justify-center">
-        <StatusButton
-          type="submit"
-          size="wide"
-          name="intent"
-          value={privacyUpdateActionIntent}
-          status={
-            fetcher.data?.result.status === "success"
-              ? "success"
-              : fetcher.state !== "idle"
-                ? "pending"
-                : "idle"
-          }
+      </ul>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+        <p className="text-muted-foreground">Changes save as you switch.</p>
+        <Link
+          to={`/users/${username}?as=visitor`}
+          className="inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline"
         >
-          Save privacy settings
-        </StatusButton>
+          See your profile as a visitor
+        </Link>
       </div>
-    </fetcher.Form>
+    </>
+  );
+}
+
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function SecurityRow({
+  title,
+  value,
+  children,
+}: {
+  title: string;
+  value: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <li className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
+      <div className="min-w-32 flex-1">
+        <p className="font-medium">{title}</p>
+        <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">{value}</p>
+      </div>
+      {children ? <div className="shrink-0">{children}</div> : null}
+    </li>
+  );
+}
+
+function SecurityLink({ to, label, children }: { to: string; label: string; children: string }) {
+  return (
+    <Button asChild variant="outline" className="whitespace-nowrap">
+      <Link to={to} aria-label={label}>
+        {children}
+      </Link>
+    </Button>
+  );
+}
+
+function SecuritySettings({ loaderData }: { loaderData: LoaderData }) {
+  const passkeys = loaderData.user._count.passkey;
+  return (
+    <ul className="divide-y">
+      <SecurityRow title="Email" value={loaderData.user.email}>
+        <SecurityLink to="change-email" label="Change email">
+          Change email
+        </SecurityLink>
+      </SecurityRow>
+      <SecurityRow title="Password" value={loaderData.hasPassword ? "Set" : "None yet"}>
+        {loaderData.hasPassword ? (
+          <SecurityLink to="password" label="Change password">
+            Change password
+          </SecurityLink>
+        ) : (
+          <SecurityLink to="password/create" label="Create a password">
+            Create a password
+          </SecurityLink>
+        )}
+      </SecurityRow>
+      <SecurityRow title="Two-step sign-in" value={loaderData.isTwoFactorEnabled ? "On" : "Off"}>
+        {loaderData.isTwoFactorEnabled ? (
+          <SecurityLink to="two-factor" label="Manage two-step sign-in">
+            Manage
+          </SecurityLink>
+        ) : (
+          <SecurityLink to="two-factor" label="Turn on two-step sign-in">
+            Turn on
+          </SecurityLink>
+        )}
+      </SecurityRow>
+      <SecurityRow
+        title="Passkeys"
+        value={passkeys ? plural(passkeys, "passkey", "passkeys") : "None yet"}
+      >
+        {passkeys ? (
+          <SecurityLink to="passkeys" label="Manage passkeys">
+            Manage
+          </SecurityLink>
+        ) : (
+          <SecurityLink to="passkeys" label="Add a passkey">
+            Add a passkey
+          </SecurityLink>
+        )}
+      </SecurityRow>
+      <SignOutOfSessions loaderData={loaderData} />
+    </ul>
   );
 }
 
@@ -483,35 +552,34 @@ async function signOutOfSessionsAction({ request, userId }: ProfileActionArgs) {
   return { status: "success" } as const;
 }
 
-function SignOutOfSessions({ loaderData }: { loaderData: Route.ComponentProps["loaderData"] }) {
+function SignOutOfSessions({ loaderData }: { loaderData: LoaderData }) {
   const dc = useDoubleCheck();
 
   const fetcher = useFetcher<typeof signOutOfSessionsAction>();
   const otherSessionsCount = loaderData.user._count.sessions - 1;
+  if (otherSessionsCount < 1) {
+    return <SecurityRow title="Other sessions" value="This is your only session" />;
+  }
   return (
-    <div>
-      {otherSessionsCount ? (
-        <fetcher.Form method="POST">
-          <StatusButton
-            {...dc.getButtonProps({
-              type: "submit",
-              name: "intent",
-              value: signOutOfSessionsActionIntent,
-            })}
-            variant={dc.doubleCheck ? "destructive" : "default"}
-            status={fetcher.state !== "idle" ? "pending" : (fetcher.data?.status ?? "idle")}
-          >
-            <Icon name="avatar">
-              {dc.doubleCheck
-                ? `Are you sure?`
-                : `Sign out of ${otherSessionsCount} other sessions`}
-            </Icon>
-          </StatusButton>
-        </fetcher.Form>
-      ) : (
-        <Icon name="avatar">This is your only session</Icon>
-      )}
-    </div>
+    <SecurityRow
+      title="Other sessions"
+      value={`Signed in on ${plural(otherSessionsCount, "other device", "other devices")}`}
+    >
+      <fetcher.Form method="POST">
+        <StatusButton
+          {...dc.getButtonProps({
+            type: "submit",
+            name: "intent",
+            value: signOutOfSessionsActionIntent,
+          })}
+          variant={dc.doubleCheck ? "destructive" : "outline"}
+          className="whitespace-nowrap"
+          status={fetcher.state !== "idle" ? "pending" : (fetcher.data?.status ?? "idle")}
+        >
+          {dc.doubleCheck ? "Are you sure?" : "Sign out other devices"}
+        </StatusButton>
+      </fetcher.Form>
+    </SecurityRow>
   );
 }
 
@@ -527,25 +595,43 @@ async function deleteDataAction({ request, userId }: ProfileActionArgs) {
   });
 }
 
-function DeleteData() {
-  const dc = useDoubleCheck();
-
+/** Radix AlertDialog focuses Cancel on open and returns focus to the trigger on close. */
+function DeleteAccount() {
   const fetcher = useFetcher<typeof deleteDataAction>();
   return (
-    <div>
-      <fetcher.Form method="POST">
-        <StatusButton
-          {...dc.getButtonProps({
-            type: "submit",
-            name: "intent",
-            value: deleteDataActionIntent,
-          })}
-          variant={dc.doubleCheck ? "destructive" : "default"}
-          status={fetcher.state !== "idle" ? "pending" : "idle"}
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button
+          variant="outline"
+          className="border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive whitespace-nowrap"
         >
-          <Icon name="trash">{dc.doubleCheck ? `Are you sure?` : `Delete all your data`}</Icon>
-        </StatusButton>
-      </fetcher.Form>
-    </div>
+          Delete account…
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete your account?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This deletes your profile, playlists, library and settings, and signs you out on every
+            device. It can't be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <fetcher.Form method="POST">
+          <AlertDialogFooter>
+            <AlertDialogCancel className="whitespace-nowrap">Cancel</AlertDialogCancel>
+            <StatusButton
+              type="submit"
+              name="intent"
+              value={deleteDataActionIntent}
+              variant="destructive"
+              className="whitespace-nowrap"
+              status={fetcher.state !== "idle" ? "pending" : "idle"}
+            >
+              Delete account
+            </StatusButton>
+          </AlertDialogFooter>
+        </fetcher.Form>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

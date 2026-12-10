@@ -16,7 +16,11 @@ export const BreadcrumbHandle = z.object({
 });
 export type BreadcrumbHandle = z.infer<typeof BreadcrumbHandle>;
 
-export function Breadcrumbs() {
+/** A crumb no route owns, such as the owner's name before "Settings". */
+type LeadingCrumb = { to: string; label: React.ReactNode };
+const NO_LEADING: LeadingCrumb[] = [];
+
+export function Breadcrumbs({ leading = NO_LEADING }: { leading?: LeadingCrumb[] } = {}) {
   const matches = useMatches();
   const breadcrumbs = matches
     .map((m) => {
@@ -34,14 +38,22 @@ export function Breadcrumbs() {
     })
     .filter(Boolean);
 
-  if (breadcrumbs.length === 0) return null;
+  if (breadcrumbs.length === 0 && leading.length === 0) return null;
 
   return (
     <Breadcrumb className="mb-6">
       <BreadcrumbList>
+        {leading.map((crumb, i) => (
+          <BreadcrumbItem key={`leading-${crumb.to}`}>
+            {i > 0 && <BreadcrumbSeparator />}
+            <BreadcrumbLink asChild>
+              <Link to={crumb.to}>{crumb.label}</Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+        ))}
         {breadcrumbs.map((breadcrumb, i, arr) => (
           <BreadcrumbItem key={breadcrumb.key}>
-            {i > 0 && <BreadcrumbSeparator />}
+            {(i > 0 || leading.length > 0) && <BreadcrumbSeparator />}
             {i === arr.length - 1 ? (
               <BreadcrumbPage>{breadcrumb.content}</BreadcrumbPage>
             ) : (

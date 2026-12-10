@@ -5,7 +5,7 @@ import { type VerificationTypes } from "#app/routes/_auth+/verify.shared.ts";
 import { type BreadcrumbHandle } from "./profile.tsx";
 
 export const handle: BreadcrumbHandle & SEOHandle = {
-  breadcrumb: <Icon name="lock-closed">2FA</Icon>,
+  breadcrumb: <Icon name="lock-closed">Two-step sign-in</Icon>,
   getSitemapEntries: () => null,
 };
 
