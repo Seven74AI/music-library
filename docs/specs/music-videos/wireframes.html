@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Music videos wireframes</title>
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --fg: #0f172a;
+        --muted: #64748b;
+        --line: #cbd5e1;
+        --card: #fff;
+        --indigo: #4f46e5;
+        --dark: #0f172a;
+        --slate: #e2e8f0;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b1220;
+          --fg: #e2e8f0;
+          --muted: #94a3b8;
+          --line: #334155;
+          --card: #111a2e;
+          --slate: #1e293b;
+          --indigo: #818cf8;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px 64px;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+      }
+      h1 {
+        font-size: 24px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 40px 0 4px;
+      }
+      p.note {
+        color: var(--muted);
+        margin: 0 0 16px;
+        max-width: 70ch;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        align-items: flex-start;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 8px;
+        max-width: 340px;
+      }
+      .phone {
+        width: 300px;
+        border: 2px solid var(--line);
+        border-radius: 28px;
+        background: var(--card);
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .desk {
+        width: min(100%, 640px);
+        border: 2px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .box {
+        border: 1px dashed var(--line);
+        border-radius: 8px;
+        padding: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .cover {
+        background: var(--slate);
+        border-radius: 12px;
+        display: grid;
+        place-items: center;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .sq {
+        aspect-ratio: 1/1;
+      }
+      .frame {
+        aspect-ratio: 16/9;
+        background: #000;
+        border-radius: 14px;
+        position: relative;
+        color: #fff;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        overflow: hidden;
+      }
+      .frame .mini {
+        width: 38%;
+        aspect-ratio: 1/1;
+        background: #334155;
+        border-radius: 6px;
+        display: grid;
+        place-items: center;
+      }
+      .play {
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        background: var(--indigo);
+        display: grid;
+        place-items: center;
+        color: #fff;
+        font-size: 16px;
+      }
+      .pill {
+        position: absolute;
+        background: rgba(0, 0, 0, 0.7);
+        color: #fff;
+        border-radius: 999px;
+        padding: 6px 10px;
+        font-size: 11px;
+      }
+      .tr {
+        top: 8px;
+        right: 8px;
+      }
+      .br {
+        bottom: 8px;
+        right: 8px;
+      }
+      .bl {
+        bottom: 8px;
+        left: 8px;
+      }
+      .tl {
+        top: 8px;
+        left: 8px;
+      }
+      .btn {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 12px;
+        display: inline-block;
+      }
+      .btn.pri {
+        background: var(--indigo);
+        color: #fff;
+        border-color: transparent;
+      }
+      .btn.red {
+        border-color: #dc2626;
+        color: #dc2626;
+      }
+      .seg {
+        display: inline-flex;
+        background: var(--slate);
+        border-radius: 999px;
+        padding: 3px;
+        font-size: 12px;
+      }
+      .seg span {
+        padding: 5px 12px;
+        border-radius: 999px;
+      }
+      .seg .on {
+        background: var(--card);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+      }
+      .bar {
+        height: 4px;
+        background: var(--slate);
+        border-radius: 2px;
+        position: relative;
+      }
+      .bar i {
+        position: absolute;
+        inset: 0 60% 0 0;
+        background: var(--indigo);
+        border-radius: 2px;
+      }
+      .flex {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .grow {
+        flex: 1;
+      }
+      .center {
+        justify-content: center;
+        text-align: center;
+      }
+      .title {
+        font-weight: 800;
+        font-size: 16px;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: 1fr 180px;
+        gap: 12px;
+      }
+      .view {
+        background: #000;
+        color: #fff;
+        border-radius: 12px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: min(100%, 520px);
+        aspect-ratio: 16/10;
+        justify-content: space-between;
+      }
+      .view .seg {
+        background: rgba(255, 255, 255, 0.15);
+      }
+      .view .seg .on {
+        background: #fff;
+        color: #000;
+      }
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        background: var(--slate);
+        border-radius: 8px;
+        padding: 3px;
+        font-size: 12px;
+        text-align: center;
+      }
+      .tabs span {
+        padding: 5px 2px;
+        border-radius: 6px;
+      }
+      .tabs .on {
+        background: var(--card);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Music videos: wireframes</h1>
+    <p class="note">
+      Lo-fi placement only. EXPERIENCE.md in this folder is the contract and wins on any difference.
+      Boxes show order and position, not final styling.
+    </p>
+
+    <h2>1. Track detail: the Video section</h2>
+    <div class="row">
+      <figure>
+        <div class="phone">
+          <div class="cover sq" style="width: 55%; margin: 0 auto">cover</div>
+          <div class="center">
+            <div class="title">Track title</div>
+            <div class="muted">Artist · Album</div>
+          </div>
+          <div class="flex">
+            <span class="btn pri grow center">Play</span><span class="btn">+</span
+            ><span class="btn">⋯</span>
+          </div>
+          <div class="title" style="font-size: 14px">Video</div>
+          <div class="frame">
+            <div class="mini"><div class="play">▶</div></div>
+            <span class="pill bl">Watch video</span>
+          </div>
+          <div class="box">Your history</div>
+          <div class="box">Available as</div>
+          <div class="box">Lyrics …</div>
+        </div>
+        <figcaption>
+          Phone, before watching: Video sits right under the action row. Poster = the cover in a
+          16:9 frame with a play button.
+        </figcaption>
+      </figure>
+
+      <figure>
+        <div class="phone">
+          <div class="box">header + action row</div>
+          <div class="title" style="font-size: 14px">Video</div>
+          <div class="frame">
+            picture (tap = pause)<span class="pill tr">× Close video</span
+            ><span class="pill br">⤢ Full screen</span>
+          </div>
+          <div class="flex">
+            <span class="muted">Sound</span
+            ><span class="seg"><span class="on">Track</span><span>Video</span></span>
+          </div>
+          <div class="box">Your history</div>
+          <div class="box" style="background: var(--dark); color: #fff">
+            mini player (never shows video)
+          </div>
+        </div>
+        <figcaption>
+          Phone, watching: picture in the same frame; the sound switch under it.
+        </figcaption>
+      </figure>
+
+      <figure>
+        <div class="desk">
+          <div class="flex">
+            <div class="cover sq" style="width: 110px">cover</div>
+            <div class="grow">
+              <div class="title">Track title</div>
+              <div class="muted">Artist · Album</div>
+              <div class="flex" style="margin-top: 8px">
+                <span class="btn pri">Play</span><span class="btn">Add</span
+                ><span class="btn">⋯</span>
+              </div>
+            </div>
+          </div>
+          <div class="cols">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <div class="title" style="font-size: 14px">Video</div>
+              <div class="frame">
+                <div class="mini"><div class="play">▶</div></div>
+              </div>
+              <div class="box">Lyrics</div>
+              <div class="box">More from …</div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <div class="box">Your history</div>
+              <div class="box">Release</div>
+              <div class="box">File info</div>
+            </div>
+          </div>
+          <div class="box flex">
+            desktop bar: cover · title · ◀ ▶ ▶▶ · progress ·
+            <span class="btn">▣ Watch video</span> · volume · ×
+          </div>
+        </div>
+        <figcaption>
+          Desktop: Video is first in the main column; the rail is unchanged. The bar gains one Watch
+          video button when the current track has a video.
+        </figcaption>
+      </figure>
+    </div>
+
+    <h2>2. Full player sheet (phone)</h2>
+    <div class="row">
+      <figure>
+        <div class="phone">
+          <div class="center muted">▬</div>
+          <div class="cover sq" style="width: 70%; margin: 0 auto; position: relative">
+            cover + record disc<span class="pill br">▣ Watch video</span>
+          </div>
+          <div class="center">
+            <div class="title">Track title</div>
+            <div class="muted">Artist</div>
+          </div>
+          <div class="bar"><i></i></div>
+          <div class="flex center">
+            <span class="btn">◀◀</span><span class="play">▶</span><span class="btn">▶▶</span>
+          </div>
+        </div>
+        <figcaption>
+          Has a video, not watching: a Watch video pill on the cover. Nothing has loaded.
+        </figcaption>
+      </figure>
+
+      <figure>
+        <div class="phone">
+          <div class="center muted">▬</div>
+          <div class="frame">
+            picture<span class="pill tr">× Show cover</span
+            ><span class="pill br">⤢ Full screen</span>
+          </div>
+          <div class="flex center">
+            <span class="muted">Sound</span
+            ><span class="seg"><span class="on">Track</span><span>Video</span></span>
+          </div>
+          <div class="center">
+            <div class="title">Track title</div>
+            <div class="muted">Artist</div>
+          </div>
+          <div class="bar"><i></i></div>
+          <div class="flex center">
+            <span class="btn">◀◀</span><span class="play">❚❚</span><span class="btn">▶▶</span>
+          </div>
+        </div>
+        <figcaption>Watching: the frame replaces the cover stage; the disc is hidden.</figcaption>
+      </figure>
+
+      <figure>
+        <div class="phone">
+          <div class="center muted">▬</div>
+          <div class="frame">
+            <div style="text-align: center">
+              <div>Couldn't load the video.</div>
+              <span class="btn" style="margin-top: 8px; color: #fff">Try again</span>
+            </div>
+          </div>
+          <div class="center">
+            <div class="title">Track title</div>
+            <div class="muted">Artist</div>
+          </div>
+          <div class="bar"><i></i></div>
+          <div class="flex center">
+            <span class="btn">◀◀</span><span class="play">❚❚</span><span class="btn">▶▶</span>
+          </div>
+        </div>
+        <figcaption>
+          Failed: message and Try again inside the frame; no sound switch; the song plays on.
+        </figcaption>
+      </figure>
+    </div>
+
+    <h2>3. Video view (full window)</h2>
+    <div class="row">
+      <figure>
+        <div class="view">
+          <div class="flex">
+            <div class="grow">
+              <div class="title">Track title</div>
+              <div style="opacity: 0.7; font-size: 12px">Artist</div>
+            </div>
+            <span class="btn" style="color: #fff">× Close</span>
+          </div>
+          <div class="center" style="opacity: 0.6; text-align: center">
+            picture, letterboxed<br />(tap shows or hides the controls)
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <div class="flex">
+              <span style="font-size: 11px">1:04</span>
+              <div class="bar grow"><i></i></div>
+              <span style="font-size: 11px">2:48</span>
+            </div>
+            <div class="flex">
+              <span class="grow"></span><span class="btn" style="color: #fff">◀◀</span
+              ><span class="play">❚❚</span><span class="btn" style="color: #fff">▶▶</span
+              ><span class="grow"></span><span style="font-size: 11px">Sound</span
+              ><span class="seg"><span class="on">Track</span><span>Video</span></span>
+            </div>
+          </div>
+        </div>
+        <figcaption>
+          A modal dialog over the whole window, not the browser's fullscreen. Closes with Close,
+          Escape or back; closing never stops the song. On narrow windows the sound switch takes its
+          own row above the seek bar.
+        </figcaption>
+      </figure>
+    </div>
+
+    <h2>4. Track editor: Video tab</h2>
+    <div class="row">
+      <figure>
+        <div class="desk" style="width: min(100%, 460px)">
+          <div class="tabs">
+            <span>Basic</span><span>Extended</span><span class="on">Video</span><span>History</span
+            ><span>Notes</span>
+          </div>
+          <div>No video yet.</div>
+          <div class="title" style="font-size: 14px">Add a video</div>
+          <div class="box"><span class="btn">Use this track's YouTube video</span></div>
+          <div class="box">
+            <div>Upload a file</div>
+            <span class="btn">Choose file</span> <span class="muted">Up to 500 MB.</span>
+          </div>
+          <div class="box">
+            <div>YouTube link</div>
+            <div class="flex">
+              <span class="btn grow">https://…</span><span class="btn">Attach</span>
+            </div>
+          </div>
+        </div>
+        <figcaption>
+          None. The first row exists only when the track has a usable YouTube link.
+        </figcaption>
+      </figure>
+
+      <figure>
+        <div class="desk" style="width: min(100%, 460px)">
+          <div class="tabs">
+            <span>Basic</span><span>Extended</span><span class="on">Video</span><span>History</span
+            ><span>Notes</span>
+          </div>
+          <div class="flex">
+            <div class="grow">
+              <div>Video attached</div>
+              <div class="muted">MP4 · 48.2 MB</div>
+            </div>
+            <span class="btn red">Remove video</span>
+          </div>
+          <div class="title" style="font-size: 14px">Replace video</div>
+          <div class="muted">The current video stays until the new one is ready.</div>
+          <div class="box" style="opacity: 0.5">
+            <span class="btn">Use this track's YouTube video</span>
+          </div>
+          <div class="box">
+            <div>Upload a file</div>
+            <div class="flex">
+              <div class="bar grow"><i></i></div>
+              <span class="muted">Uploading… 40%</span><span class="btn">Cancel</span>
+            </div>
+          </div>
+          <div class="box" style="opacity: 0.5"><div>YouTube link</div></div>
+        </div>
+        <figcaption>
+          Attached, with an upload running: progress sits in the row used; the other rows and Remove
+          are disabled.
+        </figcaption>
+      </figure>
+
+      <figure>
+        <div class="desk" style="width: min(100%, 320px)">
+          <div class="title">Remove this video?</div>
+          <div class="muted">“Track title” will have no video. This can't be undone.</div>
+          <div class="flex" style="justify-content: flex-end">
+            <span class="btn">Cancel</span><span class="btn red">Remove video</span>
+          </div>
+        </div>
+        <figcaption>Remove confirmation. Focus starts on Cancel.</figcaption>
+      </figure>
+    </div>
+  </body>
+</html>
