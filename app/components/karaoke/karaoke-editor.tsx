@@ -493,10 +493,15 @@ export function KaraokeEditor({
     seekAudio(start);
     setRangeId((n) => n + 1);
     if (audio.paused) {
+      // A play that fails leaves no range behind for a later play to inherit.
+      const endRange = () => {
+        rangeRef.current = null;
+      };
       try {
-        void Promise.resolve(audio.play()).catch(() => {});
+        void Promise.resolve(audio.play()).catch(endRange);
       } catch {
         // No playable source yet.
+        endRange();
       }
     }
   }
@@ -684,7 +689,15 @@ export function KaraokeEditor({
     if (!line) return;
     const rect = line.getBoundingClientRect();
     const playerBottom = Math.max(0, playerRef.current?.getBoundingClientRect().bottom ?? 0);
-    const delta = linesFollowScroll(rect.top, rect.bottom, playerBottom, window.innerHeight);
+    // Fixed bottom chrome (phone nav, mini player) is the root's scroll-padding-bottom.
+    const bottomChrome =
+      Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
+    const delta = linesFollowScroll(
+      rect.top,
+      rect.bottom,
+      playerBottom,
+      window.innerHeight - bottomChrome,
+    );
     if (delta !== null) window.scrollTo({ top: window.scrollY + delta });
   }, [playing, playingLine]);
 
@@ -694,11 +707,22 @@ export function KaraokeEditor({
     const pause = () => {
       followPausedRef.current = true;
     };
+    const inDialog = (target: EventTarget | null) =>
+      target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]') !== null;
     const onWheel = (e: WheelEvent) => {
-      if (e.deltaY !== 0) pause();
+      if (e.deltaY !== 0 && !inDialog(e.target)) pause();
+    };
+    // A touch drag on the pinned player (timeline blocks) edits; it does not scroll the page.
+    const onTouchMove = (e: TouchEvent) => {
+      const target = e.target;
+      if (inDialog(target)) return;
+      if (target instanceof Node && playerRef.current?.contains(target)) return;
+      pause();
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!HAND_SCROLL_KEYS.has(e.key)) return;
+      // ↑/↓ scroll the page only when no word is selected (otherwise they move by line).
+      const arrowScroll = (e.key === "ArrowUp" || e.key === "ArrowDown") && !selectedRef.current;
+      if (!HAND_SCROLL_KEYS.has(e.key) && !arrowScroll) return;
       const target = e.target;
       if (target instanceof Element && target.closest(NO_SHORTCUT_TARGETS)) return;
       pause();
@@ -708,12 +732,12 @@ export function KaraokeEditor({
       if (e.target === document.documentElement) pause();
     };
     window.addEventListener("wheel", onWheel, { passive: true });
-    window.addEventListener("touchmove", pause, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("pointerdown", onPointerDown);
     return () => {
       window.removeEventListener("wheel", onWheel);
-      window.removeEventListener("touchmove", pause);
+      window.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pointerdown", onPointerDown);
     };
@@ -1067,6 +1091,14 @@ export function KaraokeEditor({
                   // A new play resumes Lines follow after a hand scroll.
                   followPausedRef.current = false;
                   setPlaying(true);
+                }}
+                onSeeking={(e) => {
+                  // A seek from the native controls ends a Play line range; the range's
+                  // own seeks land on its start and keep it.
+                  const range = rangeRef.current;
+                  if (range && Math.abs(e.currentTarget.currentTime - range.start) > 0.01) {
+                    rangeRef.current = null;
+                  }
                 }}
                 onPause={() => {
                   rangeRef.current = null;

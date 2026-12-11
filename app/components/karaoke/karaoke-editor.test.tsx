@@ -1575,6 +1575,15 @@ test("while playing, Lines marks the playing word and line and follows them belo
   expect(playingChips()).toEqual([]);
   expect(screen.queryByTestId("playing-line-marker")).toBeNull();
 
+  // A touch drag on the pinned player (timeline editing) is not a hand scroll of the page.
+  fireEvent.touchMove(screen.getByRole("img", { name: "Waveform timeline" }));
+  scroll.mockClear();
+  clock.now = 1.2;
+  fireEvent.timeUpdate(audio);
+  await waitFor(() => expect(scroll).toHaveBeenCalledWith({ top: 900 - 208 }));
+  clock.now = 2.5;
+  fireEvent.timeUpdate(audio);
+
   // A hand scroll pauses following: line 2 starts playing, nothing scrolls.
   scroll.mockClear();
   fireEvent.wheel(window, { deltaY: 120 });
@@ -1673,6 +1682,44 @@ test("Play line and L play one line then pause; Shift+L loops it until the edito
   fireEvent.timeUpdate(audio);
   expect(clock.seeks.slice(seeks)).toEqual([3, 3]);
   expect(calls(pause)).toBe(2);
+});
+
+test("a seek from the audio controls or a failed play ends a Play line range", async () => {
+  const user = userEvent.setup();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  const calls = (spy: typeof play | typeof pause) =>
+    spy.mock.contexts.filter((c) => c === audio).length;
+  const clock = audioClock(audio, 0);
+
+  // Shift+L on line 1, then the native scrubber jumps elsewhere: the loop is gone.
+  await selectWord(user, "1.1");
+  press("L", { shiftKey: true });
+  clock.paused = false;
+  fireEvent.play(audio);
+  fireEvent.seeking(audio); // the range's own seek (to 1) keeps it
+  clock.now = 2.6;
+  fireEvent.seeking(audio);
+  const seeks = clock.seeks.length;
+  clock.now = 3.6;
+  fireEvent.timeUpdate(audio);
+  expect(clock.seeks.length).toBe(seeks);
+  expect(calls(pause)).toBe(0);
+  clock.paused = true;
+  fireEvent.pause(audio);
+
+  // A play that fails leaves no range for a later play to stop at.
+  play.mockRejectedValueOnce(new Error("no source"));
+  press("l");
+  await waitFor(() => expect(calls(play)).toBe(2));
+  await Promise.resolve();
+  clock.paused = false;
+  fireEvent.play(audio);
+  clock.now = 2.5;
+  fireEvent.timeUpdate(audio);
+  expect(calls(pause)).toBe(0);
 });
 
 test("↑/↓ select the first word of the previous / next line, skipping empty lines; the typing guard applies", async () => {
