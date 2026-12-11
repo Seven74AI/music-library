@@ -514,6 +514,46 @@ test("removed while heard: track sound resumes at once, the recheck drops the sh
   expect(seam.sessions[0]!.release).toHaveBeenCalledTimes(1);
 });
 
+test("removed while the video view stays open: opening the sheet shows the cover, not a failed frame", async () => {
+  const user = userEvent.setup();
+  const { clock, audio } = makeAudioClock();
+  clock.time = 42;
+  const t1 = makeTrack("t1", "Midnight City");
+  const { harness } = renderApp({ current: t1, audio, detailTrack: t1 });
+  const section = screen.getByRole("heading", { name: "Video" }).parentElement!;
+  await user.click(
+    within(section).getByRole("button", { name: "Watch the video for Midnight City" }),
+  );
+  const video = createdVideos[0]!;
+  act(() => loadMetadata(video, 300));
+  act(() => loadData(video));
+  await user.click(within(section).getByRole("button", { name: "Full screen" }));
+  const view = await screen.findByRole("dialog", { name: "Video: Midnight City" });
+
+  // A curator removed the video: the next presence answer says so.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ hasVideo: false })),
+  );
+  act(() => {
+    video.dispatchEvent(new Event("error"));
+  });
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "This track's video was removed." }),
+    ),
+  );
+  expect(screen.getByRole("dialog", { name: "Video: Midnight City" })).toBe(view);
+
+  act(() => harness.setSheetOpen(true));
+  const sheet = await screen.findByTestId("player-now-playing-sheet");
+  await act(async () => {});
+  expect(within(sheet).queryByTestId("full-player-video")).toBeNull();
+  expect(within(sheet).queryByText("Couldn't load the video.")).toBeNull();
+  expect(within(sheet).queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(within(sheet).queryByRole("button", { name: "Watch video" })).toBeNull();
+});
+
 test("a failure whose recheck still finds a video keeps the normal failed state (replaced, or unknown)", async () => {
   const user = userEvent.setup();
   const { clock, audio } = makeAudioClock();

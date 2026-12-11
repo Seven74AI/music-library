@@ -155,6 +155,10 @@ test("YouTube link: refused on the field before any request, then fetched, proce
     url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
   });
   expect(screen.getByText("Getting the video from YouTube…")).toBeInTheDocument();
+  // No known amount: the bar is indeterminate, not stuck at 0%.
+  const working = screen.getByRole("progressbar", { name: "Working" });
+  expect(working).toHaveAttribute("data-state", "indeterminate");
+  expect(working).not.toHaveAttribute("aria-valuenow");
   // While it runs the other ways are disabled.
   expect(screen.getByRole("button", { name: "Choose file" })).toBeDisabled();
   await act(async () => {

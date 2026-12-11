@@ -235,6 +235,7 @@
   --animate-slide-left: slide-left 0.3s ease-out;
   --animate-slide-top: slide-top 0.3s ease-out;
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
+  --animate-progress-indeterminate: progress-indeterminate 1.4s ease-in-out infinite;
 
   @keyframes roll-reveal {
     from {
@@ -269,6 +270,16 @@
     to {
       transform: translateY(0px);
       opacity: 1;
+    }
+  }
+
+  @keyframes progress-indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+
+    to {
+      transform: translateX(300%);
     }
   }
 

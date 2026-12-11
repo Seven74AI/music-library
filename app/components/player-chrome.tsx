@@ -304,7 +304,8 @@ function PlayerNowPlayingSheet({
     if (!open) trackVideo.close("player-sheet");
     else if (
       // Watching this track elsewhere (Track detail): the picture moves into the sheet (MV-3).
-      trackVideo.session?.trackId === track.id ||
+      // A session whose video was removed (MV-21) stays on the cover.
+      (trackVideo.session?.trackId === track.id && trackVideo.session.hasVideo) ||
       (rememberedWatchTrackId === track.id && videoPresence.hasVideo)
     ) {
       trackVideo.open(track.id, "player-sheet");

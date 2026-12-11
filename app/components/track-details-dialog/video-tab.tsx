@@ -404,7 +404,7 @@ export function VideoTab({
     }
     return (
       <div className="space-y-2" role="status">
-        <Progress className="h-2" aria-label="Working" />
+        <Progress value={null} className="h-2" aria-label="Working" />
         <p className="text-sm text-muted-foreground">
           {running.phase === "fetching" ? "Getting the video from YouTube…" : "Processing video…"}
         </p>
