@@ -137,26 +137,29 @@ Header artwork is `alt=""`: the title sits beside it as the `<h1>`. Queue confir
 
 1. Action row (in the header)
 2. Your history
-3. Available-as badges
-4. Lyrics
-5. Release, then Credits & tags
-6. More from {album or artist}
-7. In your playlists
-8. File info
-9. Curator block (curators only), always last
+3. Video (only when the track has a music video)
+4. Available-as badges
+5. Lyrics
+6. Release, then Credits & tags
+7. More from {album or artist}
+8. In your playlists
+9. File info
+10. Curator block (curators only), always last
 
 **Desktop (≥ 768 px)**, two columns below the header (`md:grid-cols-[1fr_340px]`):
 
 | Main column (flexible)        | Fact rail (340 px)           |
 | ----------------------------- | ---------------------------- |
-| Lyrics                        | Your history                 |
-| More from {album or artist}   | Release, then Credits & tags |
-| Curator block (curators only) | In your playlists            |
-|                               | File info                    |
+| Video (when there is one)     | Your history                 |
+| Lyrics                        | Release, then Credits & tags |
+| More from {album or artist}   | In your playlists            |
+| Curator block (curators only) | File info                    |
 
 The rail is not rendered when it has no sections. Keyboard focus covers the whole main column, then the whole rail, never alternating. On mobile it follows the stacked order. The rail sections render twice (main column below 768 px, rail from 768 px) with the hidden copy removed by `display: none`; never reorder focusable content with CSS `order`, and never pick the column or section layout with JavaScript viewport checks.
 
 **Your history.** The signed-in listener's own history with the track, never anyone else's: a `<dl>` of facts in two columns (also on mobile). Plays counts completed plays (`play_completed`, [ADR-043](../decisions/043-profile-stats-privacy.md)) and reads "{n} plays", "1 play" or "Not played yet", never "0 plays". Added (library entry date) shows only while the track is in the library, Last played (relative time) only after a play, and Playlists ("In {n} playlists" / "In 1 playlist") only when one of the listener's playlists holds the track. Neutral text, no indigo. It is the first rail section on desktop and the first section under the header on mobile.
+
+**Video.** Only when the track has a music video, the listener can play the track, and the device is online; otherwise there is no section and the page looks as it always has. Headed "Video", it holds one 16:9 video frame at the section's full width with `{rounded.cover-lg}` corners. It is main-column content (rendered once) and the header cover stays the track's cover. The frame starts on the poster (the cover at full height over a blurred, dimmed copy) with a 64 px play button and the visible label "Watch video"; the whole frame is one button, "Watch the video for {title}". Pressing it does what Play does when the track is not current (plays it from the start with this page's context), resumes a paused current track, and leaves a playing one alone; the picture then joins at the track's position in the same frame. While watching, tapping the picture pauses or resumes ("Pause {title}" / "Play {title}"), **Close video** (×, top right) goes back to the poster and **Full screen** (bottom right, only once the track is current) opens the video view. While loading the poster stays under a ring spinner ("Loading video…" for screen readers); a failure reads "Couldn't load the video." with Try again, and the song plays on. When another track becomes current, the frame returns to the poster. The loading skeleton has no video block. See [music-videos.md](../music-videos.md).
 
 **Lyrics.** Lyrics of six lines or fewer show in full. Longer lyrics show their first six lines with a decorative fade over the last one, then a real `<button>` "Show all lyrics" (`aria-expanded`, `aria-controls` naming the lyrics text) that shows the full text in place; it then reads "Show less" and collapses them again. Line breaks are kept. Nothing in the section scrolls by itself: the page scroll is the only way the lyrics move. Expanding is instant, never a height animation. No lyrics, no section.
 

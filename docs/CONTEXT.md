@@ -113,6 +113,14 @@ Implementation tickets: [On-Repeat Snapshots #198](https://github.com/mnlamart/m
 
 - **LoopMode** — Controls playback repetition when the spine pointer reaches either end: `'off'` (playback stops when no next/previous track exists), `'all'` (wraps the spine — next from end goes to start, previous from start goes to end), `'one'` (repeats the current track indefinitely — both `resolveNextTrack` and `resolvePreviousTrack` return the current spine position). Up Next is never affected by loop mode; it drains independently.
 
+### Music videos
+
+- **Music video** — The one video a track can hold (`TrackVideoFile`, shared with karaoke). Listeners watch it on Track detail, in the full player sheet and in the video view; it is independent of karaoke. See [music-videos.md](./music-videos.md).
+
+- **Watching** — The listener asked to see the current track's video. Held in memory only (the watch session in `app/features/track-video/watch-session.ts`), never stored. It carries to the next track only while a video is on screen (the sheet showing it, or the video view open).
+
+- **Track sound** — The track's audio is heard and is the only clock; the video is muted and follows it read-only, correcting past 0.3 s of drift. The default (and, until the sound switch ships, the only) sound.
+
 ### Party Room
 
 - **Party Room** — Server-hosted in-person party session: shared live queue, roles, optional guests, one speaker device. Distinct from the personal **Queue Spine** / **Up Next** player. See [ADR-030](./decisions/030-party-room.md).
@@ -416,3 +424,7 @@ Home page redesign decisions (implemented). Route: `app/routes/_marketing+/index
 68. **Seven-day minimum release age** — npm, pnpm, and Dependabot version updates (npm, GitHub Actions, Docker) ignore a release until it is 7 days old. No package is exempt. Security updates and `npm ci` of the existing lockfile are outside the wait. See [ADR-041](./decisions/041-minimum-release-age.md).
 
 69. **Profile stats with per-block privacy** — The public profile shows one Most played section (this month / all time), top artists and totals from `play_completed`, each block individually toggleable by the owner (`ProfilePrivacy`, default public, missing row ⇒ public, hidden blocks omitted server-side). Five switches since [ADR-046](./decisions/046-profile-rework.md): Most played (the whole Most played section), Top artists, Recently played, Playlists, Listening totals. See [ADR-043](./decisions/043-profile-stats-privacy.md).
+
+### Music videos
+
+70. **Music video presence is fetched on demand** — The player chrome asks `GET /resources/track-video-presence?trackId=…` for the current track only (memoized per track for the session, never for lookahead tracks, never persisted; offline means "no video" with no request). Track detail reads `hasVideo` from its own loader. `FullTrack` is not enriched (decision 61), so `PLAYBACK_TRACK_SELECT`, the queue stub and the offline mapping stay as they are. See [music-videos.md](./music-videos.md).

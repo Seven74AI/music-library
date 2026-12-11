@@ -50,6 +50,7 @@ import {
 } from "./player-chrome";
 import { QueueOnlyPlayerBar } from "./queue-only-player-bar";
 import { getPlaybackSource } from "./player-playback-source";
+import { TrackVideoView } from "./track-video/track-video-view";
 
 type Track = FullTrack;
 
@@ -1166,6 +1167,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
       <div className="container mx-auto hidden px-4 py-3 md:block">
         <PlayerDesktopBar {...chromeProps} />
       </div>
+      {/* The video view: rendered by the chrome so its controls are the player's own (AD-3). */}
+      <TrackVideoView {...chromeProps} />
 
       {audioElement}
     </div>

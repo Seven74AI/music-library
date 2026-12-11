@@ -52,6 +52,15 @@ Tapping the mini player opens the full player (`FullPlayerSheet` in `app/compone
 - **Play/pause morph** (`PlayPauseMorphButton`): when playback flips, the new icon scales 0.5 to 1 with a slight overshoot (280 ms) and one indigo ring pulses outward (scale 1 to 1.8, fading over 600 ms). Nothing animates on first render; reduced motion swaps the icon at once with no ring.
 - **Progress bar** (`PlayerSeekSlider`, a `role="slider"`, value text "1:04 of 2:48"): drag the thumb (the seek is committed on release), tap a point on the track, or use the keys: arrows +-5 s, Page Up/Down +-30 s, Home/End. The track is 6 px on mobile (4 px at `md`), with an indigo fill, an always-visible 18px thumb on mobile (desktop: hover, focus or drag), a 44px-tall hit area, and elapsed and total time under it. Seeking goes through `seekToTime` in `audio-player.tsx`, the same guarded path as the desktop bar's native range input. Fill and thumb are at least 3:1 against `--progress-track` in both themes.
 
+##### Music videos: presence and watching
+
+A track can hold one music video ([music-videos.md](music-videos.md)). The player only ever plays the track's audio; a video is a muted picture that follows it.
+
+- **Presence**: the full player sheet and the desktop bar ask `GET /resources/track-video-presence?trackId=…` for the current track (`useTrackVideoPresence`, `app/features/track-video/video-presence.client.ts`): one small request per track, memoized for the session, never for lookahead tracks, never persisted. Offline there is no request and no Watch entry. `FullTrack` and the hydration payload carry no video flag (CONTEXT decision 70). Track detail reads `hasVideo` from its own loader.
+- **Watch entries**: a "Watch video" pill on the sheet's cover puts the video in the cover's place (the record disc is hidden; "Show cover" brings it back); the desktop bar has a "Watch video" icon button that opens the video view. The mini player never shows a video.
+- **Watching**: one watch session and one `<video>` element (`TrackVideoProvider`, mounted inside `AudioPlayerProvider`) for every surface. The element is created on the first Watch press and moved, not recreated, between Track detail, the sheet and the video view. It reads `audioElementRef` only and never controls the audio; the video code calls only `playTrack`, `pauseTrack` and `resumeTrack`. No seek is added to the context.
+- **Video view**: a full-window dialog rendered by `AudioPlayer` with the chrome's own seek slider, Previous, Play/Pause and Next (`PlayerChromeProps`), so a seek from it takes the same path as the slider, also on a room speaker. Closing it never pauses, restarts or skips.
+
 #### 3. **Advanced Playback Modes**
 
 **Loop Modes** (3 states, cycles through):
