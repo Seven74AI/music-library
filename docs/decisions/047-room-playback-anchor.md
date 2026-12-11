@@ -12,7 +12,7 @@ Accepted
 
 ## Context
 
-A Party Room shares play state, `currentIndex` and the current track id (ADR-030), but not the position inside the track. No other device can follow the speaker, and the next story of epic #671 needs guests to see what the speaker is playing right now. ADR-030 rejected listen-together clock sync and sample-accurate playback across devices. That stays rejected: guests do not play audio. They only need a position estimate within a few hundred milliseconds.
+A Party Room shares play state, `currentIndex` and the current track id (ADR-030), but not the position inside the track. No other device can follow the speaker, and the next story of epic #671 needs guests to see what the speaker is playing. ADR-030 rejected listen-together clock sync and sample-accurate playback across devices. That stays rejected: guests do not play audio. They only need a position estimate within a few hundred milliseconds.
 
 ## Decision
 
