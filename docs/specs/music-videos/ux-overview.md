@@ -24,7 +24,7 @@ sources:
 
 # Music videos — epic UX
 
-> Where this document says "Needs the owner", lists an open question, or is marked draft, the **Owner decisions** in [README.md](README.md) are the answer and win.
+> Decisions from 2026-12-11 are written into the [contract](ux-contract.md). [README.md](README.md) is the record.
 
 Run summary and router. The contract is [EXPERIENCE.md](ux-contract.md); wireframes are in [wireframes.html](wireframes.html). The contract wins over the wireframes, and the system spines win over both.
 
@@ -38,14 +38,14 @@ Run summary and router. The contract is [EXPERIENCE.md](ux-contract.md); wirefra
 - [Microcopy and accessibility](#microcopy-and-accessibility)
 - [Mockups and visual references](#mockups-and-visual-references)
 - [System impact and deferred](#system-impact-and-deferred)
-- [Open questions](#open-questions)
+- [Decided](#decided)
 
 ## Context and inherited system
 
 - Epic: [epic-music-videos.md](https://github.com/Seven74AI/music-library/issues/727), with [build notes](build-notes.md) and [tickets.toml](https://github.com/Seven74AI/music-library/issues/727).
 - Inherited read-only: [DESIGN.md](../../design/DESIGN.md) and [EXPERIENCE.md](../../design/EXPERIENCE.md). No `DESIGN.md` delta in this run: the epic adds no token and no colour.
 - Settled before this run and not reopened: music video is separate from karaoke; one video per track; track sound is the default; the sound choice is per track and not remembered; any signed-in user may watch.
-- This run settles the nine layout, placement, fullscreen, copy and state questions handed over by the product owner. Eight questions belong to the owner and are listed, with options, in [Needs the owner](ux-contract.md#needs-the-owner).
+- This run settles the nine layout, placement, fullscreen, copy and state questions handed over by the product owner. Owner calls O-1 to O-8 were decided on 2026-12-11 and are written into the [contract](ux-contract.md#decided).
 
 ## Screens and IA
 
@@ -53,7 +53,7 @@ No new route. Full table: [Surfaces](ux-contract.md#surfaces).
 
 | Surface                      | Decision                                                                                                                                                                                                  | Covers  | Story |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ----- |
-| Track detail › Video section | Its own section under the action row (phone) / first in the main column (desktop); the cover is untouched. Starts from a poster; pressing it plays the track. [Track detail](ux-contract.md#track-detail) | R7, R10 | 1     |
+| Track detail › Video section | On a phone, after Your history, which stays first. From 768 px, first in the main column. The cover is untouched. Starts from a poster; pressing it plays the track. [Track detail](ux-contract.md#track-detail) | R7, R10 | 1     |
 | Full player sheet            | Watch video pill on the cover; the video then takes the cover's place. [Now playing](ux-contract.md#now-playing)                                                                                          | R8      | 1     |
 | Mini player                  | Never a video.                                                                                                                                                                                            | R8      | 1     |
 | Desktop bar                  | One Watch video button that opens the video view; no picture in the bar.                                                                                                                                  | R8, R9  | 1     |
@@ -72,7 +72,7 @@ Three flows in [Key flows](ux-contract.md#key-flows): watch from Track detail (R
 - Video shorter than the track: [Video shorter than the track](ux-contract.md#video-shorter-than-the-track).
 - Removed or replaced mid-watch: [Removed or replaced while watching](ux-contract.md#removed-or-replaced-while-watching).
 - Curator failures and progress: [Track editor — Video tab](ux-contract.md#track-editor--video-tab).
-- Offline and permission (cannot play / no audio) are owner questions O-4 and O-5.
+- Offline, and a track the listener cannot play or that has no audio, are decided in [States](ux-contract.md#states) and [Track detail](ux-contract.md#track-detail).
 
 ## Component and visual deltas
 
@@ -97,12 +97,12 @@ Three epic-local patterns, all built from inherited tokens:
 
 To fold into `docs/design/EXPERIENCE.md` by the stories (build notes already list that file):
 
-- Track detail: add the Video section; on mobile it now precedes Your history (the line "the first section under the header on mobile" changes); "There is no Video badge" stays true.
+- Track detail: add the Video section after Your history on a phone, so Your history stays first; from 768 px the Video section is first in the main column. "There is no Video badge" stays true.
 - Component Patterns: add Video frame, Video view and Sound switch. Stacking rule: the video view is a dialog that may sit above the full player sheet.
 - State Patterns: add the video rows.
 
 Deferred past this epic: browser fullscreen on desktop as an extra; picture-in-picture and casting; a time-offset control for videos that do not start with the track; captions; a data-saver setting; a video thumbnail in the track editor.
 
-## Open questions
+## Decided
 
-None for UX. Eight questions need the owner before the stories they block are ready: O-1 to O-8 in [Needs the owner](ux-contract.md#needs-the-owner). Standing assumptions: [Assumptions](ux-contract.md#assumptions).
+Nothing is waiting on the owner. O-1 to O-8 are written into the contract. Standing assumptions: [Assumptions](ux-contract.md#assumptions).

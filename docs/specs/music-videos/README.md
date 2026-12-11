@@ -12,8 +12,9 @@ Design documents for the epic [#727 Music videos on tracks, independent of karao
 
 ## Owner decisions
 
-Decided by the owner on 2026-12-11, after the UX contract and the architecture document were written. Where either of those says "Needs the owner", lists an open question or is marked draft, these are the answer and win.
+Decided by the owner on 2026-12-11. The UX contract and the architecture document state these calls. This list is the record.
 
+- On a phone, Your history stays the first section. The Video section comes after it. From 768 px the Video section stays first in the main column, above Lyrics, and the fact rail is unchanged.
 - stakes are a personal app that ships to production with no deadline; correctness over speed.
 - music video is a separate feature from karaoke. Karaoke keeps working exactly as today: listeners can still add a video inside karaoke and its existing routes get no curator gate. The gate in R6 covers only the track editor's paths.
 - karaoke and music video share the track's one video; there is no second video. The curator gate protects the track editor's paths only; a listener can still replace a track's video through karaoke, and that is accepted.
