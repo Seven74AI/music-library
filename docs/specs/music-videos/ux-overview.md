@@ -12,7 +12,6 @@ sources:
   - https://github.com/Seven74AI/music-library/issues/727
   - ../../design/DESIGN.md
   - ../../design/EXPERIENCE.md
-  - ../../design/audits/2026-12-05-track-detail.md
   - ../../CONTEXT.md
   - ../../karaoke-editor.md
   - ../../AUDIO_PLAYER_AND_QUEUE.md
