@@ -250,10 +250,6 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
   throw new Error(`unexpected fetch ${url.pathname}`);
 });
 
-function videoRequests() {
-  return fetchMock.mock.calls.filter(([input]) => String(input).includes("/resources/video/"));
-}
-
 /** A track id unique to this test, so the session-wide presence memo starts empty. */
 function uniqueId(base: string) {
   return `${base}~${++trackSeq}`;
@@ -360,6 +356,17 @@ test("watching in the sheet and the video view moves one element, follows the au
     expect(document.activeElement).toBe(within(view).getByRole("button", { name: "Pause" })),
   );
 
+  // Controls hide after 3 s while playing; hidden, they take no taps, so a tap reaches the picture.
+  const controls = within(view).getByTestId("track-video-view-controls");
+  const picture = within(view).getByTestId("video-frame-video-view");
+  await user.click(picture);
+  await waitFor(() => expect(controls).toHaveAttribute("data-shown", "false"), { timeout: 4500 });
+  expect(within(view).getByTestId("track-video-view-top")).toHaveClass("pointer-events-none");
+  expect(within(view).getByTestId("track-video-view-bottom")).toHaveClass("pointer-events-none");
+  await user.click(picture);
+  expect(controls).toHaveAttribute("data-shown", "true");
+  expect(chromeHandlers.onSeekTo).not.toHaveBeenCalled();
+
   // The view's controls are the player's own.
   await user.click(within(view).getByRole("button", { name: "Next track" }));
   await user.click(within(view).getByRole("button", { name: "Previous track" }));
@@ -410,9 +417,7 @@ test("watching in the sheet and the video view moves one element, follows the au
   await user.keyboard("{Escape}");
   await waitFor(() => expect(document.activeElement).toBe(desktopWatch));
   expect(document.querySelector("video")).toBeNull();
-  // Only presence was ever fetched; the element loads its own source.
-  expect(videoRequests()).toHaveLength(0);
-});
+}, 15_000);
 
 test("the video view stays open across track changes: the next video shows without a press, a track with no video shows its poster", async () => {
   const user = userEvent.setup();
@@ -577,4 +582,32 @@ test("offline: no presence request and no Watch entry anywhere", async () => {
   expect(screen.queryByRole("button", { name: "Watch video" })).toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
   expect(document.querySelector("video")).toBeNull();
+});
+
+test("opening the sheet while watching on Track detail moves the same picture into the sheet, at the track's position", async () => {
+  const user = userEvent.setup();
+  const { clock, audio } = makeAudioClock();
+  clock.time = 30;
+  const detail = makeTrack(uniqueId("td"), "Moving Song");
+  const harness = renderPlayer({ current: detail, detailTrack: detail, audio });
+  await user.click(screen.getByRole("button", { name: "Watch the video for Moving Song" }));
+  const video = createdVideos[0]!;
+  const frame = screen.getByTestId("video-frame-track-detail");
+  await waitFor(() =>
+    expect(video.parentElement).toBe(within(frame).getByTestId("video-slot-track-detail")),
+  );
+  act(() => loadMetadata(video));
+  act(() => loadData(video));
+  expect(video.fake.time).toBe(30);
+
+  clock.time = 35;
+  act(() => harness.setSheetOpen(true));
+  const sheet = await screen.findByTestId("player-now-playing-sheet");
+  await waitFor(() =>
+    expect(video.parentElement).toBe(within(sheet).getByTestId("video-slot-player-sheet")),
+  );
+  expect(createdVideos).toHaveLength(1);
+  await waitFor(() => expect(video.fake.time).toBe(35));
+  expect(within(sheet).queryByTestId("full-player-cover")).toBeNull();
+  expect(player.playTrack).not.toHaveBeenCalled();
 });

@@ -283,6 +283,9 @@ function PlayerNowPlayingSheet({
     videoSession !== null &&
     videoSession.trackId === track.id &&
     videoSession.surfaces.includes("player-sheet");
+  // While the next track's presence is pending the session still names the previous track: keep
+  // the frame (on its poster) so the sheet does not flash the square cover between two videos.
+  const sheetShowsFrame = videoSession !== null && videoSession.surfaces.includes("player-sheet");
   // Closing the sheet ends its surface but keeps watching for this track: reopening shows the
   // video again. Another current track forgets it unless watching carried over.
   const [rememberedWatchTrackId, setRememberedWatchTrackId] = useState<string | null>(null);
@@ -298,7 +301,11 @@ function PlayerNowPlayingSheet({
     wasOpen.current = open;
     if (!trackVideo || was === open) return;
     if (!open) trackVideo.close("player-sheet");
-    else if (rememberedWatchTrackId === track.id && videoPresence.hasVideo) {
+    else if (
+      // Watching this track elsewhere (Track detail): the picture moves into the sheet (MV-3).
+      trackVideo.session?.trackId === track.id ||
+      (rememberedWatchTrackId === track.id && videoPresence.hasVideo)
+    ) {
       trackVideo.open(track.id, "player-sheet");
     }
   }, [open, trackVideo, rememberedWatchTrackId, track.id, videoPresence.hasVideo]);
@@ -346,7 +353,7 @@ function PlayerNowPlayingSheet({
           if (isSleepTimerMenuTarget(event.target)) event.preventDefault();
         }}
         renderCover={(gestureProps) =>
-          sheetWatching ? (
+          sheetShowsFrame ? (
             // The video takes the cover's place at the sheet's width; the disc is hidden. A swipe
             // down on the frame still closes the sheet.
             <div
@@ -359,7 +366,7 @@ function PlayerNowPlayingSheet({
                 artist={track.artist.name}
                 coverImage={track.coverImage}
                 surface="player-sheet"
-                watching
+                watching={sheetWatching}
                 className="rounded-2xl"
               >
                 <button
@@ -375,16 +382,20 @@ function PlayerNowPlayingSheet({
                 >
                   <Icon name="x-mark" className="size-5" aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  aria-label="Full screen"
-                  title="Full screen"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => trackVideo?.open(track.id, "video-view", event.currentTarget)}
-                  className={cn(frameButtonClass, "absolute right-2 bottom-2")}
-                >
-                  <Icon name="arrows-pointing-out" className="size-5" aria-hidden="true" />
-                </button>
+                {sheetWatching ? (
+                  <button
+                    type="button"
+                    aria-label="Full screen"
+                    title="Full screen"
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) =>
+                      trackVideo?.open(track.id, "video-view", event.currentTarget)
+                    }
+                    className={cn(frameButtonClass, "absolute right-2 bottom-2")}
+                  >
+                    <Icon name="arrows-pointing-out" className="size-5" aria-hidden="true" />
+                  </button>
+                ) : null}
               </VideoFrame>
             </div>
           ) : (
@@ -699,7 +710,7 @@ function PlayerDesktopBar({
             onClick={(event) => trackVideo.open(track.id, "video-view", event.currentTarget)}
             aria-label="Watch video"
             title="Watch video"
-            className="h-8 w-8 p-0"
+            className="h-11 w-11 p-0"
           >
             <Icon name="video-camera" className="h-4 w-4" />
           </Button>

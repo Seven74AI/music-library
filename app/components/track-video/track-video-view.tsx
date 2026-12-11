@@ -59,6 +59,7 @@ export function TrackVideoView({
   const hasVideo = Boolean(sameTrack && session?.hasVideo);
   const status = session?.status ?? null;
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const controlsRef = useRef<HTMLDivElement | null>(null);
 
   // Controls: hidden after 3 s without input while playing; never while paused, while keyboard
   // focus is inside them, or while the video loads or failed.
@@ -116,9 +117,13 @@ export function TrackVideoView({
             }
           }}
           onPointerMove={reveal}
+          // Pointer input ends keyboard mode: the controls may hide again.
+          onPointerDown={() => setKeyboardInside(false)}
           onKeyDown={reveal}
           onFocus={(event) => {
-            setKeyboardInside(isKeyboardFocus(event.target));
+            // Only focus on a control counts, not the dialog itself taking focus.
+            const onControl = controlsRef.current?.contains(event.target as Node) ?? false;
+            setKeyboardInside(onControl && isKeyboardFocus(event.target));
             reveal();
           }}
           className="track-video-view fixed inset-0 z-60 flex flex-col bg-black text-white focus-visible:outline-none"
@@ -143,6 +148,7 @@ export function TrackVideoView({
           </div>
 
           <div
+            ref={controlsRef}
             data-testid="track-video-view-controls"
             data-shown={shown ? "true" : "false"}
             className={cn(
@@ -150,7 +156,13 @@ export function TrackVideoView({
               shown ? "opacity-100" : "opacity-0",
             )}
           >
-            <div className="pointer-events-auto flex items-start justify-between gap-4 bg-linear-to-b from-black/80 to-transparent px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-8">
+            <div
+              data-testid="track-video-view-top"
+              className={cn(
+                shown ? "pointer-events-auto" : "pointer-events-none",
+                "flex items-start justify-between gap-4 bg-linear-to-b from-black/80 to-transparent px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-8",
+              )}
+            >
               <div className="min-w-0">
                 <p className="truncate text-base font-semibold">{track.title}</p>
                 <p className="truncate text-sm text-white/75">{track.artist.name}</p>
@@ -164,7 +176,13 @@ export function TrackVideoView({
               </DialogPrimitive.Close>
             </div>
 
-            <div className="pointer-events-auto flex flex-col gap-2 bg-linear-to-t from-black/85 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))] [--muted-foreground:rgb(255_255_255/0.75)] [--progress-track:rgb(255_255_255/0.3)]">
+            <div
+              data-testid="track-video-view-bottom"
+              className={cn(
+                shown ? "pointer-events-auto" : "pointer-events-none",
+                "flex flex-col gap-2 bg-linear-to-t from-black/85 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))] [--muted-foreground:rgb(255_255_255/0.75)] [--progress-track:rgb(255_255_255/0.3)]",
+              )}
+            >
               <PlayerSeekSlider currentTime={currentTime} duration={duration} onSeekTo={onSeekTo} />
               <div className="flex items-center justify-center gap-4">
                 <button
