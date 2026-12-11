@@ -5,6 +5,7 @@ import {
   Link,
   useFetcher,
   useNavigate,
+  useRevalidator,
   useRouteError,
 } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
@@ -28,6 +29,7 @@ import { toast } from "#app/components/ui/use-toast.ts";
 import { selectBestAudioFile } from "#app/domain/audio-format.ts";
 import { useOptionalPartyRoom } from "#app/features/party-room/party-room-provider.tsx";
 import { hasReadyKaraokeVersion, singReason } from "#app/features/track-video/karaoke-ready.ts";
+import { useTrackVideoRemovedSignal } from "#app/features/track-video/video-presence.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { getTrackTitle } from "#app/utils/breadcrumb-utils.ts";
 import { prisma } from "#app/utils/db.server.ts";
@@ -983,7 +985,23 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const hasRelated = Boolean(related && related.tracks.length > 0 && relatedHref && relatedContext);
   // Music video: never offline (MV-5, AC13). A track with no playable audio is watched on video
   // sound only (R16, arch AD-8), which a Party Room never offers (C2): no section there.
-  const showVideo = Boolean(loaderData.hasVideo) && isOnline && (hasAudio || !inPartyRoom);
+  // MV-21: a watcher found this track's video removed. Hide the section for the loader answer
+  // we have and ask for a fresh one; the next loader answer decides again.
+  const videoRemovedSignal = useTrackVideoRemovedSignal(track.id);
+  const seenVideoRemovedSignal = useRef(videoRemovedSignal);
+  const [videoHiddenFor, setVideoHiddenFor] = useState<unknown>(null);
+  const revalidator = useRevalidator();
+  useEffect(() => {
+    if (seenVideoRemovedSignal.current === videoRemovedSignal) return;
+    seenVideoRemovedSignal.current = videoRemovedSignal;
+    setVideoHiddenFor(loaderData);
+    void revalidator.revalidate();
+  }, [videoRemovedSignal, loaderData, revalidator]);
+  const showVideo =
+    Boolean(loaderData.hasVideo) &&
+    videoHiddenFor !== loaderData &&
+    isOnline &&
+    (hasAudio || !inPartyRoom);
   // Two columns only when both sides have something to show at md and up.
   const hasMainContent = Boolean(showVideo || lyrics || hasRelated || (canCurate && user));
   const hasTwoColumns = hasRail && hasMainContent;

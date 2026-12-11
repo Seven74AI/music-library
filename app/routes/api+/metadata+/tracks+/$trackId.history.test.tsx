@@ -72,6 +72,7 @@ describe("GET /api/metadata/tracks/:trackId/history", () => {
         artistId: "artist-1",
         albumId: null,
         genre: "Rock",
+        genres: [{ id: "genre-1", name: "Rock" }],
         year: 2020,
         trackNumber: 1,
         albumArtist: null,
@@ -98,6 +99,7 @@ describe("GET /api/metadata/tracks/:trackId/history", () => {
       artistId: "artist-2",
       albumId: "album-1",
       genre: "Jazz",
+      genres: [{ id: "genre-1", name: "Jazz" }],
       year: 2021,
       trackNumber: 2,
       albumArtist: "Album Artist",
@@ -215,6 +217,7 @@ describe("GET /api/metadata/tracks/:trackId/history", () => {
       artistId: "artist-2",
       albumId: "album-1",
       genre: "Jazz",
+      genres: [{ id: "genre-1", name: "Jazz" }],
       year: 2021,
       trackNumber: 1,
       albumArtist: null,
@@ -270,6 +273,7 @@ describe("GET /api/metadata/tracks/:trackId/history", () => {
       artistId: "artist-1",
       albumId: "album-1",
       genre: null,
+      genres: [],
       year: null,
       trackNumber: null,
       albumArtist: null,
@@ -335,6 +339,7 @@ describe("GET /api/metadata/tracks/:trackId/history", () => {
       artistId: "artist-1",
       albumId: null,
       genre: null,
+      genres: [],
       year: null,
       trackNumber: null,
       albumArtist: null,
@@ -394,5 +399,55 @@ describe("GET /api/metadata/tracks/:trackId/history", () => {
     expect(history.changes.originalDate).toBeDefined();
     expect(history.changes.originalDate.from).toBeNull();
     expect(history.changes.originalDate.to).toBe("2021-01-01T00:00:00.000Z");
+  });
+
+  test("a video change carries videoChange, has no metadata diff and leaves older diffs intact", async () => {
+    const state = {
+      title: "New",
+      artistId: "artist-1",
+      albumId: null,
+      genre: null,
+      genres: [],
+      year: null,
+      trackNumber: null,
+      albumArtist: null,
+      bpm: null,
+      label: null,
+      isrc: null,
+      releaseDate: null,
+      originalDate: null,
+      originalYear: null,
+      totalTracks: null,
+      totalDiscs: null,
+      lyrics: null,
+    };
+    const user = { id: "user-1", username: "curator", name: "Curator" };
+    const videoEdit = {
+      ...state,
+      id: "edit-video",
+      editedAt: new Date("2021-03-01"),
+      comment: "MP4 · 48.2 MB",
+      videoChange: "attached",
+      user,
+    };
+    const titleEdit = {
+      ...state,
+      title: "Old",
+      id: "edit-title",
+      editedAt: new Date("2021-02-01"),
+      comment: "Fix title",
+      videoChange: null,
+      user,
+    };
+    vi.mocked(prisma.track.findUnique)
+      .mockResolvedValueOnce({ id: "track-1" } as never)
+      .mockResolvedValueOnce(state as never);
+    vi.mocked(prisma.trackEdit.findMany).mockResolvedValue([videoEdit, titleEdit] as never);
+
+    const response: any = await loader(makeRequest({ trackId: "track-1" }) as never);
+    const [video, title] = response.data.history;
+    expect(video).toMatchObject({ videoChange: "attached", changes: {} });
+    expect(title.videoChange).toBeNull();
+    expect(title.changes).toEqual({ title: { from: "Old", to: "New" } });
   });
 });

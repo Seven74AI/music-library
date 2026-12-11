@@ -10,6 +10,15 @@ Curators and admins edit library metadata, clean up duplicates, and work the rev
 
 The dialog keeps an edit lock while it is open so two curators do not overwrite each other.
 
+## A track's video
+
+The **Video** tab (Basic, Extended, Video, History, Notes) shows the track's one video: "No video yet." or "Video attached" with its format and size. From there you can:
+
+- **Use this track's YouTube video** (only for a track with a YouTube link), **Upload a file** (up to the configured limit, 500 MB by default) or paste a **YouTube link** and press **Attach**. With a video already attached this replaces it; the current video stays until the new one is ready, and a failed attempt leaves it as it was. Closing the dialog during an upload asks first ("Stop uploading?"); a YouTube attach keeps running on the server.
+- **Remove video** asks first. The stored file is deleted unless another track uses the same file. Karaoke versions that used the video show "No video" and cannot be sung until a video is added again in the karaoke editor; attaching a new video here does not give it back to them.
+
+One attach runs per track at a time, for every curator. Someone else's karaoke edit lock refuses a change ("Someone is editing this track's karaoke. Try again later."); the tab never takes that lock. The track's edit lock covers the tab like the other ones. Each attach, replace and remove is a row in History (who, when, format and size); it has no Restore, and restoring any row never changes the video. Listeners see the change without a reload; one watching a removed video is told when it next fails to load. Details: [music-videos.md](music-videos.md#curators).
+
 ## Bulk edit
 
 1. Turn on selection mode from the curator tools.

@@ -19,7 +19,11 @@ import {
 } from "#app/components/audio-player-heard-source.ts";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { followAudioClock } from "#app/features/track-video/follow-audio.ts";
-import { useTrackVideoPresence } from "#app/features/track-video/video-presence.ts";
+import {
+  markTrackVideoRemoved,
+  recheckTrackVideoPresence,
+  useTrackVideoPresence,
+} from "#app/features/track-video/video-presence.ts";
 import {
   type VideoSurface,
   type WatchAction,
@@ -315,14 +319,35 @@ export function TrackVideoProvider({ children }: { children: React.ReactNode }) 
       loadedmetadata: onLoadedMetadata,
       loadeddata: status("ready"),
       error: () => {
+        const trackId = videoTrackIdRef.current;
         failed();
         setVideoPlaying(false);
-        // Video sound: the track's sound takes over where the video was (R15).
+        // Video sound: the track's sound takes over where the video was (R15), at once: the
+        // song never waits for the recheck below.
         const active = releaseClaim();
-        if (active && !active.standalone) {
-          toast({ description: "Couldn't play the video. Back to track sound." });
-          setAnnouncement("Playing track sound.");
+        const handedBack = Boolean(active && !active.standalone);
+        if (handedBack) setAnnouncement("Playing track sound.");
+        const sayHandedBack = () => {
+          if (handedBack) toast({ description: "Couldn't play the video. Back to track sound." });
+        };
+        if (!trackId) {
+          sayHandedBack();
+          return;
         }
+        // MV-21: check once whether the track still has a video. Unknown (offline, failed)
+        // counts as "still has one": the failed state above stands (MV-22). The toast waits for
+        // the answer so a removal is the only toast the listener sees.
+        void recheckTrackVideoPresence(trackId).then((hasVideo) => {
+          if (hasVideo !== false) {
+            sayHandedBack();
+            return;
+          }
+          markTrackVideoRemoved(trackId);
+          // Stale: the session moved to another track meanwhile.
+          if (sessionRef.current?.trackId !== trackId) return;
+          dispatch({ type: "video-removed", trackId });
+          toast({ description: "This track's video was removed." });
+        });
       },
       waiting: () => {
         setIsBuffering(true);

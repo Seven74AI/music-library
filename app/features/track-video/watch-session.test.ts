@@ -132,3 +132,27 @@ test("a standalone watch shows its own track: other surfaces join it and a track
     watchReducer(session, { type: "open", trackId: "t1", surface: "track-detail" })?.standalone,
   ).toBeUndefined();
 });
+
+test("a removed video drops Track detail and the sheet; the video view stays on the poster", () => {
+  const all: WatchSession = {
+    trackId: "t1",
+    surfaces: ["track-detail", "player-sheet", "video-view"],
+    status: "failed",
+    hasVideo: true,
+  };
+  // Another track's removal changes nothing.
+  expect(watchReducer(all, { type: "video-removed", trackId: "t2" })).toBe(all);
+  expect(watchReducer(all, { type: "video-removed", trackId: "t1" })).toEqual({
+    trackId: "t1",
+    surfaces: ["video-view"],
+    status: "failed",
+    hasVideo: false,
+  });
+  expect(
+    watchReducer(
+      { ...all, surfaces: ["track-detail", "player-sheet"] },
+      { type: "video-removed", trackId: "t1" },
+    ),
+  ).toBeNull();
+  expect(watchReducer(null, { type: "video-removed", trackId: "t1" })).toBeNull();
+});

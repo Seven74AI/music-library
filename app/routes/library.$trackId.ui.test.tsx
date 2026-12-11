@@ -7,6 +7,7 @@ import { useState } from "react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { toast } from "#app/components/ui/use-toast.ts";
+import { markTrackVideoRemoved } from "#app/features/track-video/video-presence.ts";
 import TrackRoute, {
   chooseRelatedTracks,
   ErrorBoundary,
@@ -800,6 +801,16 @@ test("a track with a video has a Video section after Your history on a phone and
   await user.click(screen.getByRole("button", { name: "Watch the video for Midnight City" }));
   expect(player.playTrack).toHaveBeenCalledTimes(1);
   expect(player.playTrack.mock.calls[0]![1]).toEqual(playbackContextForTrack("track-1"));
+});
+
+test("when a watcher finds the video removed, the Video section goes away without a reload", () => {
+  renderTrack(makeData({ hasVideo: true }));
+  expect(screen.getByRole("heading", { name: "Video" })).toBeInTheDocument();
+  // Another track's removal changes nothing here.
+  act(() => markTrackVideoRemoved("some-other-track"));
+  expect(screen.getByRole("heading", { name: "Video" })).toBeInTheDocument();
+  act(() => markTrackVideoRemoved("track-1"));
+  expect(screen.queryByRole("heading", { name: "Video" })).not.toBeInTheDocument();
 });
 
 test("a track with a video but no playable audio shows its Video section with Play disabled, and none in a Party Room", () => {

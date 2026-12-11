@@ -1,6 +1,6 @@
 # Music videos
 
-A track can hold one music video (`TrackVideoFile`, the same video karaoke uses). A listener can watch it in time with the track (**track sound**, story 1 of [epic #727](https://github.com/Seven74AI/music-library/issues/727), [#735](https://github.com/Seven74AI/music-library/issues/735)) and switch to hearing the video's own sound (**video sound**, story 2, [#736](https://github.com/Seven74AI/music-library/issues/736)). The design record is in [`docs/specs/music-videos/`](specs/music-videos/README.md): the UX contract (`MV-n`) and the architecture (`AD-n`, invariants `I-n`).
+A track can hold one music video (`TrackVideoFile`, the same video karaoke uses). A listener can watch it in time with the track (**track sound**, story 1 of [epic #727](https://github.com/Seven74AI/music-library/issues/727), [#735](https://github.com/Seven74AI/music-library/issues/735)) and switch to hearing the video's own sound (**video sound**, story 2, [#736](https://github.com/Seven74AI/music-library/issues/736)). Curators attach, replace and remove it from the track editor (story 3, [#737](https://github.com/Seven74AI/music-library/issues/737)). The design record is in [`docs/specs/music-videos/`](specs/music-videos/README.md): the UX contract (`MV-n`) and the architecture (`AD-n`, invariants `I-n`).
 
 ## What a listener sees
 
@@ -46,23 +46,41 @@ The **sound switch** ("Sound": **Track** / **Video**, a radiogroup with "Track s
 
 There is one watch session and one `<video>` for every surface (`TrackVideoProvider`, mounted once inside `AudioPlayerProvider`). The element is created on the first Watch press (no `<video>` and no request for the file before that), placed in the top-most open surface's slot, moved between surfaces without being recreated, and dropped with its source cleared when the last surface closes. "The listener left the video" means exactly that the watch session reducer returned no session; it is never inferred from a component unmounting.
 
+## Curators
+
+The track editor's **Video** tab (curators and admins; the order is Basic, Extended, Video, History, Notes; the tab list scrolls sideways rather than wrap at 320 px) holds the track's one video. Copy follows the [UX contract](specs/music-videos/ux-contract.md#track-editor--video-tab).
+
+- **State.** A skeleton line, then "No video yet." or "Video attached" with "{FORMAT} · {size}" (MB, GB above 1024 MB) and **Remove video**. If the state cannot load: "Couldn't load the video details." with **Try again**.
+- **Three ways**, in bordered rows: **Use this track's YouTube video** (only when the track's `serviceUrl` normalises to a YouTube watch link), **Upload a file** ("Choose file", "Up to {limit}.") and **YouTube link** with **Attach** (disabled while empty). A link is normalised (`toYoutubeWatchUrl`: `youtube.com`, `www.`, `m.`, `music.` `/watch?v=`, `youtu.be/`, `/shorts/`) to `https://www.youtube.com/watch?v=<id>`, checked again with `isAllowedArchiveDownloadUrl`, and refused on the field before any request when it is not a YouTube link. Progress shows in the row used: upload "Uploading… {n}%" with **Cancel**, then "Processing video…"; YouTube "Getting the video from YouTube…", then "Processing video…". While one runs, the other rows and Remove are disabled; the other tabs stay usable (the tab stays mounted, hidden). Closing the dialog during an upload asks "Stop uploading?" (**Keep uploading** / **Stop upload**).
+- **Replace** needs no confirmation: ingest upserts the row in place, so the old video stays until the new one is ready and is unchanged on failure.
+- **Remove** asks "Remove this video?" (with the karaoke warning when versions use the video), deletes the row (versions' `videoFileId` becomes null through `onDelete: SetNull`; re-attaching does not re-point them) and then deletes the stored object unless another row has the same `objectKey` (`deleteUnreferencedVideoObjectKeys`).
+- **Success** refreshes the state, toasts "Video attached." / "Video replaced." / "Video removed.", calls `invalidateTrackVideoPresence(trackId)` and revalidates route data, so Track detail and the player chrome update without a reload. Failures show the contract's message as an alert in the row used.
+- **Gates** (server): `requireCuratorOrAdmin` (403) before anything is read; unknown track 404; someone else's track edit lock (ADR-032) 409 `track_locked`; someone else's karaoke edit lock 409 `karaoke_locked` (checked with `isKaraokeLockedByOther`, never taken); an attach already running for the track 409 `attach_running` (one in-memory slot per track across upload and YouTube, claimed before the upload body is read; Remove is refused too). The state reports `attachRunning`, and the tab polls every 5 s while another curator's attach runs. Errors are `{ ok: false, code, error }`: `too_large` 413, `invalid_media` 400, `not_youtube` / `no_youtube_link` 400, `youtube_unavailable` 502 (yt-dlp says unavailable, private or geo-blocked), `youtube_failed` 502 (anything else, including mocks mode), `no_video` 404.
+- **History.** Each attach, replace and remove writes a `TrackEdit` row with `videoChange` (`"attached"`, `"replaced"`, `"removed"`), the video's facts as its comment and a snapshot of the track's metadata as it is, so neighbouring metadata diffs stay correct. History shows it as "Video attached" (etc.) with the facts and no **Restore**; restoring any row never changes the video.
+- Karaoke's own add-video paths (`/api/upload-video`, `/resources/karaoke/attach-youtube`, `attach-video`) are unchanged and open to any signed-in user.
+
+**Removed while watching (MV-21).** There is no live push. When the watched video next fails to load, the host releases video sound at once (the song never waits) and asks presence once (`recheckTrackVideoPresence`, which keeps the old answer until the new one arrives). If the track no longer has a video: the session drops Track detail and the sheet (`video-removed` in `watchReducer`; the video view stays open on the poster with no play button), the Watch entries disappear (the presence memo now says no), Track detail hides its Video section and revalidates (`markTrackVideoRemoved` / `useTrackVideoRemovedSignal`), and a toast reads "This track's video was removed." (it takes the place of the hand-back toast on video sound). An unknown answer (offline, failed) or a video still there (replaced, MV-22) keeps the normal failed state; Try again plays the new video.
+
 ## Files
 
-| File                                                     | Role                                                         |
-| -------------------------------------------------------- | ------------------------------------------------------------ |
-| `app/routes/resources+/track-video-presence.tsx`         | Presence route (loader only)                                 |
-| `app/features/track-video/video-presence.ts`             | `useTrackVideoPresence`, `invalidateTrackVideoPresence`      |
-| `app/features/track-video/watch-session.ts`              | `watchReducer`: surfaces, status, track changes              |
-| `app/features/track-video/follow-audio.ts`               | `followAudioClock`: the read-only follower                   |
-| `app/components/track-video/track-video-provider.tsx`    | The host: session, the one element, slots, the follower loop |
-| `app/components/track-video/video-frame.tsx`             | The 16:9 frame: poster, slot, spinner, failure               |
-| `app/components/track-video/track-video-section.tsx`     | Track detail › Video                                         |
-| `app/components/track-video/track-video-view.tsx`        | The video view, rendered by `AudioPlayer`                    |
-| `app/components/track-video/sound-switch.tsx`            | The sound switch                                             |
-| `app/components/track-video/track-video-room-bridge.tsx` | Tells the host the device is seated in a Party Room          |
-| `app/components/audio-player-heard-source.ts`            | Heard-source seam types and hand-back rule                   |
-| `app/components/audio-player-external-master.ts`         | The external master inside the player                        |
-| `app/components/player-chrome.tsx`                       | Sheet pill and frame, desktop bar button                     |
-| `app/routes/resources+/video.$trackId.tsx`               | Serves the file (Range)                                      |
-
-Not yet: curators attaching, replacing and removing videos in the track editor (story 3, [#737](https://github.com/Seven74AI/music-library/issues/737)).
+| File                                                     | Role                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------- |
+| `app/routes/resources+/track-video-presence.tsx`         | Presence route (loader only)                                  |
+| `app/features/track-video/video-presence.ts`             | Presence hook, invalidation, MV-21 recheck and removal signal |
+| `app/features/track-video/watch-session.ts`              | `watchReducer`: surfaces, status, track changes               |
+| `app/features/track-video/follow-audio.ts`               | `followAudioClock`: the read-only follower                    |
+| `app/components/track-video/track-video-provider.tsx`    | The host: session, the one element, slots, the follower loop  |
+| `app/components/track-video/video-frame.tsx`             | The 16:9 frame: poster, slot, spinner, failure                |
+| `app/components/track-video/track-video-section.tsx`     | Track detail › Video                                          |
+| `app/components/track-video/track-video-view.tsx`        | The video view, rendered by `AudioPlayer`                     |
+| `app/components/track-video/sound-switch.tsx`            | The sound switch                                              |
+| `app/components/track-video/track-video-room-bridge.tsx` | Tells the host the device is seated in a Party Room           |
+| `app/components/audio-player-heard-source.ts`            | Heard-source seam types and hand-back rule                    |
+| `app/components/audio-player-external-master.ts`         | The external master inside the player                         |
+| `app/components/player-chrome.tsx`                       | Sheet pill and frame, desktop bar button                      |
+| `app/routes/resources+/video.$trackId.tsx`               | Serves the file (Range)                                       |
+| `app/routes/api+/tracks+/$trackId.video.tsx`             | Track editor: video state, YouTube attach, remove (curators)  |
+| `app/routes/api+/tracks+/$trackId.video-upload.tsx`      | Track editor: file upload (curators)                          |
+| `app/features/track-video/track-editor-video.server.ts`  | Gates, attach slot, History rows, attach and remove           |
+| `app/features/track-video/youtube-link.ts`               | YouTube link normalising, the video facts line                |
+| `app/components/track-details-dialog/video-tab.tsx`      | Track editor › Video tab                                      |

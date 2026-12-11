@@ -569,7 +569,8 @@ model TrackAudioFile {
   @@index([trackId, format]) // Quick lookup: "get MP3 for this track"
 }
 
-/// Global per-track video asset (karaoke). One video per track. H.264 + AAC MP4.
+/// The track's one video, shared by karaoke and the music video. H.264 + AAC MP4.
+/// Curators attach, replace and remove it from the track editor; karaoke can add it too.
 /// No audioFingerprint: Chromaprint is audio-only; contentHash alone dedups video.
 model TrackVideoFile {
   id      String @id @default(cuid())
@@ -769,6 +770,8 @@ model TrackEdit {
   totalTracks Int?
   totalDiscs  Int?
   lyrics      String?
+  // "attached" | "replaced" | "removed"; null on metadata edits
+  videoChange String?
   
   @@index([trackId, editedAt])
   @@index([editedBy])

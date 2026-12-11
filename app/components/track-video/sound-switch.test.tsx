@@ -449,8 +449,11 @@ test("on Track detail: back to Track, a failure hands back with a toast, a video
     video.dispatchEvent(new Event("error"));
   });
   expect(second.release).toHaveBeenCalledExactlyOnceWith(70);
-  expect(toast).toHaveBeenCalledWith(
-    expect.objectContaining({ description: expect.stringContaining("Back to track sound") }),
+  // The toast follows the one presence recheck (MV-21), which still finds a video here.
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: expect.stringContaining("Back to track sound") }),
+    ),
   );
   expect(within(section).queryByRole("radiogroup", { name: "Sound" })).toBeNull();
   expect(within(section).getByText("Couldn't load the video.")).toBeInTheDocument();
@@ -462,6 +465,122 @@ test("on Track detail: back to Track, a failure hands back with a toast, a video
   await waitFor(() => expect(soundRadios(section).video).toBeDisabled());
   expect(soundRadios(section).video).toHaveAccessibleDescription("The video has ended.");
   expect(soundRadios(section).track).toBeEnabled();
+});
+
+test("removed while heard: track sound resumes at once, the recheck drops the sheet's video and Watch entries, and says only that it was removed", async () => {
+  const user = userEvent.setup();
+  const { clock, audio } = makeAudioClock();
+  clock.time = 42;
+  const t1 = makeTrack("t1", "Midnight City");
+  renderApp({ current: t1, audio, sheetOpen: true });
+  const sheet = await screen.findByTestId("player-now-playing-sheet");
+  await user.click(await within(sheet).findByRole("button", { name: "Watch video" }));
+  const video = createdVideos[0]!;
+  act(() => loadMetadata(video, 300));
+  act(() => loadData(video));
+  await user.click(soundRadios(sheet).video);
+  await user.click(within(sheet).getByRole("button", { name: "Full screen" }));
+  const view = await screen.findByRole("dialog", { name: "Video: Midnight City" });
+
+  // A curator removed the video: the next presence answer says so.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ hasVideo: false })),
+  );
+  vi.mocked(toast).mockClear();
+  video.fake.time = 77;
+  act(() => {
+    video.dispatchEvent(new Event("error"));
+  });
+  // The song never waits for the recheck.
+  expect(seam.sessions[0]!.release).toHaveBeenCalledExactlyOnceWith(77);
+
+  await waitFor(() =>
+    expect(vi.mocked(toast).mock.calls.at(-1)?.[0]).toMatchObject({
+      description: "This track's video was removed.",
+    }),
+  );
+  // That is the only toast: no "Back to track sound" before or after it.
+  expect(toast).toHaveBeenCalledTimes(1);
+  // The video view stays open on the poster with no play button; the sheet is back to its cover.
+  expect(screen.getByRole("dialog", { name: "Video: Midnight City" })).toBe(view);
+  expect(within(view).queryByText("Couldn't load the video.")).toBeNull();
+  expect(within(view).queryByRole("radiogroup", { name: "Sound" })).toBeNull();
+  expect(document.querySelector("video")).toBeNull();
+  await user.click(within(view).getByRole("button", { name: "Close video" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Video:/ })).toBeNull());
+  expect(within(sheet).queryByRole("button", { name: "Watch video" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Watch video" })).toBeNull();
+  expect(seam.sessions[0]!.release).toHaveBeenCalledTimes(1);
+});
+
+test("removed while the video view stays open: opening the sheet shows the cover, not a failed frame", async () => {
+  const user = userEvent.setup();
+  const { clock, audio } = makeAudioClock();
+  clock.time = 42;
+  const t1 = makeTrack("t1", "Midnight City");
+  const { harness } = renderApp({ current: t1, audio, detailTrack: t1 });
+  const section = screen.getByRole("heading", { name: "Video" }).parentElement!;
+  await user.click(
+    within(section).getByRole("button", { name: "Watch the video for Midnight City" }),
+  );
+  const video = createdVideos[0]!;
+  act(() => loadMetadata(video, 300));
+  act(() => loadData(video));
+  await user.click(within(section).getByRole("button", { name: "Full screen" }));
+  const view = await screen.findByRole("dialog", { name: "Video: Midnight City" });
+
+  // A curator removed the video: the next presence answer says so.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ hasVideo: false })),
+  );
+  act(() => {
+    video.dispatchEvent(new Event("error"));
+  });
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "This track's video was removed." }),
+    ),
+  );
+  expect(screen.getByRole("dialog", { name: "Video: Midnight City" })).toBe(view);
+
+  act(() => harness.setSheetOpen(true));
+  const sheet = await screen.findByTestId("player-now-playing-sheet");
+  await act(async () => {});
+  expect(within(sheet).queryByTestId("full-player-video")).toBeNull();
+  expect(within(sheet).queryByText("Couldn't load the video.")).toBeNull();
+  expect(within(sheet).queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(within(sheet).queryByRole("button", { name: "Watch video" })).toBeNull();
+});
+
+test("a failure whose recheck still finds a video keeps the normal failed state (replaced, or unknown)", async () => {
+  const user = userEvent.setup();
+  const { clock, audio } = makeAudioClock();
+  clock.time = 42;
+  const t1 = makeTrack("t1", "Midnight City");
+  renderApp({ current: t1, audio, detailTrack: t1 });
+  const section = screen.getByRole("heading", { name: "Video" }).parentElement!;
+  await user.click(
+    within(section).getByRole("button", { name: "Watch the video for Midnight City" }),
+  );
+  const video = createdVideos[0]!;
+  act(() => loadMetadata(video, 300));
+  act(() => loadData(video));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new TypeError("offline");
+    }),
+  );
+  act(() => {
+    video.dispatchEvent(new Event("error"));
+  });
+  await act(async () => {});
+  expect(within(section).getByText("Couldn't load the video.")).toBeInTheDocument();
+  expect(toast).not.toHaveBeenCalledWith(
+    expect.objectContaining({ description: "This track's video was removed." }),
+  );
 });
 
 test("seated in a Party Room the switch is never shown and a heard video is handed back; a refused claim stays on Track", async () => {

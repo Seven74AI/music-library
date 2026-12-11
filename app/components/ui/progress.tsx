@@ -13,10 +13,15 @@ const Progress = React.forwardRef<
     value={value}
     {...props}
   >
-    <ProgressPrimitive.Indicator
-      className="h-full w-full flex-1 bg-primary transition-all"
-      style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
-    />
+    {value === null ? (
+      // Indeterminate: no known amount, so a segment sweeps across the track.
+      <ProgressPrimitive.Indicator className="absolute inset-y-0 left-0 w-1/3 animate-progress-indeterminate bg-primary motion-reduce:animate-pulse" />
+    ) : (
+      <ProgressPrimitive.Indicator
+        className="h-full w-full flex-1 bg-primary transition-all"
+        style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
+      />
+    )}
   </ProgressPrimitive.Root>
 ));
 Progress.displayName = ProgressPrimitive.Root.displayName;

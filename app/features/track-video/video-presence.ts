@@ -57,6 +57,45 @@ export function invalidateTrackVideoPresence(trackId: string): void {
   notify();
 }
 
+/**
+ * One live re-read after the watched video failed to load (MV-21). It does not forget the current
+ * answer first, so Watch entries do not flicker. On an answer it is memoized and mounted hooks
+ * update; offline or on a failed request it resolves `null` (unknown: never treated as removed).
+ */
+export async function recheckTrackVideoPresence(trackId: string): Promise<boolean | null> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
+  try {
+    const response = await fetch(
+      `/resources/track-video-presence?trackId=${encodeURIComponent(trackId)}`,
+      { credentials: "same-origin", headers: { Accept: "application/json" } },
+    );
+    if (!response.ok) return null;
+    const body = (await response.json()) as { hasVideo?: unknown };
+    if (typeof body?.hasVideo !== "boolean") return null;
+    memo.set(trackId, body.hasVideo);
+    notify();
+    return body.hasVideo;
+  } catch {
+    return null;
+  }
+}
+
+// Track detail reads `hasVideo` from its loader; this signal tells it a removal was just
+// noticed so it can hide its Video section until fresh loader data arrives (MV-21).
+const removals = new Map<string, number>();
+
+/** A watcher found this track's video removed. */
+export function markTrackVideoRemoved(trackId: string): void {
+  removals.set(trackId, (removals.get(trackId) ?? 0) + 1);
+  notify();
+}
+
+/** A counter that changes each time this track's video is found removed (0: never). */
+export function useTrackVideoRemovedSignal(trackId: string | null): number {
+  const read = () => (trackId ? (removals.get(trackId) ?? 0) : 0);
+  return useSyncExternalStore(subscribe, read, () => 0);
+}
+
 type Settled = { trackId: string; hasVideo: boolean };
 
 export function useTrackVideoPresence(trackId: string | null): {

@@ -2,6 +2,7 @@ import { data } from "react-router";
 import { prisma } from "#app/utils/db.server.ts";
 import { requireCuratorOrAdmin } from "#app/utils/permissions.server.ts";
 import { labelsForChangeSets } from "#app/utils/history-display.server.ts";
+import { primaryGenreName } from "#app/utils/track-genres.server.ts";
 import { type Route } from "./+types/$trackId.history.ts";
 
 interface FieldChange {
@@ -108,13 +109,15 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   });
 
   // Current track state (existence verified above; null only if deleted mid-request).
-  const currentTrack = await prisma.track.findUnique({
+  // Track has no `genre` column: the primary genre is the first of `genres`, as
+  // edits snapshot it (`primaryGenreName`).
+  const currentRow = await prisma.track.findUnique({
     where: { id: trackId },
     select: {
       title: true,
       artistId: true,
       albumId: true,
-      genre: true,
+      genres: { select: { name: true } },
       year: true,
       trackNumber: true,
       albumArtist: true,
@@ -130,9 +133,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     },
   });
 
-  if (!currentTrack) {
+  if (!currentRow) {
     throw data({ error: "Track not found" }, { status: 404 });
   }
+  const { genres, ...currentFields } = currentRow;
+  const currentTrack: TrackStateSnapshot = {
+    ...currentFields,
+    genre: primaryGenreName(genres ?? []),
+  };
 
   // Compute changes for each edit, walking from most recent to oldest: the
   // newest edit is compared against the current track, then each older edit is
@@ -151,6 +159,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         name: edit.user.name || edit.user.username,
       },
       comment: edit.comment,
+      // A video change (track editor › Video) snapshots the metadata as it
+      // was, so its `changes` are empty and neighbouring diffs stay correct.
+      videoChange: edit.videoChange ?? null,
       changes,
     };
   });

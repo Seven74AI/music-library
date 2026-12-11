@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  */
 import { useState } from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 import { TrackDetailsDialog } from "./track-details-dialog";
@@ -18,6 +19,31 @@ vi.mock("#app/hooks/use-lock", () => ({
     release: vi.fn(),
     refresh: vi.fn(),
   }),
+}));
+
+// The Video tab itself is tested in video-tab.test.tsx; here only its wiring into the dialog.
+const videoTab = vi.hoisted(() => ({
+  abort: vi.fn(),
+  setUploading: (_uploading: boolean) => {},
+}));
+vi.mock("./track-details-dialog/video-tab", () => ({
+  VideoTab: ({
+    onUploadingChange,
+    abortUploadRef,
+    disabled,
+  }: {
+    onUploadingChange: (uploading: boolean) => void;
+    abortUploadRef: { current: (() => void) | null };
+    disabled: boolean;
+  }) => {
+    abortUploadRef.current = videoTab.abort;
+    videoTab.setUploading = onUploadingChange;
+    return (
+      <button type="button" disabled={disabled} onClick={() => onUploadingChange(true)}>
+        Start fake upload
+      </button>
+    );
+  },
 }));
 
 const mockLoad = vi.fn();
@@ -81,7 +107,7 @@ const curatorTrack = {
 
 function renderDialog(
   open = false,
-  props: { initialTab?: "basic" | "extended" | "history" | "notes" } = {},
+  props: { initialTab?: "basic" | "extended" | "video" | "history" | "notes" } = {},
 ) {
   const router = createMemoryRouter(
     [
@@ -280,4 +306,63 @@ test("does not show YouTube button when serviceUrl is null", () => {
   renderDialog(true);
 
   expect(screen.queryByText("Open on YouTube")).toBeNull();
+});
+
+test("curators get a Video tab third; closing during an upload asks first and Stop upload aborts it", async () => {
+  const user = userEvent.setup();
+  videoTab.abort.mockReset();
+  fetcherData = curatorPayload("track-1", "Test Song", "Test Artist");
+  const onOpenChange = vi.fn();
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: <TrackDetailsDialog trackId="track-1" open onOpenChange={onOpenChange} />,
+      },
+    ],
+    { initialEntries: ["/"] },
+  );
+  render(<RouterProvider router={router} />);
+
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "Basic",
+    "Extended",
+    "Video",
+    "History",
+    "Notes",
+  ]);
+  await user.click(screen.getByRole("tab", { name: "Video" }));
+  await user.click(screen.getByRole("button", { name: "Start fake upload" }));
+
+  // The upload survives a tab switch: the Video tab stays mounted, only hidden.
+  await user.click(screen.getByRole("tab", { name: "History" }));
+  expect(screen.getByText("Start fake upload")).toBeInTheDocument();
+
+  await user.keyboard("{Escape}");
+  const confirm = await screen.findByRole("alertdialog", { name: "Stop uploading?" });
+  expect(within(confirm).getByRole("button", { name: "Keep uploading" })).toHaveFocus();
+  await user.click(within(confirm).getByRole("button", { name: "Keep uploading" }));
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(videoTab.abort).not.toHaveBeenCalled();
+
+  // The file finishes sending while the question is open: it can no longer be stopped.
+  await user.keyboard("{Escape}");
+  await screen.findByRole("alertdialog", { name: "Stop uploading?" });
+  act(() => videoTab.setUploading(false));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  act(() => videoTab.setUploading(true));
+
+  await user.keyboard("{Escape}");
+  const again = await screen.findByRole("alertdialog", { name: "Stop uploading?" });
+  await user.click(within(again).getByRole("button", { name: "Stop upload" }));
+  expect(videoTab.abort).toHaveBeenCalledTimes(1);
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+test("listeners never see a Video tab", () => {
+  fetcherData = { ...curatorPayload("track-1", "Test Song", "Test Artist"), isCurator: false };
+  renderDialog(true, { initialTab: "video" });
+  expect(screen.queryByRole("tab", { name: "Video" })).toBeNull();
+  expect(screen.queryByText("Start fake upload")).toBeNull();
 });

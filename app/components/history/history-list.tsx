@@ -14,6 +14,8 @@ export interface HistoryEntry {
     name: string | null;
   };
   comment: string | null;
+  /** Track editor › Video: this row records a video change, not a metadata edit. */
+  videoChange?: "attached" | "replaced" | "removed" | null;
   changes: Record<
     string,
     {
@@ -23,6 +25,12 @@ export interface HistoryEntry {
   >;
   labels?: Record<string, HistoryLabel>;
 }
+
+const VIDEO_CHANGE_LABELS = {
+  attached: "Video attached",
+  replaced: "Video replaced",
+  removed: "Video removed",
+} as const;
 
 export type HistoryEntityType = "tracks" | "albums" | "artists";
 
@@ -133,13 +141,22 @@ export function HistoryList({ entityType, entityId, fieldNames, onRestore }: His
                     {new Date(entry.editedAt).toLocaleString()}
                   </span>
                 </div>
-                {entry.comment && (
-                  <div className="text-sm text-muted-foreground italic">
-                    &quot;{entry.comment}&quot;
+                {entry.videoChange ? (
+                  <div className="text-sm">
+                    <span className="font-medium">{VIDEO_CHANGE_LABELS[entry.videoChange]}</span>
+                    {entry.comment && (
+                      <span className="ml-2 text-muted-foreground">{entry.comment}</span>
+                    )}
                   </div>
+                ) : (
+                  entry.comment && (
+                    <div className="text-sm text-muted-foreground italic">
+                      &quot;{entry.comment}&quot;
+                    </div>
+                  )
                 )}
               </div>
-              {index > 0 && (
+              {index > 0 && !entry.videoChange && (
                 <Button
                   type="button"
                   variant="outline"
