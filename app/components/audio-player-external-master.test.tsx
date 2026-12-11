@@ -502,6 +502,61 @@ test("at the end of the queue a hand-back past the end stops without advancing",
   expect(within(bar()).getByRole("button", { name: "Play" })).toBeVisible();
 });
 
+test("repeat one: a playing hand-back past the end completes the pass, then starts a new one once the audio plays", async () => {
+  const onNext = vi.fn();
+  const view = renderPlayer({ onNext, loopMode: "one" });
+  const fake = instrumentAudio(view.audio, { time: 10 });
+  await startOnTrackSound();
+  const firstPlayId = playEvents("play_started")[0]![2];
+
+  const { handle, state } = makeHandle({ position: 10, duration: 240 });
+  const session = view.claim({ kind: "current", trackId: song.id, handle });
+  notify(session, "playing");
+  // The pass ends before the heard source crossed 50%: no play_completed yet.
+  expect(playEvents("play_completed")).toHaveLength(0);
+  state.position = 185;
+  log = [];
+  await act(async () => session!.release(185));
+  expect(log).toEqual(["handle.pause", "handle.setVolume:muted", "audio.seek:0", "audio.play"]);
+  expect(onNext).not.toHaveBeenCalled();
+  expect(fake.time).toBe(0);
+  const completed = playEvents("play_completed");
+  expect(completed).toHaveLength(1);
+  expect(completed[0]![2]).toBe(firstPlayId);
+  await waitFor(() => expect(playEvents("play_started")).toHaveLength(2));
+  expect(playEvents("play_started")[1]![2]).not.toBe(firstPlayId);
+  expect(violations).toEqual([]);
+});
+
+test("repeat one: a paused hand-back past the end completes the pass and starts none until Play", async () => {
+  const user = userEvent.setup();
+  const onNext = vi.fn();
+  const view = renderPlayer({ onNext, loopMode: "one" });
+  const fake = instrumentAudio(view.audio, { time: 10 });
+  await startOnTrackSound();
+  const firstPlayId = playEvents("play_started")[0]![2];
+
+  const { handle } = makeHandle({ position: 10, duration: 240 });
+  const session = view.claim({ kind: "current", trackId: song.id, handle });
+  // The video carried on what was heard; the listener pauses it before handing back.
+  await user.click(within(bar()).getByRole("button", { name: "Pause" }));
+  log = [];
+  await act(async () => session!.release(200));
+  expect(log).toEqual(["handle.pause", "handle.setVolume:muted", "audio.seek:0"]);
+  expect(fake.paused).toBe(true);
+  expect(onNext).not.toHaveBeenCalled();
+  const completed = playEvents("play_completed");
+  expect(completed).toHaveLength(1);
+  expect(completed[0]![2]).toBe(firstPlayId);
+  // A track that stays paused has no new pass.
+  expect(playEvents("play_started")).toHaveLength(1);
+
+  await user.click(within(bar()).getByRole("button", { name: "Play" }));
+  await waitFor(() => expect(playEvents("play_started")).toHaveLength(2));
+  expect(playEvents("play_started")[1]![2]).not.toBe(firstPlayId);
+  expect(violations).toEqual([]);
+});
+
 test("on the last track a video that ended stops; handing back later seeks the audio but does not play it", async () => {
   const onNext = vi.fn();
   const view = renderPlayer({ onNext, hasNext: false });

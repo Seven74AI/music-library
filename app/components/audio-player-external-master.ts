@@ -391,15 +391,19 @@ export function useAudioPlayerExternalMaster(options: UseAudioPlayerExternalMast
       );
       const position = Math.max(0, Number.isFinite(resumeAtSeconds) ? resumeAtSeconds : 0);
       let target = position;
+      let restartedTrackId: string | null = null;
       if (handBackOutcome(position, duration) === "ended") {
         if (loopMode !== "one") {
           completeTrack();
           return;
         }
-        // Repeat one: the track ended and starts again, as the audio's loop does.
+        // Repeat one: the pass that ended is completed (AD-5), and the track starts again from 0,
+        // as the audio's loop does. The new pass starts only once the audio actually plays: clear
+        // the started marker so a later Play (or the play below) emits `play_started`.
+        recordCompletion(null);
         target = 0;
-        const trackId = passTrackId(null);
-        if (trackId) startPlayPass(null, trackId);
+        restartedTrackId = passTrackId(null);
+        playStartedForTrackRef.current = null;
       }
       if (audio) {
         try {
@@ -427,6 +431,9 @@ export function useAudioPlayerExternalMaster(options: UseAudioPlayerExternalMast
         .then(() => {
           setIsPlaying(true);
           keepPlayingRef.current = true;
+          if (restartedTrackId && playStartedForTrackRef.current !== restartedTrackId) {
+            startPlayPass(null, restartedTrackId);
+          }
         })
         .catch(() => {
           setIsPlaying(false);
@@ -437,6 +444,8 @@ export function useAudioPlayerExternalMaster(options: UseAudioPlayerExternalMast
       completeTrack,
       keepPlayingRef,
       passTrackId,
+      playStartedForTrackRef,
+      recordCompletion,
       restoreAudioVolume,
       setCurrentTime,
       setIsPlaying,
