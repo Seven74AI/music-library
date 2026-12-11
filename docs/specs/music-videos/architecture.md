@@ -4,7 +4,7 @@ template: arch-epic
 label: "Epic Technical Design"
 version: 1.0.0
 category: delivery
-status: draft
+status: final
 created: 2026-12-11
 updated: 2026-12-11
 sources:
@@ -35,9 +35,9 @@ sources:
 
 # Music videos: video presence and the heard-source seam
 
-> Where this document says "Needs the owner", lists an open question, or is marked draft, the **Owner decisions** in [README.md](README.md) are the answer and win.
+> Decisions from 2026-12-11 are written into the rules below. [README.md](README.md) is the record.
 
-Scope: two questions handed over before stories are written. Status is **draft** only because three product calls are open ([Open questions](#open-questions)); `AD-1` to `AD-9` are stable and stories can cite them.
+Scope: video presence and the heard-source seam. `AD-1` to `AD-9` are settled. Q1, Q2 and Q3 were decided on 2026-12-11 and are written into the rules below.
 
 ## Table of Contents
 
@@ -47,7 +47,6 @@ Scope: two questions handed over before stories are written. Status is **draft**
 - [Component and state flows](#component-and-state-flows): who owns what on track sound and on video sound
 - [Invariants and decisions](#invariants-and-decisions): `AD-1` to `AD-9`, test invariants `I-1` to `I-12`
 - [Spine impact and deferred](#spine-impact-and-deferred): docs to change, new ADR, story mapping, order risks
-- [Open questions](#open-questions): owner calls
 - [Assumptions](#assumptions)
 
 ## Context and inherited spine
@@ -233,7 +232,7 @@ The player stays the single owner in both columns; only its source changes. The 
 
 - **Binds:** story 2; R12, R15, C3.
 - **Prevents:** PR #728 failure 3 (`ended` fired by seeking a paused audio).
-- **Rule:** while a claim is active nothing writes `audio.currentTime` and nothing calls `audio.play()`. `release(resumeAtSeconds)` silences the handle, then does one internal seek and resumes the audio only if the heard source was playing. A hand-back position at or past the track's end is never applied as a seek to `duration`; it goes to the completion path of AD-5 (see [Open questions](#open-questions), Q1). The player revokes a claim itself on track change, close player and room-speaker start; it pauses the handle and later `notify` or `release` calls on that session are ignored.
+- **Rule:** while a claim is active nothing writes `audio.currentTime` and nothing calls `audio.play()`. `release(resumeAtSeconds)` silences the handle, then does one internal seek and resumes the audio only if the heard source was playing. A hand-back position at or past the track's end is never applied as a seek to `duration`; it goes to the completion path of AD-5 and counts as the track ending. The player revokes a claim itself on track change, close player and room-speaker start; it pauses the handle and later `notify` or `release` calls on that session are ignored.
 
 ### AD-7 — A room never has an external master
 
@@ -245,7 +244,7 @@ The player stays the single owner in both columns; only its source changes. The 
 
 - **Binds:** story 2 (see order risk 1); R16.
 - **Prevents:** putting a track the queue cannot hydrate into the spine or the persisted queue (ADR-015).
-- **Rule:** the track does not become the current track. Its video claims with `kind: "standalone"`: the player pauses the audio and clears autoplay intent, points Media Session metadata and handlers at that track, applies sleep timer, volume and repeat-one to the handle, records the play against that track id, and never calls `onNext`. Starting any other playback revokes it. `release` on a standalone claim leaves the queue's track paused where it was. What the queue does afterwards and what the player bar shows are owner calls (Q2).
+- **Rule:** the track does not become the current track. Its video claims with `kind: "standalone"`: the player pauses the audio and clears autoplay intent, points Media Session metadata and handlers at that track, applies sleep timer, volume and repeat-one to the handle, records the play against that track id, and never calls `onNext`. Starting any other playback revokes it. `release` on a standalone claim leaves the queue's track paused where it was. The bar shows the watched track, and a play is recorded.
 
 ### AD-9 — A new ADR is warranted
 
@@ -305,24 +304,14 @@ Use a fake handle and a fake clock; no real media. The audio mock throws on a `c
 1. R16's "watched on video sound only" is listed under story 1, but it needs the external master (AD-8), which is story 2. Move that criterion to story 2; story 1 keeps "the Video section shows, play is disabled" and "offline shows no video".
 2. Story 1 passes its own checks with one `<video>` per surface. Story 2 then inherits the closed PR's failures. Story 1's acceptance must include AD-2's single element (I-10).
 3. Story 2 rewires end-of-track, Media Session and the sleep timer, which every track uses. I-7 (existing suites unmodified) is its gate; keep its `plan_checkpoint`.
-4. Whether a phone keeps a `<video>` with sound playing when the screen locks is a browser matter no test here can settle. Check it on a real iPhone at the start of story 2 (Q3).
+4. The decision is to accept a pause if the phone pauses the video on lock, and lock-screen play resumes the video when the browser allows it. Whether a phone actually pauses a `<video>` with sound is a browser matter no test here can settle. Check it on a real iPhone at the start of story 2.
 5. Story 3 can build before story 2 without conflict, but if it forgets `invalidateTrackVideoPresence` the Watch entries stay wrong until reload.
 
 **Deferred to the build:** file layout inside `app/components/track-video/`, how the element is re-parented, the hand-back end guard value, toast and announcement wiring.
 
-## Open questions
-
-Owner calls. Options only; no pick on product matters.
-
-| Id  | Question                                                                                                               | Options                                                                                                                                                                                                                                             | Blocks  |
-| --- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| Q1  | On video sound, the video is past the track's end and the listener switches to Track, or the last video surface closes | (a) Track is disabled past the track's end; a forced hand-back counts as the track ending and the queue advances once. (b) Any hand-back past the end counts as the track ending. (c) The track resumes a moment before its end and ends naturally. | Story 2 |
-| Q2  | Standalone watch of a track with no playable audio: when it ends or is closed, and what the player bar shows           | Queue: (a) stays paused where it was, (b) resumes. Bar: (a) keeps showing the queue's track, (b) shows the watched track. Play recorded when the listener does not have the track: (a) yes, (b) no.                                                 | Story 2 |
-| Q3  | If the phone pauses the video when the screen locks or the page is hidden on video sound                               | (a) Hand back to track sound so listening continues. (b) Accept the pause; the lock screen's play resumes the video when the browser allows it.                                                                                                     | Story 2 |
-
 ## Assumptions
 
 - AD-2: moving a playing `<video>` to another parent in one step does not pause it, and a `<video>` that has played with sound after a tap may be played again without one. From memory of the HTML and Safari rules, not checked on a device in this run. If a move does pause it, the host calls `play()` again on the same element; the decision holds.
-- AD-8: the play-event endpoint accepts a track id the listener has no audio access to. Not read in this run; Q2 covers the product side.
-- AD-6: until Q1 is answered, the build treats a hand-back past the track's end as the track ending (option b), because it is the only option that needs no extra UI.
+- AD-8: the play-event endpoint accepts a track id the listener has no audio access to. Not read in this run. The product decision is that a play is recorded, the queue stays paused, and the bar shows the watched track.
+- AD-6: a hand-back past the track's end counts as the track ending.
 - AD-1: one presence request per track change is acceptable load for a personal app; no batching.

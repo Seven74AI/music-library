@@ -14,11 +14,11 @@ sources:
 
 # Music videos — experience contract
 
-> Where this document says "Needs the owner", lists an open question, or is marked draft, the **Owner decisions** in [README.md](README.md) are the answer and win.
+> Decisions from 2026-12-11 are written into the rules below. [README.md](README.md) is the record.
 
 Epic-level rules for [the music videos epic](https://github.com/Seven74AI/music-library/issues/727). The system spines ([DESIGN.md](../../design/DESIGN.md), [EXPERIENCE.md](../../design/EXPERIENCE.md)) are inherited and win on any conflict. No new tokens. Wireframes: [music-videos-wireframes.html](wireframes.html); this file wins over the wireframes.
 
-Decisions carry ids (`MV-n`) so stories can cite them. Items marked **Needs the owner** are not decided here; see [Needs the owner](#needs-the-owner).
+Decisions carry ids (`MV-n`) so stories can cite them. Owner calls O-1 to O-8 were decided on 2026-12-11 and are written into the rules below.
 
 ## Terms
 
@@ -56,7 +56,7 @@ A track with no video looks exactly as today on every surface: no section, no bu
 ## Track detail
 
 - **MV-5 — A Video section, not the cover.** The header cover stays the track's cover. The video gets its own section, headed "Video" (`heading-section`), holding one video frame at the section's full width with `{rounded.cover-lg}` corners. _Reason: the cover is the track's identity and is square; a 16:9 video cropped into it loses the picture, and the page must not change for tracks with no video._
-- **Position.** Below 768 px: directly under the header's action row, before Your history. From 768 px: first in the main column, above Lyrics; the fact rail is unchanged. The section counts as main-column content (the rail no longer spans the full width when Video is the only main content). Rendered once, not twice. No "Available as" Video badge.
+- **Position.** Below 768 px: Your history stays the first section, and the Video section comes after it. From 768 px: first in the main column, above Lyrics; the fact rail is unchanged. The section counts as main-column content (the rail no longer spans the full width when Video is the only main content). Rendered once, not twice. No "Available as" Video badge.
 - **MV-6 — Starts from a poster.** The frame shows the poster with a centred 64 px round play button (`{components.play-button}`) and the visible label "Watch video" under it. The whole frame is one button named "Watch the video for {title}".
 - **MV-7 — Pressing it plays the track.** It does exactly what the page's Play does, then shows the video:
 
@@ -70,7 +70,7 @@ _Reason: with track sound the track's audio is the only clock (C1); a silent pic
 
 - **Watching, in place.** The picture replaces the poster in the same frame. Tapping the picture pauses or resumes (button named "Pause {title}" / "Play {title}"). Two 44 px buttons sit on the frame over a dark scrim: **Close video** (top right, ×; back to the poster, download stops) and **Full screen** (bottom right). The [sound switch](#sound-switch) sits under the frame, left-aligned. No seek bar here: seeking is in the player and the video view.
 - When another track becomes the current track, this page's frame returns to the poster.
-- **Play disabled** (no audio, or the listener cannot play the track): **Needs the owner** (O-5). Until decided, the story must not build this case.
+- **Play disabled** (no audio, or the listener cannot play the track): the video still shows, and Play stays disabled unless the listener is on video sound, where the video plays on its own. Until story 2, a track with no playable audio shows no Video section. In a Party Room, a track with no playable audio shows no Video section.
 - **Loading skeleton.** The Track detail skeleton is unchanged (it has no video block); the section appears with the page.
 
 ## Now playing
@@ -103,16 +103,17 @@ _Reason: with track sound the track's audio is the only clock (C1); a silent pic
 | Video selected            | The selection moves at once; the track stops, the video is heard from the same position. Announced: "Playing video sound."                          |
 | Back to Track             | The track resumes at the position the video reached. Announced: "Playing track sound."                                                              |
 | Past the video's end      | Video is disabled, described by "The video has ended."                                                                                              |
-| In a Party Room           | **Needs the owner** (O-2).                                                                                                                          |
+| In a Party Room           | The switch is never shown. Video sound is never offered.                                                                                           |
 
 - **MV-17 — Video sound never plays unseen.** Video sound lasts only while that track's picture is on screen. When the last surface showing it goes away (Close video, Show cover, the sheet closed to the mini player, the video view closed from the desktop bar, leaving the Track detail page), the track's sound resumes at the position reached and the choice is not restored when the video is reopened. Moving between two surfaces of the same track is not leaving (R13). _Reason: the listener can always see what they hear and the switch that changes it._
-- On video sound, play/pause, the seek bars, and the desktop bar's volume and mute act on the video's sound. What the seek bar's total shows when the lengths differ: **Needs the owner** (O-1).
+- On video sound, play/pause, the seek bars, and the desktop bar's volume and mute act on the video's sound. The seek bar shows the length and position of whichever is heard.
+- Watching on video sound counts as a play. Loop, the sleep timer and the lock screen follow whichever is heard. If the phone pauses the video when the screen locks, the pause is accepted; lock-screen play resumes the video when the browser allows it.
 
 ## Video shorter than the track
 
 - **MV-18 — The cover comes back.** On track sound, when the video reaches its end and the track goes on, the frame cross-fades (200 ms; instant under reduced motion) to the poster, with no play button and no message. The track is untouched. Seeking back inside the video's length brings the picture back. The frame keeps its size: no layout jump, on every surface. _Reason: a frozen last frame, often black or an end card, looks broken; the cover is what the app shows whenever there is no picture._
 - On video sound, when the video ends before the track: the track's sound takes over from that position, the switch moves to Track, and a toast reads "The video ended. Back to track sound." Then as above.
-- Video longer than the track: **Needs the owner** (O-1).
+- Video longer than the track: on track sound both stop at the track's end and the queue advances. On video sound the video plays to its own end and the queue advances then. Switching back to track sound, or closing the last video surface, past the track's end counts as the track ending.
 
 ## States
 
@@ -127,7 +128,7 @@ _Reason: with track sound the track's audio is the only clock (C1); a silent pic
 | Video ended, track goes on     | Poster, no button (MV-18)                                                                                                                                                                                                            | Same                               | Same                                                      | —                                        |
 | Removed while watching         | See [Removed or replaced](#removed-or-replaced-while-watching)                                                                                                                                                                       | ←                                  | ←                                                         | Button disappears                        |
 | Autoplay blocked               | The existing "Tap play to start." rule; the video waits with the track                                                                                                                                                               | ←                                  | ←                                                         | ←                                        |
-| Offline                        | **Needs the owner** (O-4)                                                                                                                                                                                                            | ←                                  | ←                                                         | ←                                        |
+| Offline                        | No section and no Watch control. The track looks as if it has no video.                                                                                                                                                             | ←                                  | ←                                                         | ←                                        |
 | Paused                         | Picture holds its frame                                                                                                                                                                                                              | ←                                  | Controls stay visible                                     | —                                        |
 
 **Try again** reloads the video at the current position. There is no automatic retry loop.
@@ -169,7 +170,7 @@ A fifth tab, **Video**, in the curator tabs, in the order Basic, Extended, Video
    3. **YouTube link**: a labelled text field and an **Attach** button, disabled while the field is empty.
 4. **Progress and messages** appear inside the row that was used.
 
-- **MV-19 — Replace needs no confirmation.** The heading already says Replace and a failed replace leaves the old video in place. (A warning about karaoke versions may be added: O-6.)
+- **MV-19 — Replace needs no confirmation.** The heading already says Replace and a failed replace leaves the old video in place. The karaoke warning is on Remove only.
 - **Progress.** Upload: a determinate bar with "Uploading… {n}%" and **Cancel**; then "Processing video…" (`role="status"`, indeterminate, no cancel). YouTube: "Getting the video from YouTube…", then "Processing video…". While one runs, the other two rows and Remove video are disabled; the other tabs stay usable and the attach keeps running.
 - **Closing during an upload** opens an alert dialog: "Stop uploading?" / "The video won't be attached." with **Keep uploading** (focus) and **Stop upload**. A YouTube attach runs on the server and is not stopped by closing; the state shows the result the next time the tab opens.
 - **Success.** The state block updates in place and a toast reads "Video attached.", "Video replaced." or "Video removed." No toast title.
@@ -187,8 +188,8 @@ A fifth tab, **Video**, in the curator tabs, in the order Basic, Extended, Video
 | Not a curator any more (403)                                            | "You need the curator role to change this video."                             |
 | Remove failed                                                           | "Couldn't remove the video. Try again."                                       |
 
-- **MV-20 — Remove asks first.** Remove video opens an alert dialog (a dialog from a dialog is allowed for a destructive confirmation): title "Remove this video?", body "“{title}” will have no video. This can't be undone.", buttons **Cancel** (focus starts here) and **Remove video** (destructive). Escape and Cancel do nothing. While it removes, the button reads "Removing…". _Reason: the file is deleted and cannot be brought back._ An extra sentence about karaoke versions depends on O-6.
-- **Edit lock and running karaoke jobs:** **Needs the owner** (O-7).
+- **MV-20 — Remove asks first.** Remove video opens an alert dialog (a dialog from a dialog is allowed for a destructive confirmation): title "Remove this video?", body "“{title}” will have no video. This can't be undone.", buttons **Cancel** (focus starts here) and **Remove video** (destructive). Escape and Cancel do nothing. While it removes, the button reads "Removing…". _Reason: the file is deleted and cannot be brought back._ When karaoke versions use the video, the body also says "Its karaoke versions will show “No video” and can't be sung until a video is added again." Removing is allowed. Nothing puts the video back on those versions; the curator adds it again in the karaoke editor.
+- **Edit lock.** The track editor checks the karaoke edit lock and does not take it. While someone else holds it, attach, replace and remove are refused with "Someone is editing this track's karaoke. Try again later." A running karaoke generation job does not block. The curator edit lock covers the Video tab.
 - **Loading the tab.** The state block shows a skeleton line until the video state arrives; if it cannot load: "Couldn't load the video details." with **Try again**.
 
 ## Removed or replaced while watching
@@ -200,7 +201,7 @@ A fifth tab, **Video**, in the curator tabs, in the order Basic, Extended, Video
 
 ### Flow A — Watch from Track detail (a listener on a phone)
 
-1. They open a track with a video. Under the action row sits the Video section: the poster with a play button and "Watch video".
+1. They open a track with a video. Your history is first. The Video section comes after it: the poster with a play button and "Watch video".
 2. They press it. The track starts (the mini player rises) and the picture fades in over the poster, in time with the song.
 3. They press Full screen. The video view opens; they turn the phone sideways, seek, skip back.
 4. **Climax:** the picture and the song stay together through every control, as one thing.
@@ -226,20 +227,9 @@ Failure: the video breaks on video sound: the track's sound takes over at that p
 
 Failure: the file is too big: "That file is over 500 MB. Choose a smaller one." Nothing uploads.
 
-## Needs the owner
+## Decided
 
-Not decided here. Each lists the options seen; the UX above has a marked slot for the answer.
-
-| Id  | Question                                                                                                                              | Options                                                                                                                                                                                                                                                                        | Blocks       |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
-| O-1 | Video longer than the track: what happens at the track's end and at the video's end, and what total the seek bar shows on video sound | (a) Track sound: the track ends and the queue advances as usual, cutting the video. Video sound: the video plays to its own end, then the queue advances. (b) Both sounds stop at the track's length. (c) On video sound the video plays on and the listener advances by hand. | Stories 1, 2 |
-| O-2 | Is video sound offered in a Party Room                                                                                                | (a) Never: the switch is not shown on a room's speaker or to a guest. (b) Shown but disabled with a reason. (c) Offered to guests on their own device only.                                                                                                                    | Story 2      |
-| O-3 | On video sound: does watching count as a play; loop; sleep timer; lock-screen controls and a hidden page                              | Plays: (a) count as for the track, (b) never. Loop: (a) loops the video, (b) switches back to track sound and loops the track. Sleep timer: (a) stops whatever is heard, (b) ignored. Page hidden or phone locked: (a) hand back to track sound, (b) leave it to the browser.  | Story 2      |
-| O-4 | Does a downloaded track show its video offline                                                                                        | (a) No: offline looks like a track with no video. (b) Entries stay and the frame shows "Not available offline." (c) Videos are downloaded too (new scope).                                                                                                                     | Story 1      |
-| O-5 | A track the listener cannot play, or with no audio: does it show its video                                                            | (a) No Video section until Play works. (b) Poster shown, play disabled, pointing at the existing disabled-Play line. (c) The video plays alone with its own sound (a new mode).                                                                                                | Story 1      |
-| O-6 | Removing or replacing a video that karaoke versions use                                                                               | (a) Allowed silently. (b) Allowed with a warning line in the confirmation ("Its karaoke versions will show “No video” and can't be sung until a video is added again."); replace then needs a confirmation too. (c) Refused while a version uses it.                           | Story 3      |
-| O-7 | Does the track editor respect the karaoke edit lock and a running karaoke generation job                                              | (a) Yes: refused with "Someone is editing this track's karaoke. Try again later." (b) No: the track editor ignores both. (c) Lock ignored, running job respected.                                                                                                              | Story 3      |
-| O-8 | May the now-playing track payload carry video presence (architecture; CONTEXT.md settled decision 61)                                 | (a) Add a presence flag to the payload. (b) Keep the payload as is and fetch presence on demand. Either way MV-9 and MV-10 need to know presence before the listener asks.                                                                                                     | Stories 1, 2 |
+O-1 to O-8 were decided by the owner on 2026-12-11 and are written into the rules above. Video presence stays off the now-playing payload and is fetched on demand (O-8). The record is [README.md](README.md).
 
 ## Assumptions
 

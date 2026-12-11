@@ -1,6 +1,6 @@
 # Build notes: music videos on tracks
 
-> Where this document says "Needs the owner", lists an open question, or is marked draft, the **Owner decisions** in [README.md](README.md) are the answer and win.
+> Decisions from 2026-12-11 are written into the UX contract and the architecture document. [README.md](README.md) is the record.
 
 Companion to [epic-music-videos.md](https://github.com/Seven74AI/music-library/issues/727). It keeps the how from issue #727 and the failures found on the closed PR #728, so the epic can say only what. Line numbers are from the issue's code check on 2026-12-11; confirm them before relying on one.
 
@@ -25,7 +25,7 @@ Companion to [epic-music-videos.md](https://github.com/Seven74AI/music-library/i
 - The new YouTube path keeps the same link check (`isAllowedArchiveDownloadUrl`) the karaoke route runs before downloading.
 - Story 3 owns the `TrackVideoFile` schema comment.
 - Karaoke edit lock: check it (`requireKaraokeEditLock` in `app/features/karaoke-generation/versions.server.ts` takes or extends it today; the track editor must only check). The curator edit lock is ADR-032.
-- History (R18): today's track edit history is a snapshot of track fields with no video field; how a video change is recorded without a data-model change (C4) is not settled.
+- History (R18): one nullable `videoChange` field on `TrackEdit`, holding `"attached"`, `"replaced"` or `"removed"`. Story 3 carries the exact shape. Restoring a history row never changes the video.
 - yt-dlp is off in mocks mode (`MOCKS=true`), so the YouTube paths cannot be exercised end to end in dev or E2E; test them with the download mocked.
 
 ## Listener side (R7–R16)
