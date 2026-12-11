@@ -9,4 +9,5 @@ match = ["bmad-build", "bmad-build-auto"]
 [rules.workflow]
 persistent_facts = [
   "Add ready-for-agent only when the user explicitly asks. Never add or remove agent-building, in-progress, or review. A story must carry its own fix and verification; _bmad-output/ is gitignored.",
+  "Do not add or edit a markdown file under docs/design/audits/. An audit is a snapshot; the epic and the story are the record. Screenshots in that folder may stay.",
 ]
