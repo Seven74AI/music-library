@@ -27,18 +27,60 @@ const TIMELINE_COLORS = {
   peak: ["--timeline-peak", "rgba(128,128,128,0.35)"],
   wordA: ["--timeline-word-a", "rgb(59,130,246)"],
   wordB: ["--timeline-word-b", "rgb(236,72,153)"],
-  wordLabel: ["--timeline-word-label", "#fff"],
   foreground: ["--foreground", "rgba(255,255,255,0.8)"],
   playhead: ["--timeline-playhead", "#f59e0b"],
+  // Selected word: the indigo fill used for selection everywhere in the editor.
+  primary: ["--primary", "#4f46e5"],
+  primaryForeground: ["--primary-foreground", "#fff"],
+  // Playing word (not selected): brand tint with brand ink text and an underline.
+  brandTint: ["--brand-tint", "#eef0ff"],
+  brandInk: ["--brand-ink", "#3730a3"],
 } as const;
 
-function readTimelineColors(el: Element): Record<keyof typeof TIMELINE_COLORS, string> {
+export type TimelineColors = Record<keyof typeof TIMELINE_COLORS, string>;
+
+function readTimelineColors(el: Element): TimelineColors {
   const style = getComputedStyle(el);
-  const out = {} as Record<keyof typeof TIMELINE_COLORS, string>;
+  const out = {} as TimelineColors;
   for (const [key, [token, fallback]] of Object.entries(TIMELINE_COLORS)) {
     out[key as keyof typeof TIMELINE_COLORS] = style.getPropertyValue(token).trim() || fallback;
   }
   return out;
+}
+
+/** How one word block is drawn: fill (and its opacity), label colour inside it, optional underline. */
+export type WordBlockStyle = {
+  fill: string;
+  alpha: number;
+  label: string;
+  underline: string | null;
+};
+
+/**
+ * The look of a word block. Selected wins over playing: solid `primary` with a
+ * `primary-foreground` label. Playing (not selected): opaque `brand-tint`, a
+ * `brand-ink` label and a `brand-ink` underline, so it differs from the
+ * selected look without colour. Others: a translucent tint of the alternating
+ * per-line word colour with the page text colour.
+ */
+export function wordBlockStyle(
+  line: number,
+  isSelected: boolean,
+  isPlaying: boolean,
+  colors: TimelineColors,
+): WordBlockStyle {
+  if (isSelected) {
+    return { fill: colors.primary, alpha: 1, label: colors.primaryForeground, underline: null };
+  }
+  if (isPlaying) {
+    return { fill: colors.brandTint, alpha: 1, label: colors.brandInk, underline: colors.brandInk };
+  }
+  return {
+    fill: line % 2 === 0 ? colors.wordA : colors.wordB,
+    alpha: 0.35,
+    label: colors.foreground,
+    underline: null,
+  };
 }
 
 export type TimelineStatus = "loading-audio" | "loading-peaks" | "unavailable";
@@ -148,6 +190,7 @@ export function KaraokeWaveform({
   playing,
   words,
   selected,
+  playingWord = null,
   onSeek,
   onSelect,
   onWordTimeChange,
@@ -160,6 +203,8 @@ export function KaraokeWaveform({
   playing: boolean;
   words: FlatWord[];
   selected: { l: number; w: number } | null;
+  /** The word being sung at the playhead (the preview's active word), drawn with the playing look. */
+  playingWord?: { l: number; w: number } | null;
   onSeek: (t: number) => void;
   onSelect: (l: number, w: number) => void;
   onWordTimeChange: (l: number, w: number, field: "start" | "end", t: number) => void;
@@ -225,17 +270,23 @@ export function KaraokeWaveform({
       const labelEnd = Math.max(x0 + bw, next ? timeToX(next.start, full, duration) - 1 : full);
       if (labelEnd < scrollLeft || x0 > viewEnd) return;
       const isSel = selected?.l === word.l && selected?.w === word.w;
+      const isPlaying = playingWord?.l === word.l && playingWord?.w === word.w;
+      const look = wordBlockStyle(word.l, isSel, isPlaying, colors);
       const color = word.l % 2 === 0 ? colors.wordA : colors.wordB;
-      // Unselected blocks are a translucent tint of the word colour; the selected one is solid.
       ctx.save();
-      ctx.globalAlpha = isSel ? 1 : 0.35;
-      ctx.fillStyle = color;
+      ctx.globalAlpha = look.alpha;
+      ctx.fillStyle = look.fill;
       ctx.beginPath();
       if (typeof ctx.roundRect === "function") ctx.roundRect(x0, top, bw, 24, 4);
       else ctx.rect(x0, top, bw, 24);
       ctx.fill();
       ctx.restore();
-      // Inside the block: label colour on solid, page text on a tint; in the gap: the word colour.
+      if (look.underline) {
+        // 2 px line under the block: the playing look without relying on colour.
+        ctx.fillStyle = look.underline;
+        ctx.fillRect(x0, top + 25, bw, 2);
+      }
+      // Inside the block: the look's label colour; in the gap: the word colour.
       const label = (fill: string, cx0: number, cx1: number) => {
         if (cx1 <= cx0) return;
         ctx.save();
@@ -246,7 +297,7 @@ export function KaraokeWaveform({
         ctx.fillText(word.word, x0 + 3, top + 16);
         ctx.restore();
       };
-      label(isSel ? colors.wordLabel : colors.foreground, x0, x0 + bw);
+      label(look.label, x0, x0 + bw);
       label(color, x0 + bw, labelEnd);
     });
 
@@ -258,7 +309,7 @@ export function KaraokeWaveform({
 
   useEffect(() => {
     drawRef.current();
-  }, [peaks, duration, currentTime, words, selected, zoom, viewWidth]);
+  }, [peaks, duration, currentTime, words, selected, playingWord, zoom, viewWidth]);
 
   // A theme switch (class on <html>) repaints, even while paused.
   useEffect(() => {

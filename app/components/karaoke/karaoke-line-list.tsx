@@ -206,9 +206,18 @@ export function KaraokeLineList({
   getPlayhead,
   disabled,
   problem,
+  playingWord = null,
+  playingLine = null,
+  onPlayLine,
 }: {
   lines: KaraokeLines;
   selected: { l: number; w: number } | null;
+  /** The word being sung at the playhead; its chip gets the playing look unless it is selected. */
+  playingWord?: { l: number; w: number } | null;
+  /** The line being sung at the playhead; its label column shows a marker. */
+  playingLine?: number | null;
+  /** Play line `l` once (the line label's Play line button). */
+  onPlayLine?: (l: number) => void;
   onSelect: (l: number, w: number) => void;
   /**
    * Apply an edit. `coalesceKey` groups consecutive edits into one undo step
@@ -426,10 +435,39 @@ export function KaraokeLineList({
         const n = l + 1;
         const lineSelected = sel?.l === l;
         return (
-          <div key={l} data-testid="karaoke-line" className="rounded border px-2 py-1">
+          <div
+            key={l}
+            data-testid="karaoke-line"
+            data-line-index={l}
+            className="rounded border px-2 py-1"
+          >
             <div className="flex items-start gap-2">
               <div className="flex w-28 shrink-0 flex-wrap items-center gap-1 pt-0.5 text-xs">
-                <span className="font-medium">Line {n}</span>
+                {line.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className={`gap-1 px-1.5 text-xs font-medium ${CONTROL_H}`}
+                    aria-label={`Play line ${n}`}
+                    title="Play this line (L; Shift+L loops)"
+                    // Like Join: only the selected line's button is a tab stop.
+                    tabIndex={lineSelected ? 0 : -1}
+                    onClick={() => onPlayLine?.(l)}
+                  >
+                    <Icon>▶</Icon> Line {n}
+                  </Button>
+                ) : (
+                  <span className="font-medium">Line {n}</span>
+                )}
+                {playingLine === l ? (
+                  <span data-testid="playing-line-marker">
+                    <span aria-hidden="true" className="text-brand-ink">
+                      ♪
+                    </span>
+                    <span className="sr-only">Playing</span>
+                  </span>
+                ) : null}
                 <EditorButton
                   label={`Join line ${n} with next`}
                   title="Join this line with the next one"
@@ -456,6 +494,8 @@ export function KaraokeLineList({
               <div className="flex flex-wrap gap-1">
                 {line.map((word, w) => {
                   const isSel = sel?.l === l && sel.w === w;
+                  // Selected wins; playing differs from selected by its underline, not only colour.
+                  const isPlaying = !isSel && playingWord?.l === l && playingWord.w === w;
                   return (
                     <span key={w} className="inline-flex flex-col items-center">
                       <button
@@ -465,11 +505,14 @@ export function KaraokeLineList({
                         tabIndex={tabStop?.l === l && tabStop.w === w ? 0 : -1}
                         aria-pressed={isSel}
                         aria-label={`Select word ${n}.${w + 1}: ${word.word}`}
+                        data-playing={isPlaying ? "" : undefined}
                         disabled={disabled}
                         className={
                           isSel
                             ? "bg-primary text-primary-foreground rounded px-1.5 py-0.5 text-sm"
-                            : "bg-muted hover:bg-muted/70 rounded px-1.5 py-0.5 text-sm"
+                            : isPlaying
+                              ? "bg-brand-tint text-brand-ink rounded px-1.5 py-0.5 text-sm underline decoration-2 underline-offset-2"
+                              : "bg-muted hover:bg-muted/70 rounded px-1.5 py-0.5 text-sm"
                         }
                         onClick={() => onSelect(l, w)}
                       >

@@ -28,7 +28,10 @@ async function seedEditor(insertNewTrack: (o?: { title?: string }) => Promise<{ 
   return `/library/${track.id}/karaoke/${version.id}`;
 }
 
-/** Select a word and return the height of every button and input in the selected-word editor. */
+/**
+ * Select a word and return the height of every button and input in the selected-word editor,
+ * plus each Play line button.
+ */
 async function editorControlHeights(page: Page, path: string) {
   await page.goto(path);
   await page.getByRole("button", { name: /^Select word 1\.2:/ }).click();
@@ -47,6 +50,11 @@ async function editorControlHeights(page: Page, path: string) {
     const box = await control.boundingBox();
     const name =
       (await control.getAttribute("aria-label")) ?? (await control.textContent()) ?? `#${i}`;
+    heights.push({ name, height: box?.height ?? 0 });
+  }
+  // Each line's Play line button follows the same size rule.
+  for (const name of ["Play line 1", "Play line 2"]) {
+    const box = await page.getByRole("button", { name }).boundingBox();
     heights.push({ name, height: box?.height ?? 0 });
   }
   return heights;
