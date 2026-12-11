@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useAudioPlayer } from "#app/components/audio-player-context";
 import { followAudioClock } from "#app/features/track-video/follow-audio.ts";
-import { useTrackVideoPresence } from "#app/features/track-video/video-presence.client.ts";
+import { useTrackVideoPresence } from "#app/features/track-video/video-presence.ts";
 import {
   type VideoSurface,
   type WatchAction,

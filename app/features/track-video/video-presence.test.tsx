@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { invalidateTrackVideoPresence, useTrackVideoPresence } from "./video-presence.client.ts";
+import { invalidateTrackVideoPresence, useTrackVideoPresence } from "./video-presence.ts";
 
 function setOnline(online: boolean) {
   Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => online });

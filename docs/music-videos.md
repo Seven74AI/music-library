@@ -40,7 +40,7 @@ There is one watch session and one `<video>` for every surface (`TrackVideoProvi
 | File                                                  | Role                                                         |
 | ----------------------------------------------------- | ------------------------------------------------------------ |
 | `app/routes/resources+/track-video-presence.tsx`      | Presence route (loader only)                                 |
-| `app/features/track-video/video-presence.client.ts`   | `useTrackVideoPresence`, `invalidateTrackVideoPresence`      |
+| `app/features/track-video/video-presence.ts`          | `useTrackVideoPresence`, `invalidateTrackVideoPresence`      |
 | `app/features/track-video/watch-session.ts`           | `watchReducer`: surfaces, status, track changes              |
 | `app/features/track-video/follow-audio.ts`            | `followAudioClock`: the read-only follower                   |
 | `app/components/track-video/track-video-provider.tsx` | The host: session, the one element, slots, the follower loop |

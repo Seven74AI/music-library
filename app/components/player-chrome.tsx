@@ -14,7 +14,7 @@ import {
   showKaraokeLyrics,
   useKaraokeLyrics,
 } from "#app/features/party-room/karaoke-lyrics-store.ts";
-import { useTrackVideoPresence } from "#app/features/track-video/video-presence.client.ts";
+import { useTrackVideoPresence } from "#app/features/track-video/video-presence.ts";
 import { useSwipeSkip } from "#app/hooks/use-swipe-skip";
 import { cn } from "#app/utils/misc.tsx";
 import { type FullTrack } from "#app/types/frontend/shared";
