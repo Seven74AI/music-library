@@ -12,7 +12,7 @@ GitHub Issues on `Seven74AI/music-library` (fork, `origin`; `mnlamart/music-libr
 
 ### Triage labels
 
-Default canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+Triage roles map to this repo's labels in `docs/agents/triage-labels.md`. `ready-for-human` is the `hitl` label. The harness owns `backlog`, `in-progress`, `review`, and `agent-building`.
 
 ### Domain docs
 
