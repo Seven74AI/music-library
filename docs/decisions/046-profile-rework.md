@@ -81,6 +81,6 @@ They are replaced by the profile rework decisions above. Each takes effect when 
 
 ## Consequences
 
-- One switch now hides two lists. Listeners who had hidden only one of them see both hidden after the migration.
+- One switch hides two lists. Listeners who had hidden only one of them see both hidden after the migration.
 - `hiddenBlocks.topTracks` and `hiddenBlocks.heavyRotation` no longer exist. Since #666 `hiddenBlocks` itself is gone; the owner's page reads `visibility.mostPlayed` and the other `visibility` keys.
 - The bio is user-supplied text on a public surface once shown; it must stay plain text wherever it is rendered.
