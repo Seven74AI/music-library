@@ -6,7 +6,7 @@ The clone has two remotes and no `gh` default, so pass `--repo Seven74AI/music-l
 
 How to shape epics and stories, chain them, and label them is the Hermes skill `agent-harness-tickets`. The repo address that skill reads is in [`_bmad/custom/ticketing-store-config.toml`](../../_bmad/custom/ticketing-store-config.toml).
 
-Do not commit an audit write-up under `docs/design/audits/`. The epic and its stories are the record. Screenshots in that folder may stay. When an epic's last story merges, the harness deletes any `docs/design/audits/*.md` path the epic body names.
+Do not commit an audit write-up under `docs/design/audits/`. The epic and its stories are the record. Screenshots in that folder may stay. When an epic's last story merges, the harness deletes any `docs/design/audits/*.md` path the epic body names. A person then runs the Hermes skill `epic-retrospective` on that epic. It posts one comment. Closing the epic stays a person's step.
 
 ## When a skill says "publish to the issue tracker"
 
