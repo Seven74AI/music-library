@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type RoomAutoplayOutcome } from "#app/components/audio-player-room-playback.ts";
+import { useAudioPlayerExternalMaster } from "./audio-player-external-master";
+import {
+  standaloneDisplayTrack,
+  type ClaimExternalMaster,
+  type HeardSource,
+} from "./audio-player-heard-source";
 import { useAudioPlayerMediaSession } from "./audio-player-media-session";
 import {
   recoverPlaybackSourceAfterMediaError,
@@ -110,6 +116,12 @@ interface AudioPlayerProps {
    * freeze their now-playing bars until playback resumes.
    */
   onBufferingChange?: (isBuffering: boolean) => void;
+  /** Reports the heard source (ADR-048): track sound, or a video as external master. */
+  onHeardSourceChange?: (source: HeardSource, standalone: boolean) => void;
+  /** Filled by the player: the context's `claimExternalMaster` calls it (AD-4). */
+  claimExternalMasterRef?: React.MutableRefObject<ClaimExternalMaster | null>;
+  /** Filled by the player: takes an active claim back (close player, room speaker). */
+  revokeExternalMasterRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 /** Media events that mean playback is no longer waiting for data. */
@@ -218,6 +230,9 @@ export function AudioPlayer(props: AudioPlayerProps) {
     audioSrcOverride,
     onPlayingChange,
     onBufferingChange,
+    onHeardSourceChange,
+    claimExternalMasterRef,
+    revokeExternalMasterRef,
   } = props;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   // The element remounts when visibility toggles; keep the exposed ref current.
@@ -231,9 +246,6 @@ export function AudioPlayer(props: AudioPlayerProps) {
   const chromeRef = useRef<HTMLDivElement>(null);
   usePublishToastBottomOffset(chromeRef, isVisible, track?.id ?? "queue");
   const [isPlaying, setIsPlaying] = useState(false);
-  useLayoutEffect(() => {
-    onPlayingChange?.(isPlaying);
-  }, [isPlaying, onPlayingChange]);
   // Waiting for data (media `waiting` until `playing`). Never true while paused.
   const [isBuffering, setIsBuffering] = useState(false);
   useLayoutEffect(() => {
@@ -272,9 +284,6 @@ export function AudioPlayer(props: AudioPlayerProps) {
   // Last room-speaker source we started. Queue snapshots recreate `track` /
   // `roomSpeaker` without changing this key and must not rewind.
   const roomPlayKeyRef = useRef<string | null>(null);
-  const { isDownloading, downloadAudioFile: handleDownload } = useTrackAudioFileDownload(
-    track ? { id: track.id, title: track.title } : null,
-  );
   const [isNowPlayingOpen, setIsNowPlayingOpen] = useState(false);
   // The mini player's open button: the full player returns focus here on close.
   const miniOpenButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -292,12 +301,59 @@ export function AudioPlayer(props: AudioPlayerProps) {
 
   const emitPlayEvent = useAudioPlayerEmitPlayEvent(roomPlayEventTargetRef, roomSpeaker);
 
+  // Video sound (ADR-048): a claimed video is the heard source; the `<audio>` stays untouched.
+  const externalMaster = useAudioPlayerExternalMaster({
+    audioRef,
+    track,
+    loopMode,
+    hasNext,
+    onNext,
+    volume,
+    isMuted,
+    audioDuration: duration,
+    playbackToken,
+    roomSpeaker,
+    roomPlayEventTargetRef,
+    wantsAutoPlayRef,
+    keepPlayingRef,
+    playStartedForTrackRef,
+    playCompletedForPlayIdRef,
+    playIdRef,
+    userSeekRef,
+    setIsPlaying,
+    setCurrentTime,
+    emitPlayEvent,
+    onHeardSourceChange,
+    claimExternalMasterRef,
+    revokeExternalMasterRef,
+  });
+  const {
+    claimRef: externalClaimRef,
+    heard,
+    controls: heardControls,
+    completeTrack,
+    revoke: revokeExternalMaster,
+  } = externalMaster;
+  const standaloneTrack = heard.standaloneTrack;
+  const isStandalone = standaloneTrack !== null;
+  // Download acts on the track the bar shows.
+  const downloadTrack = standaloneTrack ?? track;
+  const { isDownloading, downloadAudioFile: handleDownload } = useTrackAudioFileDownload(
+    downloadTrack ? { id: downloadTrack.id, title: downloadTrack.title } : null,
+  );
+  // The queue stays paused while a standalone track is watched (AD-8).
+  useLayoutEffect(() => {
+    onPlayingChange?.(isStandalone ? false : isPlaying);
+  }, [isPlaying, isStandalone, onPlayingChange]);
+
   // Expose a function to apply a prefetched track and play it synchronously within
   // a user gesture. This maintains autoplay permission across track changes.
   // Returns true if the track was applied and play() was initiated successfully.
   useEffect(() => {
     if (unlockAutoplayRef) {
       unlockAutoplayRef.current = (trackId: string, cachedUrl: string) => {
+        // New playback takes the heard source back first (AD-6).
+        revokeExternalMaster();
         const audio = audioRef.current;
         if (!audio) return false;
 
@@ -350,7 +406,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
         unlockAutoplayRef.current = null;
       }
     };
-  }, [unlockAutoplayRef, isMuted, volume, emitPlayEvent]);
+  }, [unlockAutoplayRef, isMuted, volume, emitPlayEvent, revokeExternalMaster]);
 
   useEffect(() => {
     if (pausePlaybackRef) {
@@ -359,6 +415,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
           requestRoomTransport("pause");
           return;
         }
+        if (heardControls.pause()) return;
         const audio = audioRef.current;
         if (!audio) return;
         keepPlayingRef.current = false;
@@ -371,7 +428,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
         pausePlaybackRef.current = null;
       }
     };
-  }, [pausePlaybackRef, requestRoomTransport, roomSpeaker, roomTransportRef]);
+  }, [pausePlaybackRef, requestRoomTransport, roomSpeaker, roomTransportRef, heardControls]);
 
   useEffect(() => {
     if (resumePlaybackRef) {
@@ -380,6 +437,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
           requestRoomTransport("play");
           return;
         }
+        if (heardControls.play()) return;
         const audio = audioRef.current;
         if (!audio) return;
         keepPlayingRef.current = true;
@@ -400,7 +458,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
         resumePlaybackRef.current = null;
       }
     };
-  }, [resumePlaybackRef, requestRoomTransport, roomSpeaker, roomTransportRef]);
+  }, [resumePlaybackRef, requestRoomTransport, roomSpeaker, roomTransportRef, heardControls]);
 
   useEffect(() => {
     setVolume(readStoredVolume());
@@ -427,6 +485,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
       window.removeEventListener("keydown", unlock);
       // A click that leaves the room must not stop audio that is already playing.
       if (!audio || !audio.paused) return;
+      // Video sound: the audio is not touched while a video is heard (I-1).
+      if (externalClaimRef.current) return;
       const wasMuted = audio.muted;
       audio.muted = true;
       try {
@@ -451,7 +511,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
     };
-  }, []);
+  }, [externalClaimRef]);
 
   const audioFile = track?.audioFiles?.length ? selectBestAudioFile(track.audioFiles) : null;
   const [audioSrc, setAudioSrc] = useState<string | undefined>(undefined);
@@ -565,6 +625,14 @@ export function AudioPlayer(props: AudioPlayerProps) {
     ) {
       loadedTrackIdRef.current = track.id;
       previousPlaybackTokenRef.current = playbackToken;
+      // Video sound already heard when this track's source became ready (a new token revokes the
+      // claim first): the token is spent, and the audio is not written or played (I-1).
+      if (externalClaimRef.current) {
+        previousTrackIdRef.current = track.id;
+        if (wantsAutoPlayRef) wantsAutoPlayRef.current = false;
+        isManualPlayRef.current = false;
+        return;
+      }
       // Room speaker playback is handled by the room effect below. The personal
       // autoplay path would toast, paint the red line, and open the guide dialog
       // for the same blocked play().
@@ -642,16 +710,27 @@ export function AudioPlayer(props: AudioPlayerProps) {
     wantsAutoPlayRef,
     emitPlayEvent,
     roomSpeaker,
+    externalClaimRef,
   ]);
 
   useEffect(() => {
-    if (audioRef.current) {
+    const claim = externalClaimRef.current;
+    if (claim) {
+      // Video sound: volume and mute act on what is heard; the audio's volume is left alone.
+      claim.claim.handle.setVolume(volume, isMuted);
+    } else if (audioRef.current) {
       audioRef.current.volume = isMuted ? 0 : volume;
     }
     writeStoredVolume(volume);
-  }, [volume, isMuted]);
+  }, [volume, isMuted, externalClaimRef]);
 
   const togglePlayPause = useCallback(async () => {
+    if (externalClaimRef.current) {
+      isManualPlayRef.current = true;
+      setAutoplayBlocked(false);
+      heardControls.toggle();
+      return;
+    }
     if (!audioRef.current) return;
 
     const wasPlaying = !audioRef.current.paused;
@@ -687,7 +766,15 @@ export function AudioPlayer(props: AudioPlayerProps) {
         variant: "destructive",
       });
     }
-  }, [track, emitPlayEvent, requestRoomTransport, roomSpeaker, roomTransportRef]);
+  }, [
+    track,
+    emitPlayEvent,
+    requestRoomTransport,
+    roomSpeaker,
+    roomTransportRef,
+    externalClaimRef,
+    heardControls,
+  ]);
 
   useAudioPlayerRoomSpeakerPositionReports({ audioRef, roomSpeaker, trackId, audioSrc });
 
@@ -713,6 +800,14 @@ export function AudioPlayer(props: AudioPlayerProps) {
     emitPlayEvent,
   });
 
+  // A standalone watch is not in the queue: no Previous or Next (AD-8).
+  const transportHasNext = isStandalone ? false : hasNext;
+  const transportHasPrevious = isStandalone ? false : hasPrevious;
+  const displayTrack = useMemo(
+    () => (standaloneTrack ? standaloneDisplayTrack(standaloneTrack) : track),
+    [standaloneTrack, track],
+  );
+
   useEffect(() => {
     if (!isVisible) return;
 
@@ -727,10 +822,10 @@ export function AudioPlayer(props: AudioPlayerProps) {
           void togglePlayPause();
           break;
         case "next":
-          if (hasNext) onNext();
+          if (transportHasNext) onNext();
           break;
         case "previous":
-          if (hasPrevious) onPrevious();
+          if (transportHasPrevious) onPrevious();
           break;
         case "volume-up":
           setIsMuted(false);
@@ -755,15 +850,23 @@ export function AudioPlayer(props: AudioPlayerProps) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [hasNext, hasPrevious, isVisible, onNext, onPrevious, togglePlayPause, volume]);
+  }, [
+    transportHasNext,
+    transportHasPrevious,
+    isVisible,
+    onNext,
+    onPrevious,
+    togglePlayPause,
+    volume,
+  ]);
 
   useAudioPlayerMediaSession({
     audioRef,
-    track,
+    track: displayTrack,
     isVisible,
     isPlaying,
-    hasNext,
-    hasPrevious,
+    hasNext: transportHasNext,
+    hasPrevious: transportHasPrevious,
     roomSpeaker,
     roomTransportRef,
     requestRoomTransport,
@@ -777,6 +880,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
     setIsPlaying,
     setPlaybackError,
     emitPlayEvent,
+    heard: heardControls,
+    heardSource: heard.source,
   });
 
   const { sleepTimerLabel, startSleepTimer, clearSleepTimer } = useAudioPlayerSleepTimer({
@@ -786,6 +891,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     requestRoomTransport,
     keepPlayingRef,
     setIsPlaying,
+    pauseHeard: heardControls.pause,
   });
 
   const handleVolumeChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -817,6 +923,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
     if (!audio) return;
 
     const updateTime = () => {
+      // Video sound: the audio's events change nothing while a video is heard (I-1).
+      if (externalClaimRef.current) return;
       // Don't update time while seeking to avoid conflicts
       if (!audio.seeking) {
         setCurrentTime(audio.currentTime);
@@ -858,10 +966,14 @@ export function AudioPlayer(props: AudioPlayerProps) {
       }
     };
     const handlePlay = () => {
+      // Video sound: the audio's events change nothing while a video is heard (I-1).
+      if (externalClaimRef.current) return;
       setIsPlaying(true);
       keepPlayingRef.current = true;
     };
     const handlePause = () => {
+      // Video sound: the audio's events change nothing while a video is heard (I-1).
+      if (externalClaimRef.current) return;
       // Spec fires pause before ended at natural completion. Ignore that pause
       // while we intend to auto-advance so Media Session stays "playing".
       // User pause clears keepPlayingRef first (see togglePlayPause).
@@ -869,14 +981,20 @@ export function AudioPlayer(props: AudioPlayerProps) {
       setIsPlaying(false);
     };
     const handleWaiting = () => {
+      if (externalClaimRef.current) return;
       if (!audio.paused || keepPlayingRef.current) setIsBuffering(true);
     };
-    const clearBuffering = () => setIsBuffering(false);
+    const clearBuffering = () => {
+      if (externalClaimRef.current) return;
+      setIsBuffering(false);
+    };
     const handleSeeking = () => {
       // Browser manages seeking state automatically via audio.seeking property
       // This listener is kept for potential future use (e.g., showing loading indicator)
     };
     const handleSeeked = () => {
+      // Video sound: the audio's events change nothing while a video is heard (I-1).
+      if (externalClaimRef.current) return;
       const audioElement = audioRef.current;
       if (!audioElement) return;
       // Sync time after seeking completes - this is the authoritative event
@@ -887,34 +1005,27 @@ export function AudioPlayer(props: AudioPlayerProps) {
       if (audioRef.current) {
         const newDuration = audioRef.current.duration;
         if (!isNaN(newDuration) && isFinite(newDuration) && newDuration > 0) {
+          // Recorded on video sound too, so the seek bar has the track's length after hand-back;
+          // the chrome keeps showing the heard length meanwhile and the lock screen is the video's.
           setDuration(newDuration);
+          if (externalClaimRef.current) return;
           updateMediaSessionPositionState(audioRef.current);
         }
       }
     };
     const handleEnded = () => {
+      // Video sound: the audio's events change nothing while a video is heard (I-1).
+      if (externalClaimRef.current) return;
       if (loopMode === "one") {
         // Single-track loop: the `loop` attribute restarts it automatically.
         return;
       }
-      const playCompletionKey = playIdRef.current ?? (trackId ? `track:${trackId}` : null);
-      if (trackId && playCompletionKey && playCompletedForPlayIdRef.current !== playCompletionKey) {
-        playCompletedForPlayIdRef.current = playCompletionKey;
-        emitPlayEvent("play_completed", trackId, playIdRef.current);
-      }
-      if (hasNext) {
-        // Auto-advance: keep the "playing" state (and Media Session) continuous
-        // through the transition so background audio isn't dropped on lock
-        // screens.
-        keepPlayingRef.current = true;
-        onNext();
-      } else {
-        // End of queue: actually stop.
-        setIsPlaying(false);
-        keepPlayingRef.current = false;
-      }
+      // The one completion path, shared with the video's end on video sound (AD-5).
+      completeTrack();
     };
     const handleError = () => {
+      // Video sound: the audio's events change nothing while a video is heard (I-1).
+      if (externalClaimRef.current) return;
       const audioElement = audioRef.current;
       if (!audioElement?.error) return;
 
@@ -992,6 +1103,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
     roomSpeaker,
     audioSrcOverride,
     stopFailedPlayback,
+    completeTrack,
+    externalClaimRef,
   ]);
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -999,6 +1112,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
   };
 
   const seekToTime = (newTime: number) => {
+    // Video sound: the seek bars act on what is heard; the audio is not written (I-1).
+    if (heardControls.seekTo(newTime)) return;
     if (!audioRef.current) return;
 
     const audio = audioRef.current;
@@ -1046,7 +1161,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     return audioElement;
   }
 
-  if (!track) {
+  if (!displayTrack) {
     return (
       <>
         {audioElement}
@@ -1060,7 +1175,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
     );
   }
 
-  const isAudioLoading = !audioSrc && !playbackError && !autoplayBlocked;
+  const onVideoSound = heard.source === "video";
+  const isAudioLoading = onVideoSound ? false : !audioSrc && !playbackError && !autoplayBlocked;
   const playbackSource = canSeePlaybackSource
     ? getPlaybackSource({
         audioSrc,
@@ -1068,26 +1184,34 @@ export function AudioPlayer(props: AudioPlayerProps) {
         recoveredFromMediaError,
       })
     : null;
-  const catalogDuration = track.duration ?? 0;
-  const seekDuration = isDurationKnown(duration)
+  const catalogDuration = displayTrack.duration ?? 0;
+  const audioSeekDuration = isDurationKnown(duration)
     ? duration
     : (playbackError || autoplayBlocked) && isDurationKnown(catalogDuration)
       ? catalogDuration
       : duration;
+  // The seek bar shows the length and position of whichever is heard (MV-17).
+  const seekDuration = onVideoSound
+    ? isDurationKnown(heard.duration)
+      ? heard.duration
+      : isStandalone
+        ? 0
+        : audioSeekDuration
+    : audioSeekDuration;
   const chromeProps: PlayerChromeProps = {
-    track,
+    track: displayTrack,
     isPlaying,
     isAudioLoading,
-    isBuffering: isBuffering && isPlaying,
+    isBuffering: (onVideoSound ? heard.buffering : isBuffering) && isPlaying,
     autoplayBlocked,
-    currentTime,
+    currentTime: onVideoSound ? heard.position : currentTime,
     duration: seekDuration,
     loopMode,
     isShuffleEnabled,
     isDownloading,
     sleepTimerLabel,
-    hasNext,
-    hasPrevious,
+    hasNext: transportHasNext,
+    hasPrevious: transportHasPrevious,
     isMuted,
     volume,
     onPrevious,
@@ -1095,7 +1219,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
     onTogglePlayPause: togglePlayPause,
     onToggleLoop,
     onToggleShuffle,
-    onClose,
+    // Closing the bar of a standalone watch ends that watch; the queue stays as it was (AD-8).
+    onClose: isStandalone ? revokeExternalMaster : onClose,
     onDownload: handleDownload,
     onSeek: handleSeek,
     onSeekTo: seekToTime,
@@ -1139,10 +1264,10 @@ export function AudioPlayer(props: AudioPlayerProps) {
       {/* Keep the sheet-sized cover decoded while the player is mounted. The
           now-playing sheet unmounts on close; without this warm image the 320px
           URL is fetched again on every reopen (mini bar uses a smaller size). */}
-      {track.coverImage?.objectKey ? (
+      {displayTrack.coverImage?.objectKey ? (
         <img
           data-testid="player-warm-cover"
-          src={coverImageUrl(track.coverImage.objectKey, nowPlayingCoverPixelSize)}
+          src={coverImageUrl(displayTrack.coverImage.objectKey, nowPlayingCoverPixelSize)}
           alt=""
           aria-hidden
           loading="eager"

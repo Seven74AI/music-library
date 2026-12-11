@@ -10,6 +10,19 @@ import {
 } from "#app/utils/media-session.client.ts";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { generatePlayId } from "./audio-player-format";
+import { type HeardSource } from "./audio-player-heard-source";
+
+/**
+ * The heard source as Media Session sees it (ADR-048, I-6). On video sound play, pause, seekto,
+ * stop and the position state act on the claimed video; each call returns false on track sound,
+ * where the handlers below act on the `<audio>` as before.
+ */
+export type MediaSessionHeardSource = {
+  play: () => boolean;
+  pause: () => boolean;
+  seekTo: (seconds: number) => boolean;
+  timing: () => { currentTime: number; duration: number; playbackRate: number } | null;
+};
 
 type UseAudioPlayerMediaSessionOptions = {
   audioRef: React.RefObject<HTMLAudioElement | null>;
@@ -38,6 +51,10 @@ type UseAudioPlayerMediaSessionOptions = {
     id: string,
     playId?: string | null,
   ) => void;
+  /** The external master's controls; absent means the `<audio>` is always heard. */
+  heard?: MediaSessionHeardSource;
+  /** Re-binds the handlers when the heard source changes. */
+  heardSource?: HeardSource;
 };
 
 export function useAudioPlayerMediaSession({
@@ -60,6 +77,8 @@ export function useAudioPlayerMediaSession({
   setIsPlaying,
   setPlaybackError,
   emitPlayEvent,
+  heard,
+  heardSource = "track",
 }: UseAudioPlayerMediaSessionOptions) {
   useEffect(() => {
     if (!isMediaSessionSupported() || !track || !isVisible) return;
@@ -73,6 +92,7 @@ export function useAudioPlayerMediaSession({
         requestRoomTransport("play");
         return;
       }
+      if (heard?.play()) return;
       if (audioRef.current?.paused) {
         keepPlayingRef.current = true;
         const playPromise = audioRef.current.play();
@@ -112,6 +132,7 @@ export function useAudioPlayerMediaSession({
         requestRoomTransport("pause");
         return;
       }
+      if (heard?.pause()) return;
       if (audioRef.current && !audioRef.current.paused) {
         keepPlayingRef.current = false;
         audioRef.current.pause();
@@ -124,6 +145,7 @@ export function useAudioPlayerMediaSession({
       if (hasNext) onNext();
     });
     navigator.mediaSession.setActionHandler("seekto", (details) => {
+      if (details.seekTime != null && heard?.seekTo(details.seekTime)) return;
       const audio = audioRef.current;
       if (!audio || details.seekTime == null) return;
 
@@ -142,6 +164,10 @@ export function useAudioPlayerMediaSession({
         clearMediaSessionPositionState();
         return;
       }
+      if (heard?.pause()) {
+        clearMediaSessionPositionState();
+        return;
+      }
       const audio = audioRef.current;
       keepPlayingRef.current = false;
       if (audio && !audio.paused) {
@@ -150,8 +176,11 @@ export function useAudioPlayerMediaSession({
       clearMediaSessionPositionState();
     });
 
+    const heardTiming = heard?.timing();
     const audio = audioRef.current;
-    if (audio) {
+    if (heardTiming) {
+      updateMediaSessionPositionState(heardTiming);
+    } else if (audio) {
       updateMediaSessionPositionState(audio);
     }
 
@@ -176,5 +205,7 @@ export function useAudioPlayerMediaSession({
     roomTransportRef,
     track,
     emitPlayEvent,
+    heard,
+    heardSource,
   ]);
 }

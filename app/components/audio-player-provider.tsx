@@ -11,6 +11,11 @@ import {
   roomStateAfterAutoplay,
   type RoomAutoplayOutcome,
 } from "#app/components/audio-player-room-playback.ts";
+import {
+  type ClaimExternalMaster,
+  type ExternalMasterClaim,
+  type HeardSource,
+} from "#app/components/audio-player-heard-source.ts";
 import { type RoomTransportAction } from "#app/features/party-room/types.ts";
 import { isOfflineEnvironment } from "#app/features/offline-app/is-offline-environment.ts";
 import { getOfflineStorage } from "#app/features/offline-storage/offline-storage.client.ts";
@@ -190,6 +195,11 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
   const unlockAutoplayRef = useRef<((trackId: string, cachedUrl: string) => boolean) | null>(null);
   const pausePlaybackRef = useRef<(() => void) | null>(null);
   const resumePlaybackRef = useRef<(() => void) | null>(null);
+  // Heard source (ADR-048): the player fills these, as it fills the pause/resume bridges.
+  const claimExternalMasterRef = useRef<ClaimExternalMaster | null>(null);
+  const revokeExternalMasterRef = useRef<(() => void) | null>(null);
+  const [heardSource, setHeardSource] = useState<HeardSource>("track");
+  const [standaloneWatching, setStandaloneWatching] = useState(false);
   const upNextPlayNextCountRef = useRef(0);
 
   // Throttle scroll-driven hydration: accumulate IDs during rapid scrolling,
@@ -366,6 +376,20 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       return;
     }
     resumePlaybackRef.current?.();
+  }, []);
+
+  /**
+   * Accept a video as the player's heard source (AD-4). Refused, with no handle touched, while
+   * this device is a room speaker or room audio is still active (AD-7).
+   */
+  const claimExternalMaster = useCallback((claim: ExternalMasterClaim) => {
+    if (roomSpeakerRef.current || roomPlayEventTargetRef.current) return null;
+    return claimExternalMasterRef.current?.(claim) ?? null;
+  }, []);
+
+  const handleHeardSourceChange = useCallback((source: HeardSource, standalone: boolean) => {
+    setHeardSource(source);
+    setStandaloneWatching(standalone);
   }, []);
 
   const resetQueueState = useCallback(() => {
@@ -1623,6 +1647,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
 
   const closePlayer = useCallback(() => {
     if (roomSpeakerRef.current) return;
+    revokeExternalMasterRef.current?.();
     playlistFetchEpochRef.current += 1;
     queueJumpEpochRef.current += 1;
     wantsAutoPlayRef.current = false;
@@ -1794,6 +1819,8 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       if (roomQueueSignatureRef.current === signature) return;
 
       roomQueueSignatureRef.current = signature;
+      // Becoming a speaker takes video sound back before room playback starts (AD-7).
+      revokeExternalMasterRef.current?.();
       const speaker = { roomId: options.roomId, code: options.code };
       roomSpeakerRef.current = speaker;
       roomPlayEventTargetRef.current = speaker;
@@ -1875,10 +1902,13 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     roomOnEndedRef.current?.();
   }, []);
 
+  // A standalone watch shows the player bar even with an empty queue (AD-8).
+  const playerVisible = isPlayerVisible || standaloneWatching;
+
   const contextValue = useMemo(
     () => ({
       currentTrack,
-      isPlayerVisible,
+      isPlayerVisible: playerVisible,
       playlist,
       upNext: upNextView,
       upNextPlayNextCount,
@@ -1930,10 +1960,12 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       roomSpeaker,
       roomTransportRef,
       audioElementRef,
+      heardSource,
+      claimExternalMaster,
     }),
     [
       currentTrack,
-      isPlayerVisible,
+      playerVisible,
       playlist,
       upNextView,
       upNextPlayNextCount,
@@ -1985,6 +2017,8 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       roomSpeaker,
       roomTransportRef,
       audioElementRef,
+      heardSource,
+      claimExternalMaster,
     ],
   );
 
@@ -2448,10 +2482,10 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     <AudioPlayerContext.Provider value={contextValue}>
       <TrackVideoProvider>
         {children}
-        <InstallAppBanner playerVisible={isPlayerVisible} />
+        <InstallAppBanner playerVisible={playerVisible} />
         <AudioPlayer
           track={currentTrack}
-          isVisible={isPlayerVisible}
+          isVisible={playerVisible}
           onClose={closePlayer}
           onStartQueuePlayback={startQueuePlayback}
           hasQueuedPlayback={hasQueuedPlayback}
@@ -2477,6 +2511,9 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
           onRoomAutoplayOutcome={notifyRoomAutoplayOutcome}
           onPlayingChange={setIsPlaying}
           onBufferingChange={setIsBuffering}
+          onHeardSourceChange={handleHeardSourceChange}
+          claimExternalMasterRef={claimExternalMasterRef}
+          revokeExternalMasterRef={revokeExternalMasterRef}
           audioSrcOverride={
             roomSpeaker && currentTrack ? `/resources/rooms/audio/${currentTrack.id}` : undefined
           }

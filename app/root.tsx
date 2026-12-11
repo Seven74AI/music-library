@@ -43,6 +43,7 @@ import { PagePendingOutlet } from "./components/track-detail-skeleton.tsx";
 import { maybeRedirectLoggedOutGuestToOpenRoom } from "./features/party-room/guest-return.server.ts";
 import { PartyRoomProvider } from "./features/party-room/party-room-provider.tsx";
 import { RoomSpeakerBridge } from "./components/party-room/room-speaker-bridge.tsx";
+import { TrackVideoRoomBridge } from "./components/track-video/track-video-room-bridge.tsx";
 import { offlineClientMiddleware } from "./middleware/offline-client.middleware.client.ts";
 import { Logo } from "./components/logo.tsx";
 import { ThemeSwitch, useOptionalTheme } from "./routes/resources+/theme-switch.tsx";
@@ -445,6 +446,7 @@ function App() {
         <AudioPlayerProvider userId={loaderData.user?.id ?? null}>
           <PartyRoomProvider enabled>
             <RoomSpeakerBridge />
+            <TrackVideoRoomBridge />
             <DuplicatePlaylistDialogProvider>
               <ShellLayout />
               {userIsCuratorOrAdmin(loaderData.user) ? <SessionRecoveryPrompt /> : null}

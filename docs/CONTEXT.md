@@ -119,7 +119,11 @@ Implementation tickets: [On-Repeat Snapshots #198](https://github.com/mnlamart/m
 
 - **Watching** — The listener asked to see the current track's video. Held in memory only (the watch session in `app/features/track-video/watch-session.ts`), never stored. It carries to the next track only while a video is on screen (the sheet showing it, or the video view open).
 
-- **Track sound** — The track's audio is heard and is the only clock; the video is muted and follows it read-only, correcting past 0.3 s of drift. The default (and, until the sound switch ships, the only) sound.
+- **Track sound** — The track's audio is heard and is the only clock; the video is muted and follows it read-only, correcting past 0.3 s of drift. The default: every track starts on it.
+
+- **Video sound** — The video's own sound is heard and the track's audio is paused and untouched; chosen with the sound switch (Track / Video) wherever the picture shows, never in a Party Room. It lasts only while the picture is on screen. A track with no playable audio is watched on video sound only.
+
+- **Heard source** — What the player plays and reads its clock from: the track's audio (track sound) or a claimed video, the player's _external master_ (video sound). `heardSource` in the player context; the player stays the single owner of end of track, play events, Media Session, loop, sleep timer and volume. See [ADR-048](./decisions/048-heard-source-external-master.md).
 
 ### Party Room
 

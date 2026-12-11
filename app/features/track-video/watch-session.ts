@@ -16,12 +16,18 @@ export type WatchSessionState = {
   status: WatchStatus;
   /** False once a view carried over to a track with no video: poster, no play button. */
   hasVideo: boolean;
+  /**
+   * A track with no playable audio, watched on video sound only (arch AD-8). It is never the
+   * current track: its surfaces show it anyway, and a track change does not end it (the host
+   * closes it when the player revokes the watch).
+   */
+  standalone?: true;
 };
 
 export type WatchSession = WatchSessionState | null;
 
 export type WatchAction =
-  | { type: "open"; trackId: string; surface: VideoSurface }
+  | { type: "open"; trackId: string; surface: VideoSurface; standalone?: boolean }
   /** `trackId`, when given, must match the session or the close is ignored (a stale surface). */
   | { type: "close"; surface: VideoSurface; trackId?: string }
   | { type: "current-track-changed"; trackId: string | null; hasVideo: boolean }
@@ -42,12 +48,15 @@ export function topSurface(session: WatchSession): VideoSurface | null {
 export function watchReducer(state: WatchSession, action: WatchAction): WatchSession {
   switch (action.type) {
     case "open": {
-      if (!state || state.trackId !== action.trackId) {
+      const standalone = action.standalone === true;
+      // Another surface of a standalone watch joins it; a standalone open starts its own session.
+      if (!state || state.trackId !== action.trackId || (standalone && !state.standalone)) {
         return {
           trackId: action.trackId,
           surfaces: [action.surface],
           status: "loading",
           hasVideo: true,
+          ...(standalone ? { standalone: true as const } : {}),
         };
       }
       if (state.surfaces.includes(action.surface)) return state;
@@ -61,6 +70,8 @@ export function watchReducer(state: WatchSession, action: WatchAction): WatchSes
     }
     case "current-track-changed": {
       if (!state) return null;
+      // A standalone watch is not the current track; only its revocation ends it.
+      if (state.standalone) return state;
       if (action.trackId === state.trackId) return state;
       if (action.trackId === null) return null;
       // Watching carries to the next track only where a video is on screen (MV-2): the sheet

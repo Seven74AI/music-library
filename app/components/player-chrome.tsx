@@ -35,6 +35,7 @@ import { QueueSheet } from "./player-queue-sheet";
 import { PlayerTrackIdentity } from "./player-track-identity";
 import { isSleepTimerMenuTarget, SleepTimerControl } from "./sleep-timer-control";
 import { PlaybackSourceIndicator, type PlaybackSourceInfo } from "./player-playback-source";
+import { SoundSwitch } from "./track-video/sound-switch";
 import { useTrackVideo } from "./track-video/track-video-provider";
 import { frameButtonClass, VideoFrame } from "./track-video/video-frame";
 
@@ -434,6 +435,10 @@ function PlayerNowPlayingSheet({
           )
         }
       >
+        {/* Under the frame, above the title, only while the sheet shows the picture (MV-16). */}
+        {sheetWatching && trackVideo?.activeSurface === "player-sheet" ? (
+          <SoundSwitch className="justify-center" />
+        ) : null}
         <div className="w-full min-w-0 text-center">
           <PlayerTrackIdentity
             track={track}

@@ -6,6 +6,7 @@ import { PlayerSeekSlider } from "#app/components/player-seek-slider";
 import { useBackToClose } from "#app/components/ui/bottom-sheet";
 import { Icon } from "#app/components/ui/icon";
 import { cn } from "#app/utils/misc.tsx";
+import { SoundSwitch } from "./sound-switch";
 import { useTrackVideo } from "./track-video-provider";
 import { VideoFrame } from "./video-frame";
 
@@ -180,11 +181,25 @@ export function TrackVideoView({
               data-testid="track-video-view-bottom"
               className={cn(
                 shown ? "pointer-events-auto" : "pointer-events-none",
-                "flex flex-col gap-2 bg-linear-to-t from-black/85 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))] [--muted-foreground:rgb(255_255_255/0.75)] [--progress-track:rgb(255_255_255/0.3)]",
+                "grid grid-cols-1 gap-2 bg-linear-to-t from-black/85 to-transparent px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))] [--muted-foreground:rgb(255_255_255/0.75)] [--progress-track:rgb(255_255_255/0.3)] md:grid-cols-[1fr_auto_1fr]",
               )}
             >
-              <PlayerSeekSlider currentTime={currentTime} duration={duration} onSeekTo={onSeekTo} />
-              <div className="flex items-center justify-center gap-4">
+              {/* The sound switch: its own row above the seek bar on narrow windows, at the right
+                  of the transport on wide ones (MV-12). Only while this view shows the picture. */}
+              {trackVideo.activeSurface === "video-view" ? (
+                <SoundSwitch
+                  variant="video-view"
+                  className="justify-center md:col-start-3 md:row-start-2 md:justify-end"
+                />
+              ) : null}
+              <div className="md:col-span-3 md:row-start-1">
+                <PlayerSeekSlider
+                  currentTime={currentTime}
+                  duration={duration}
+                  onSeekTo={onSeekTo}
+                />
+              </div>
+              <div className="flex items-center justify-center gap-4 md:col-start-2 md:row-start-2">
                 <button
                   type="button"
                   onClick={onPrevious}
