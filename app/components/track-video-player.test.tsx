@@ -387,3 +387,116 @@ test("leaving the track page closes its fullscreen view", async () => {
   expect(getTrackVideoModeState().fullscreenTrackId).toBeNull();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
+
+test("video sound past the track's end never parks the paused track on its end (no ended, no queue advance)", async () => {
+  const user = userEvent.setup();
+  // The video (300 s) is longer than the song (200 s).
+  const audio = { currentTime: 190, paused: false, duration: 200 };
+  pauseTrack.mockImplementation(() => {
+    audio.paused = true;
+  });
+  setPlayer({ audioElementRef: readOnly({ current: readOnly(audio) }) });
+  render(<TrackVideoPlayer {...props} variant="inline" />);
+  const video = screen.getByTestId<HTMLVideoElement>("track-video");
+  instrumentVideo(video);
+
+  await user.click(screen.getByRole("button", { name: /video sound/i }));
+
+  for (const [t, fire] of [
+    [199.9, fireEvent.timeUpdate],
+    [200, fireEvent.timeUpdate],
+    [250, fireEvent.timeUpdate],
+    [300, fireEvent.seeked],
+  ] as const) {
+    video.currentTime = t;
+    fire(video);
+    // Short of the end: the paused <audio> never reaches `ended`, so the queue never advances.
+    expect(seekToTime).toHaveBeenLastCalledWith(199.75);
+  }
+  expect(resumeTrack).not.toHaveBeenCalled();
+
+  // The video ended (paused): handing back keeps the track paused, short of its end.
+  video.pause();
+  await user.click(screen.getByRole("button", { name: /video sound/i }));
+  expect(seekToTime).toHaveBeenLastCalledWith(199.75);
+  expect(resumeTrack).not.toHaveBeenCalled();
+  expect(seekToTime.mock.calls.every(([t]) => t < audio.duration)).toBe(true);
+});
+
+test("fullscreen in track-audio mode has its own transport on the playback clock", async () => {
+  const user = userEvent.setup();
+  const playNext = vi.fn();
+  const playPrevious = vi.fn();
+  const audio = { currentTime: 30, paused: false, duration: 200 };
+  const base = {
+    audioElementRef: readOnly({ current: readOnly(audio) }),
+    playNext,
+    playPrevious,
+    hasNext: true,
+    hasPrevious: true,
+  };
+  setPlayer({ ...base, isPlaying: true });
+  const { rerender } = render(<TrackVideoFullscreen {...props} />);
+  act(() => openVideoFullscreen("t1"));
+  const dialog = await screen.findByRole("dialog", { name: /song music video/i });
+  const transport = within(dialog).getByTestId("track-video-transport");
+
+  await user.click(within(transport).getByRole("button", { name: "Pause" }));
+  expect(pauseTrack).toHaveBeenCalledTimes(1);
+
+  setPlayer({ ...base, isPlaying: false });
+  rerender(<TrackVideoFullscreen {...props} />);
+  await user.click(within(transport).getByRole("button", { name: "Play" }));
+  expect(resumeTrack).toHaveBeenCalledTimes(1);
+
+  const seek = within(transport).getByRole("slider", { name: "Seek" });
+  expect(seek).toHaveAttribute("max", "200");
+  fireEvent.change(seek, { target: { value: "90" } });
+  expect(seekToTime).toHaveBeenLastCalledWith(90);
+
+  await user.click(within(transport).getByRole("button", { name: "Next track" }));
+  await user.click(within(transport).getByRole("button", { name: "Previous track" }));
+  expect(playNext).toHaveBeenCalledTimes(1);
+  expect(playPrevious).toHaveBeenCalledTimes(1);
+
+  // Hosting a room: the room's queue is not skipped from here; play/pause still work.
+  setPlayer({ ...base, isPlaying: true, roomSpeaker: { roomId: "r", code: "ABC" } });
+  rerender(<TrackVideoFullscreen {...props} />);
+  expect(within(transport).getByRole("button", { name: "Next track" })).toBeDisabled();
+  expect(within(transport).getByRole("button", { name: "Previous track" })).toBeDisabled();
+  expect(within(transport).getByRole("button", { name: "Pause" })).toBeEnabled();
+});
+
+test("fullscreen in video-sound mode uses the video's own controls instead of the transport", async () => {
+  const user = userEvent.setup();
+  render(<TrackVideoFullscreen {...props} />);
+  act(() => openVideoFullscreen("t1"));
+  const dialog = await screen.findByRole("dialog", { name: /song music video/i });
+  instrumentVideo(within(dialog).getByTestId<HTMLVideoElement>("track-video"));
+  expect(within(dialog).getByTestId("track-video-transport")).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: /video sound/i }));
+  expect(within(dialog).queryByTestId("track-video-transport")).not.toBeInTheDocument();
+  expect(within(dialog).getByTestId("track-video")).toHaveAttribute("controls");
+});
+
+test("a room speaker's free video stays silent so it never plays over the room", () => {
+  setPlayer({ currentTrack: { id: "other" }, roomSpeaker: { roomId: "r", code: "ABC" } });
+  const { rerender } = render(<TrackVideoPlayer {...props} variant="inline" />);
+  const video = screen.getByTestId<HTMLVideoElement>("track-video");
+  expect(video.muted).toBe(true);
+
+  // Unmuting from the native controls is undone while hosting.
+  video.muted = false;
+  fireEvent.volumeChange(video);
+  expect(video.muted).toBe(true);
+  fireEvent.play(video);
+  expect(pauseTrack).not.toHaveBeenCalled();
+
+  // No longer hosting: the free video has its sound again.
+  setPlayer({ currentTrack: { id: "other" } });
+  rerender(<TrackVideoPlayer {...props} variant="inline" />);
+  video.muted = false;
+  fireEvent.volumeChange(video);
+  expect(video.muted).toBe(false);
+});

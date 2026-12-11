@@ -49,18 +49,18 @@ Whether the current track has a video: the playback batch (`/api/tracks/playback
 ### Synced to the player (current track)
 
 - **Track audio** (default on every track load): the video is muted and follows the player's audio clock (resynced past 0.3 s drift, holds its last frame when shorter than the song, mirrors play/pause).
-- **Video sound** (toggle, `aria-pressed`): pauses the track, starts the video at the track's position with its own sound and native controls. While it plays, the video's position moves the track's position (`seekToTime`). Pressing it again hands back at the video's position and resumes the track if the video was playing. Pressing play in the player bar also goes back to track audio.
+- **Video sound** (toggle, `aria-pressed`): pauses the track, starts the video at the track's position with its own sound and native controls. While it plays, the video's position moves the track's position (`seekToTime`), never closer than 0.25 s to the track's end: a video longer than the song (or scrubbed to its end) never ends the track or advances the queue. Pressing it again hands back at the video's position and resumes the track if the video was playing. Pressing play in the player bar also goes back to track audio.
 - The toggle is in memory only, resets when the current track changes, and is disabled while this device is a room speaker (the room host controls playback).
 - Only the instance whose toggle was pressed plays sound; other mounted instances stay muted.
 - The player never writes to the audio element: it reads `currentTime`/`paused` and changes playback only through the player context (`seekToTime`, `pauseTrack`, `resumeTrack`).
 
 ### Not the current track (track page)
 
-A plain video with native controls. Playing it pauses the current track so two sounds never overlap.
+A plain video with native controls. Playing it pauses the current track so two sounds never overlap. While this device is a room speaker it stays muted (unmuting from its controls is undone) and the room keeps playing.
 
 ### Fullscreen
 
-**Fullscreen** under a video (or **Watch video**) opens a full-window view (black, title and artist, **Close**; Escape closes; focus moves to Close and returns on close). While it is open, other instances of that track's video show the cover. From the now-playing sheet the sheet closes first. With **Video sound** on, the sound moves to the fullscreen player at the same position (the track stays paused); closing fullscreen hands it back to the track, as the toggle does. The view for the current track is hosted by the player (`PlayerVideoFullscreen` in `player-chrome.tsx`); the track page hosts it for a track that is not current. An open view stays open when its track becomes the current one (the player takes it over); leaving the track page closes a view the page hosts.
+**Fullscreen** under a video (or **Watch video**) opens a full-window view (black, title and artist, **Close**; Escape closes; focus moves to Close and returns on close). While it is open, other instances of that track's video show the cover. From the now-playing sheet the sheet closes first. In track-audio mode the view has its own transport (the modal makes the player bar unreachable): **Play**/**Pause**, a **Seek** slider with the time, and **Previous track**/**Next track**, all through the player context; skipping is disabled while this device is a room speaker. With **Video sound** on, the video's native controls replace it, and the sound moves to the fullscreen player at the same position (the track stays paused); closing fullscreen hands it back to the track, as the toggle does. The view for the current track is hosted by the player (`PlayerVideoFullscreen` in `player-chrome.tsx`); the track page hosts it for a track that is not current. An open view stays open when its track becomes the current one (the player takes it over); leaving the track page closes a view the page hosts.
 
 ### Errors
 

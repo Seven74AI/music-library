@@ -20,6 +20,11 @@ import { cn } from "#app/utils/misc.tsx";
 /** Resync the muted video when it drifts further than this from the audio clock. */
 const VIDEO_DRIFT_SECONDS = 0.3;
 const POSTER_PIXEL_SIZE = 640;
+/**
+ * Seeks driven by the video stop this far short of the track's end. Parking the
+ * paused audio on its end fires `ended`, which would advance the queue.
+ */
+const TRACK_END_GUARD_SECONDS = 0.25;
 
 /** The playback clock the video follows. Read only: never used to control playback. */
 export type VideoClock = { getTime(): number; isPaused(): boolean };
@@ -115,9 +120,25 @@ export function TrackVideoPlayer({
   );
   const activeClock = clock ?? defaultClock;
 
+  /**
+   * Move the track's position to a time taken from the video, short of the track's
+   * end: a video longer than the song (or scrubbed to its end) never ends the track.
+   */
+  const seekTrackFromVideo = useCallback(
+    (t: number) => {
+      const audioDuration = audioElementRef.current?.duration;
+      const target =
+        typeof audioDuration === "number" && Number.isFinite(audioDuration) && audioDuration > 0
+          ? Math.min(t, Math.max(0, audioDuration - TRACK_END_GUARD_SECONDS))
+          : t;
+      seekToTime(target);
+    },
+    [audioElementRef, seekToTime],
+  );
+
   // Latest values for rAF, media events and unmount cleanup.
-  const latest = useRef({ activeClock, seekToTime, resumeTrack, currentTrackId });
-  latest.current = { activeClock, seekToTime, resumeTrack, currentTrackId };
+  const latest = useRef({ activeClock, seekTrackFromVideo, resumeTrack, currentTrackId });
+  latest.current = { activeClock, seekTrackFromVideo, resumeTrack, currentTrackId };
 
   const setVideoEl = useCallback((el: HTMLVideoElement | null) => {
     videoRef.current = el;
@@ -146,7 +167,7 @@ export function TrackVideoPlayer({
       if (stopVideo) video.pause();
       exitVideoSound();
       if (latest.current.currentTrackId !== trackId) return;
-      latest.current.seekToTime(t);
+      latest.current.seekTrackFromVideo(t);
       if (wasPlaying) latest.current.resumeTrack();
     },
     [trackId],
@@ -222,7 +243,7 @@ export function TrackVideoPlayer({
       return;
     }
     exitVideoSound();
-    latest.current.seekToTime(handoff.time);
+    latest.current.seekTrackFromVideo(handoff.time);
     if (handoff.playing) latest.current.resumeTrack();
   }, [videoMode, owner, handoff, fullscreenTrackId, trackId, variant, showVideo, instanceId]);
 
@@ -233,6 +254,14 @@ export function TrackVideoPlayer({
     const video = videoRef.current;
     if (video && !video.paused) video.pause();
   }, [synced, isPlaying]);
+
+  // Not the current track while this device is a room speaker: the video stays silent so
+  // it never plays a second soundtrack over the room.
+  const silentFreeVideo = !synced && roomSpeaker != null;
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video && silentFreeVideo) video.muted = true;
+  }, [silentFreeVideo]);
 
   // Follow the audio clock on every frame while synced.
   useEffect(() => {
@@ -274,7 +303,7 @@ export function TrackVideoPlayer({
 
   const onVideoClockChange = () => {
     const video = videoRef.current;
-    if (video && isOwnerNow()) seekToTime(video.currentTime);
+    if (video && isOwnerNow()) seekTrackFromVideo(video.currentTime);
   };
 
   const openFullscreen = () => {
@@ -328,11 +357,18 @@ export function TrackVideoPlayer({
               src={trackVideoSrc(trackId)}
               poster={posterUrl}
               controls
+              muted={silentFreeVideo}
               playsInline
               preload="metadata"
               // A room speaker's pause would pause the whole room: leave room playback alone.
               onPlay={() => {
                 if (!roomSpeaker) pauseTrack();
+              }}
+              // Native controls can unmute it; while hosting it stays silent.
+              onVolumeChange={(event) => {
+                if (silentFreeVideo && !event.currentTarget.muted) {
+                  event.currentTarget.muted = true;
+                }
               }}
               onError={setFailed}
             />
@@ -350,6 +386,9 @@ export function TrackVideoPlayer({
           />
         )}
       </div>
+      {showVideo && synced && !videoMode && variant === "fullscreen" ? (
+        <FullscreenTransport clock={activeClock} />
+      ) : null}
       {showVideo ? (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {synced ? (
@@ -383,6 +422,105 @@ export function TrackVideoPlayer({
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function formatClock(seconds: number) {
+  const s = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Transport for the fullscreen view in track-audio mode: the modal makes the player
+ * chrome inert, so pause, seek and skip on the playback clock live here. Everything
+ * goes through the player context; the audio element is only read.
+ */
+function FullscreenTransport({ clock }: { clock: VideoClock }) {
+  const {
+    isPlaying,
+    pauseTrack,
+    resumeTrack,
+    seekToTime,
+    playNext,
+    playPrevious,
+    hasNext,
+    hasPrevious,
+    roomSpeaker,
+    audioElementRef,
+  } = useAudioPlayer();
+  const read = useCallback(() => {
+    const d = audioElementRef.current?.duration;
+    return {
+      time: clock.getTime(),
+      duration: typeof d === "number" && Number.isFinite(d) && d > 0 ? d : 0,
+    };
+  }, [clock, audioElementRef]);
+  const [position, setPosition] = useState(read);
+  useEffect(() => {
+    setPosition(read());
+    const id = setInterval(() => setPosition(read()), 250);
+    return () => clearInterval(id);
+  }, [read]);
+
+  // A room speaker's queue is the room's: skipping is the room host's (player bar) job.
+  const canSkip = roomSpeaker == null;
+  const buttonClass = "h-11 w-11 border-white/40 bg-black p-0 text-white";
+  return (
+    <div data-testid="track-video-transport" className="flex flex-col gap-2">
+      <div className="flex items-center gap-3 text-xs text-white/70 tabular-nums">
+        <span>{formatClock(position.time)}</span>
+        <input
+          type="range"
+          aria-label="Seek"
+          className="min-w-0 flex-1 accent-white"
+          min={0}
+          max={position.duration || 0}
+          step={0.1}
+          value={Math.min(position.time, position.duration || position.time)}
+          disabled={position.duration === 0}
+          onChange={(event) => {
+            const t = parseFloat(event.target.value);
+            seekToTime(t);
+            setPosition((p) => ({ ...p, time: t }));
+          }}
+        />
+        <span>{formatClock(position.duration)}</span>
+      </div>
+      <div className="flex items-center justify-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label="Previous track"
+          disabled={!canSkip || !hasPrevious}
+          onClick={playPrevious}
+          className={buttonClass}
+        >
+          <Icon name="backward" className="h-5 w-5" />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label={isPlaying ? "Pause" : "Play"}
+          onClick={() => (isPlaying ? pauseTrack() : resumeTrack())}
+          className={buttonClass}
+        >
+          <Icon name={isPlaying ? "pause" : "play"} className="h-5 w-5" />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label="Next track"
+          disabled={!canSkip || !hasNext}
+          onClick={playNext}
+          className={buttonClass}
+        >
+          <Icon name="forward" className="h-5 w-5" />
+        </Button>
+      </div>
     </div>
   );
 }
