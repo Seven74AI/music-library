@@ -99,12 +99,11 @@
 
   --ring: #4f46e5;
 
-  /* Karaoke timeline canvas (read by karaoke-waveform.tsx on every draw) */
+  /* Karaoke timeline canvas (read by karaoke-waveform.tsx on every draw, with --primary,
+     --primary-foreground, --brand-tint and --brand-ink for selected and playing words) */
   --timeline-peak: oklch(62.68% 0 0 / 0.35);
   --timeline-word-a: oklch(62.31% 0.188 259.81);
   --timeline-word-b: oklch(65.6% 0.241 354.31);
-  /* text on a selected (solid) word block */
-  --timeline-word-label: oklch(100% 0 0);
   --timeline-playhead: oklch(76.86% 0.1647 70.08);
 
   /* Sung word and lead-in dots on the karaoke overlay (always over dark video, so one value serves both themes). */
@@ -151,7 +150,6 @@
   --timeline-peak: oklch(75% 0 0 / 0.35);
   --timeline-word-a: oklch(70.7% 0.165 254.62);
   --timeline-word-b: oklch(71.8% 0.202 349.76);
-  --timeline-word-label: oklch(13.71% 0.036 258.53);
   --timeline-playhead: oklch(82.8% 0.189 84.43);
 }
 

@@ -7,6 +7,7 @@ import { createMemoryRouter, Link, RouterProvider, useLoaderData, useLocation } 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   KaraokeEditor,
+  linesFollowScroll,
   type KaraokeEditorVersion,
   type KaraokeVersionSummary,
 } from "./karaoke-editor.tsx";
@@ -1314,7 +1315,19 @@ test("keyboard: Space plays/pauses, arrows walk words across lines, S/E/[ ] { } 
   (document.activeElement as HTMLElement | null)?.blur();
   press("?");
   const help = await screen.findByRole("region", { name: "Keyboard shortcuts" });
-  for (const keys of ["Space", "← / →", "S", "E", "[ / ]", "Shift+[ / Shift+]", "T", "?"]) {
+  for (const keys of [
+    "Space",
+    "← / →",
+    "↑ / ↓",
+    "L",
+    "Shift+L",
+    "S",
+    "E",
+    "[ / ]",
+    "Shift+[ / Shift+]",
+    "T",
+    "?",
+  ]) {
     expect(within(help).getByText(keys, { selector: "kbd" })).toBeInTheDocument();
   }
   expect(within(help).getByText(/Ctrl\+Y/)).toBeInTheDocument();
@@ -1493,4 +1506,264 @@ test("the word list is a single tab stop; arrows move focus within it", async ()
   expect(join1.tabIndex).toBe(0);
   expect(join1).toBeEnabled();
   expect(screen.getByRole("button", { name: "Join line 2 with next" }).tabIndex).toBe(-1);
+});
+
+test("linesFollowScroll keeps a line fully between the pinned player and the window bottom", () => {
+  // Player bottom at 200, window 800 high.
+  expect(linesFollowScroll(300, 340, 200, 800)).toBeNull(); // in view
+  expect(linesFollowScroll(200, 800, 200, 800)).toBeNull(); // exactly fits
+  expect(linesFollowScroll(780, 820, 200, 800)).toBe(780 - 208); // below: top just under the player
+  expect(linesFollowScroll(180, 220, 200, 800)).toBe(-28); // under the player: scroll up
+  expect(linesFollowScroll(-500, -460, 200, 800)).toBe(-708); // far above
+});
+
+/** jsdom has no layout: place line boxes (by index) and the pinned player in the viewport. */
+function fakeLayout(lineTops: number[], playerBottom: number) {
+  const rect = (top: number, bottom: number) =>
+    ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top }) as DOMRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const index = this.getAttribute("data-line-index");
+    if (index !== null) {
+      const top = lineTops[Number(index)]!;
+      return rect(top, top + 40);
+    }
+    if (this.getAttribute("aria-label") === "Player") return rect(0, playerBottom);
+    return rect(0, 0);
+  });
+}
+
+test("while playing, Lines marks the playing word and line and follows them below the player until a hand scroll", async () => {
+  const user = userEvent.setup();
+  fakeLayout([900, 1000], 200); // both lines below jsdom's 768 px window
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  const clock = audioClock(audio, 1.2); // inside "hello" (1.1)
+  const scroll = vi.mocked(window.scrollTo);
+  const marker = (l: number) =>
+    within(screen.getAllByTestId("karaoke-line")[l]!).queryByTestId("playing-line-marker");
+  const playingChips = () =>
+    screen
+      .getAllByTestId("word-chip")
+      .filter((c) => c.hasAttribute("data-playing"))
+      .map((c) => c.textContent);
+
+  // Paused: the playing word is marked, but the list never moves on its own.
+  fireEvent.timeUpdate(audio);
+  expect(playingChips()).toEqual(["hello"]);
+  expect(marker(0)).toHaveTextContent("Playing");
+  expect(marker(1)).toBeNull();
+  // The preview uses the same playing look (not the selected indigo fill).
+  const previewWord = within(screen.getByTestId("preview-lines")).getByText("hello");
+  expect(previewWord).toHaveAttribute("data-playing");
+  expect(previewWord).not.toHaveClass("bg-primary");
+  expect(scroll).not.toHaveBeenCalled();
+
+  // Playing: line 1 (top 900) is below the window, so it scrolls just under the player.
+  clock.paused = false;
+  fireEvent.play(audio);
+  await waitFor(() => expect(scroll).toHaveBeenCalledWith({ top: 900 - 208 }));
+
+  // Selected wins over playing; the line marker stays.
+  await selectWord(user, "1.1");
+  expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+  expect(playingChips()).toEqual([]);
+  expect(marker(0)).not.toBeNull();
+
+  // Between lines: nothing is playing.
+  clock.now = 2.5;
+  fireEvent.timeUpdate(audio);
+  expect(playingChips()).toEqual([]);
+  expect(screen.queryByTestId("playing-line-marker")).toBeNull();
+
+  // A touch drag on the pinned player (timeline editing) is not a hand scroll of the page.
+  fireEvent.touchMove(screen.getByRole("img", { name: "Waveform timeline" }));
+  scroll.mockClear();
+  clock.now = 1.2;
+  fireEvent.timeUpdate(audio);
+  await waitFor(() => expect(scroll).toHaveBeenCalledWith({ top: 900 - 208 }));
+  clock.now = 2.5;
+  fireEvent.timeUpdate(audio);
+
+  // A hand scroll pauses following: line 2 starts playing, nothing scrolls.
+  scroll.mockClear();
+  fireEvent.wheel(window, { deltaY: 120 });
+  clock.now = 3.2;
+  fireEvent.timeUpdate(audio);
+  expect(playingChips()).toEqual(["bye"]);
+  expect(marker(1)).not.toBeNull();
+  expect(scroll).not.toHaveBeenCalled();
+
+  // The next play resumes it.
+  fireEvent.pause(audio);
+  fireEvent.play(audio);
+  await waitFor(() => expect(scroll).toHaveBeenCalledWith({ top: 1000 - 208 }));
+
+  // Paused again: a seek to another line never scrolls.
+  fireEvent.pause(audio);
+  scroll.mockClear();
+  await selectWord(user, "1.2");
+  clock.now = 1.7;
+  fireEvent.timeUpdate(audio);
+  expect(marker(0)).not.toBeNull();
+  expect(scroll).not.toHaveBeenCalled();
+});
+
+test("Play line and L play one line then pause; Shift+L loops it until the editor pauses", async () => {
+  const user = userEvent.setup();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  // The preview video follows the audio too; count the audio's calls only.
+  const calls = (spy: typeof play | typeof pause) =>
+    spy.mock.contexts.filter((c) => c === audio).length;
+  const clock = audioClock(audio, 0);
+  const started = () => {
+    clock.paused = false;
+    fireEvent.play(audio);
+  };
+  const stopped = () => {
+    clock.paused = true;
+    fireEvent.pause(audio);
+  };
+
+  // The button: line 2 ("bye", 3–3.5) plays from its start and pauses at its end.
+  const playLine2 = screen.getByRole("button", { name: "Play line 2" });
+  expect(playLine2).toHaveAttribute("title", expect.stringMatching(/\bL\b.*Shift\+L/));
+  expect(playLine2.tabIndex).toBe(-1); // only the selected line's button is a tab stop
+  await user.click(playLine2);
+  expect(clock.seeks.at(-1)).toBe(3);
+  expect(calls(play)).toBe(1);
+  started();
+  clock.now = 3.4;
+  fireEvent.timeUpdate(audio);
+  expect(calls(pause)).toBe(0);
+  clock.now = 3.5;
+  fireEvent.timeUpdate(audio);
+  expect(calls(pause)).toBe(1);
+  stopped();
+
+  // L with 1.2 selected plays line 1 (1–2); the end is caught between timeupdates too.
+  await selectWord(user, "1.2");
+  expect(screen.getByRole("button", { name: "Play line 1" }).tabIndex).toBe(0);
+  press("l");
+  expect(clock.seeks.at(-1)).toBe(1);
+  expect(calls(play)).toBe(2);
+  fireEvent.keyDown(document.body, { key: "l", repeat: true });
+  expect(calls(play)).toBe(2); // held: acts once
+  started();
+  clock.now = 2.01;
+  await waitFor(() => expect(calls(pause)).toBe(2));
+  stopped();
+
+  // Another seek ends the range: play line 1, then click a chip of line 2.
+  press("l");
+  started();
+  await selectWord(user, "2.1");
+  clock.now = 3.2;
+  fireEvent.timeUpdate(audio);
+  expect(calls(pause)).toBe(2);
+  stopped();
+
+  // Shift+L loops line 2 back to its start at the end, until a pause.
+  press("L", { shiftKey: true });
+  started();
+  const seeks = clock.seeks.length;
+  clock.now = 3.55;
+  fireEvent.timeUpdate(audio);
+  expect(clock.seeks.slice(seeks)).toEqual([3]);
+  clock.now = 3.6;
+  fireEvent.timeUpdate(audio);
+  expect(clock.seeks.slice(seeks)).toEqual([3, 3]);
+  expect(calls(pause)).toBe(2);
+  stopped(); // the editor pauses: the loop ends
+  started();
+  clock.now = 3.7;
+  fireEvent.timeUpdate(audio);
+  expect(clock.seeks.slice(seeks)).toEqual([3, 3]);
+  expect(calls(pause)).toBe(2);
+});
+
+test("a seek from the audio controls or a failed play ends a Play line range", async () => {
+  const user = userEvent.setup();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  const calls = (spy: typeof play | typeof pause) =>
+    spy.mock.contexts.filter((c) => c === audio).length;
+  const clock = audioClock(audio, 0);
+
+  // Shift+L on line 1, then the native scrubber jumps elsewhere: the loop is gone.
+  await selectWord(user, "1.1");
+  press("L", { shiftKey: true });
+  clock.paused = false;
+  fireEvent.play(audio);
+  fireEvent.seeking(audio); // the range's own seek (to 1) keeps it
+  clock.now = 2.6;
+  fireEvent.seeking(audio);
+  const seeks = clock.seeks.length;
+  clock.now = 3.6;
+  fireEvent.timeUpdate(audio);
+  expect(clock.seeks.length).toBe(seeks);
+  expect(calls(pause)).toBe(0);
+  clock.paused = true;
+  fireEvent.pause(audio);
+
+  // A play that fails leaves no range for a later play to stop at.
+  play.mockRejectedValueOnce(new Error("no source"));
+  press("l");
+  await waitFor(() => expect(calls(play)).toBe(2));
+  await Promise.resolve();
+  clock.paused = false;
+  fireEvent.play(audio);
+  clock.now = 2.5;
+  fireEvent.timeUpdate(audio);
+  expect(calls(pause)).toBe(0);
+});
+
+test("↑/↓ select the first word of the previous / next line, skipping empty lines; the typing guard applies", async () => {
+  const user = userEvent.setup();
+  const { container } = renderEditor({
+    lines: [
+      [
+        { word: "a", start: 1, end: 1.5 },
+        { word: "b", start: 1.6, end: 2 },
+      ],
+      [],
+      [{ word: "c", start: 3, end: 3.5 }],
+      [{ word: "d", start: 4, end: 4.5 }],
+    ],
+  });
+  const clock = audioClock(container.querySelector("audio")!, 0);
+  // An empty line keeps a plain label.
+  expect(screen.queryByRole("button", { name: "Play line 2" })).toBeNull();
+  expect(screen.getAllByTestId("karaoke-line")[1]).toHaveTextContent("Line 2");
+
+  // No selection: nothing happens and the page may scroll.
+  expect(fireEvent.keyDown(document.body, { key: "ArrowDown" })).toBe(true);
+  expect(screen.getAllByTestId("word-chip").filter((c) => c.ariaPressed === "true")).toEqual([]);
+
+  await selectWord(user, "1.2");
+  await user.keyboard("{ArrowDown}");
+  expect(chip("3.1")).toHaveAttribute("aria-pressed", "true"); // the empty line 2 is skipped
+  expect(clock.seeks.at(-1)).toBe(3);
+  expect(document.activeElement).toBe(chip("3.1")); // focus follows the chip
+  press("ArrowDown");
+  expect(chip("4.1")).toHaveAttribute("aria-pressed", "true");
+  expect(fireEvent.keyDown(document.body, { key: "ArrowDown" })).toBe(false); // last line: stays
+  expect(chip("4.1")).toHaveAttribute("aria-pressed", "true");
+  press("ArrowUp", { altKey: true });
+  expect(chip("4.1")).toHaveAttribute("aria-pressed", "true");
+  press("ArrowUp");
+  press("ArrowUp");
+  expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+  expect(clock.seeks.at(-1)).toBe(1);
+  press("ArrowUp"); // first line: stays
+  expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+
+  // Typing in the Word input: arrows stay in the field.
+  await user.click(screen.getByLabelText("Word 1.1"));
+  await user.keyboard("{ArrowDown}");
+  expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
 });

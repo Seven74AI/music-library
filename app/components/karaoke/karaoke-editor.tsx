@@ -78,6 +78,13 @@ const SHORTCUTS: { keys: string; effect: string }[] = [
       "Select the previous / next word (across lines) and seek to its start. With nothing selected: the first word ending after the playhead.",
   },
   {
+    keys: "↑ / ↓",
+    effect:
+      "Select the first word of the previous / next line (skipping empty lines) and seek to its start.",
+  },
+  { keys: "L", effect: "Play the selected word's line once, then pause" },
+  { keys: "Shift+L", effect: "Loop the selected word's line until you pause" },
+  {
     keys: "S",
     effect:
       "Set the selected word's start to the playhead. In tap mode, also select the next word (no seek).",
@@ -96,6 +103,28 @@ const NO_SHORTCUT_TARGETS =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), audio, video, [role="dialog"], [role="alertdialog"]';
 
 type Selection = { l: number; w: number };
+
+/** Gap kept between the pinned player's bottom edge and a line that Lines follows to. */
+const FOLLOW_GAP_PX = 8;
+
+/**
+ * Lines follow: a line is in view when it sits fully between the pinned
+ * player's bottom edge (`viewTop`) and the bottom of the window (`viewBottom`),
+ * all in viewport pixels. Returns the window scroll delta that puts the line's
+ * top just below the player, or null when it is already in view.
+ */
+export function linesFollowScroll(
+  lineTop: number,
+  lineBottom: number,
+  viewTop: number,
+  viewBottom: number,
+): number | null {
+  if (lineTop >= viewTop && lineBottom <= viewBottom) return null;
+  return lineTop - (viewTop + FOLLOW_GAP_PX);
+}
+
+/** Keys that scroll the page by hand (outside text fields), pausing Lines follow. */
+const HAND_SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End"]);
 
 /** Id of the lock status; lock-affected buttons point at it with `aria-describedby`. */
 const LOCK_MESSAGE_ID = "karaoke-lock-message";
@@ -227,6 +256,13 @@ export function KaraokeEditor({
   /** Set (as a new object) by each failed Save validation, so every click reveals the problem again. */
   const [reveal, setReveal] = useState<{ wordLevel: boolean } | null>(null);
   const linesSectionRef = useRef<HTMLElement>(null);
+  const playerRef = useRef<HTMLElement>(null);
+  /** Set by hand scrolling; Lines stops following playback until the next play. */
+  const followPausedRef = useRef(false);
+  /** Play line / L / Shift+L: the time range being played (looped when `loop`). */
+  const rangeRef = useRef<{ start: number; end: number; loop: boolean } | null>(null);
+  /** Bumped by each new range, so the range watcher restarts even while already playing. */
+  const [rangeId, setRangeId] = useState(0);
 
   useLayoutEffect(() => {
     // Any editor mount ends the post-Save handoff, so a place left behind by a
@@ -432,6 +468,56 @@ export function KaraokeEditor({
     selectWord(target.l, target.w);
   }
 
+  /** ↑/↓: select the first word of the previous / next line with words; stays put at the ends. */
+  function stepLine(dir: -1 | 1) {
+    if (!selected) return;
+    for (let l = selected.l + dir; l >= 0 && l < lines.length; l += dir) {
+      if (lines[l]!.length > 0) {
+        selectWord(l, 0);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Play line `l` from its first word's start to its last word's end, then
+   * pause; with `loop`, seek back to the start at the end until the editor
+   * pauses. Any pause, other seek or new range ends it.
+   */
+  function playLine(l: number, loop: boolean) {
+    const line = lines[l];
+    const audio = audioRef.current;
+    if (!line || line.length === 0 || !audio) return;
+    const start = line[0]!.start;
+    rangeRef.current = { start, end: line[line.length - 1]!.end, loop };
+    seekAudio(start);
+    setRangeId((n) => n + 1);
+    if (audio.paused) {
+      // A play that fails leaves no range behind for a later play to inherit.
+      const endRange = () => {
+        rangeRef.current = null;
+      };
+      try {
+        void Promise.resolve(audio.play()).catch(endRange);
+      } catch {
+        // No playable source yet.
+        endRange();
+      }
+    }
+  }
+
+  /** End of a Play line range: pause, or loop back to its start. */
+  function checkRange(audio: HTMLAudioElement) {
+    const range = rangeRef.current;
+    if (!range || audio.currentTime < range.end) return;
+    if (range.loop) {
+      seekAudio(range.start);
+    } else {
+      rangeRef.current = null;
+      audio.pause();
+    }
+  }
+
   /** S: start to the playhead; in tap mode also advance to the next word without seeking. */
   function setStartToPlayhead() {
     if (!selected) return;
@@ -481,8 +567,11 @@ export function KaraokeEditor({
     const edit = (fn: (l: number, w: number) => void) => {
       if (sel && !busy) fn(sel.l, sel.w);
     };
-    // Held keys: Space, S, T and ? act once (Space still blocks page scroll).
-    if (e.repeat && (lower === " " || lower === "s" || lower === "t" || lower === "?")) {
+    // Held keys: Space, S, T, L and ? act once (Space still blocks page scroll).
+    if (
+      e.repeat &&
+      (lower === " " || lower === "s" || lower === "t" || lower === "l" || lower === "?")
+    ) {
       if (lower === " ") e.preventDefault();
       return;
     }
@@ -499,6 +588,20 @@ export function KaraokeEditor({
         stepWord(key === "ArrowLeft" ? -1 : 1);
         break;
       }
+      case "ArrowUp":
+      case "ArrowDown": {
+        // Without a selection the page scrolls as usual.
+        if (e.altKey || e.ctrlKey || !sel) return;
+        const active = document.activeElement;
+        focusChipRef.current =
+          active instanceof HTMLElement && active.hasAttribute("data-word-chip");
+        stepLine(key === "ArrowUp" ? -1 : 1);
+        break;
+      }
+      case "l":
+        // Playing is not an edit: works while busy too.
+        if (sel) playLine(sel.l, e.shiftKey);
+        break;
       case "s":
         edit(() => setStartToPlayhead());
         break;
@@ -570,7 +673,101 @@ export function KaraokeEditor({
     if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "center" });
   }, [reveal]);
 
+  // Lines follows playback: keep the playing line in view below the pinned player.
+  const view = playhead === null ? null : selectKaraokeView(lines, playhead);
+  const playingLine = view?.currentLineIndex ?? null;
+  const activeWord = view?.activeWordIndex ?? null;
+  const playingWord = useMemo(
+    () => (playingLine !== null && activeWord !== null ? { l: playingLine, w: activeWord } : null),
+    [playingLine, activeWord],
+  );
+  useEffect(() => {
+    if (!playing || followPausedRef.current || playingLine === null) return;
+    const line = linesSectionRef.current?.querySelector<HTMLElement>(
+      `[data-line-index="${playingLine}"]`,
+    );
+    if (!line) return;
+    const rect = line.getBoundingClientRect();
+    const playerBottom = Math.max(0, playerRef.current?.getBoundingClientRect().bottom ?? 0);
+    // Fixed bottom chrome (phone nav, mini player) is the root's scroll-padding-bottom.
+    const bottomChrome =
+      Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
+    const delta = linesFollowScroll(
+      rect.top,
+      rect.bottom,
+      playerBottom,
+      window.innerHeight - bottomChrome,
+    );
+    if (delta !== null) window.scrollTo({ top: window.scrollY + delta });
+  }, [playing, playingLine]);
+
+  // Hand scrolling pauses the follow until the next play. Programmatic scrolls
+  // fire `scroll` too, so listen to the hand inputs instead.
+  useEffect(() => {
+    const pause = () => {
+      followPausedRef.current = true;
+    };
+    const inDialog = (target: EventTarget | null) =>
+      target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]') !== null;
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY !== 0 && !inDialog(e.target)) pause();
+    };
+    // A touch drag on the pinned player (timeline blocks) edits; it does not scroll the page.
+    const onTouchMove = (e: TouchEvent) => {
+      const target = e.target;
+      if (inDialog(target)) return;
+      if (target instanceof Node && playerRef.current?.contains(target)) return;
+      pause();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      // ↑/↓ scroll the page only when no word is selected (otherwise they move by line).
+      const arrowScroll = (e.key === "ArrowUp" || e.key === "ArrowDown") && !selectedRef.current;
+      if (!HAND_SCROLL_KEYS.has(e.key) && !arrowScroll) return;
+      const target = e.target;
+      if (target instanceof Element && target.closest(NO_SHORTCUT_TARGETS)) return;
+      pause();
+    };
+    // A press on the page scrollbar targets the root element.
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.target === document.documentElement) pause();
+    };
+    window.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, []);
+
+  // While a Play line range is set and audio plays, watch for its end every frame
+  // (`rangeId` restarts the watcher for a range set while already playing).
+  const checkRangeRef = useRef(checkRange);
+  checkRangeRef.current = checkRange;
+  useEffect(() => {
+    if (!playing || !rangeRef.current) return;
+    let frame = 0;
+    const tick = () => {
+      const audio = audioRef.current;
+      if (!rangeRef.current || !audio) return;
+      checkRangeRef.current(audio);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, rangeId]);
+
+  /** Any seek from the editor (chip, timeline, arrows) ends a Play line range. */
   function seek(t: number) {
+    rangeRef.current = null;
+    seekAudio(t);
+  }
+
+  /** Seek without touching the Play line range (used by the range itself). */
+  function seekAudio(t: number) {
     // A seek before metadata loads replaces the pending resume position.
     if (pendingSeekRef.current !== null) pendingSeekRef.current = t;
     const audio = audioRef.current;
@@ -738,7 +935,6 @@ export function KaraokeEditor({
   }
 
   const videoAction = version.video ? "Replace video" : "Add video";
-  const view = playhead === null ? null : selectKaraokeView(lines, playhead);
   // Drags replace `lines` directly, so binding to the reference clears it on any change.
   const shownProblem = problem?.lines === lines ? problem : null;
   /** Lock-affected buttons stay enabled (the lock may expire; a 409 is the fallback) but say why. */
@@ -806,6 +1002,7 @@ export function KaraokeEditor({
 
       {/* Pinned workspace: stays at the top of the viewport while lines scroll under it. */}
       <section
+        ref={playerRef}
         aria-label="Player"
         className="bg-background sticky top-0 z-10 space-y-2 border-b py-2"
       >
@@ -868,9 +1065,12 @@ export function KaraokeEditor({
                     {lines[index]!.map((w, wi) => (
                       <span
                         key={wi}
+                        data-playing={
+                          state === "current" && wi === view.activeWordIndex ? "" : undefined
+                        }
                         className={
                           state === "current" && wi === view.activeWordIndex
-                            ? "bg-primary text-primary-foreground mr-1 rounded px-0.5"
+                            ? "bg-brand-tint text-brand-ink mr-1 rounded px-0.5 underline decoration-2 underline-offset-2"
                             : "mr-1"
                         }
                       >
@@ -887,13 +1087,32 @@ export function KaraokeEditor({
                 controls
                 src={audioSrc ?? undefined}
                 className="min-w-0 flex-1"
-                onPlay={() => setPlaying(true)}
-                onPause={() => setPlaying(false)}
-                onEnded={() => setPlaying(false)}
+                onPlay={() => {
+                  // A new play resumes Lines follow after a hand scroll.
+                  followPausedRef.current = false;
+                  setPlaying(true);
+                }}
+                onSeeking={(e) => {
+                  // A seek from the native controls ends a Play line range; the range's
+                  // own seeks land on its start and keep it.
+                  const range = rangeRef.current;
+                  if (range && Math.abs(e.currentTarget.currentTime - range.start) > 0.01) {
+                    rangeRef.current = null;
+                  }
+                }}
+                onPause={() => {
+                  rangeRef.current = null;
+                  setPlaying(false);
+                }}
+                onEnded={() => {
+                  rangeRef.current = null;
+                  setPlaying(false);
+                }}
                 onTimeUpdate={(e) => {
                   const t = e.currentTarget.currentTime;
                   setPlayhead(t);
                   syncVideo(videoRef.current, e.currentTarget, t);
+                  checkRange(e.currentTarget);
                 }}
                 onLoadedMetadata={(e) => {
                   setDuration(e.currentTarget.duration || 0);
@@ -973,6 +1192,7 @@ export function KaraokeEditor({
             playing={playing}
             words={flatWords}
             selected={selected}
+            playingWord={playingWord}
             onSeek={seek}
             onSelect={selectWord}
             status={timelineStatus}
@@ -1021,6 +1241,9 @@ export function KaraokeEditor({
             onEdit={commit}
             getPlayhead={audioTime}
             problem={shownProblem}
+            playingWord={playingWord}
+            playingLine={playingLine}
+            onPlayLine={(l) => playLine(l, false)}
           />
         </section>
       ) : null}

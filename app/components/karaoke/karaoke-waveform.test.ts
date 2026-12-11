@@ -11,8 +11,10 @@ import {
   pxPerSecond,
   revealScroll,
   timeToX,
+  wordBlockStyle,
   xToTime,
   type FlatWord,
+  type TimelineColors,
 } from "./karaoke-waveform.tsx";
 
 const words: FlatWord[] = [
@@ -160,4 +162,32 @@ test("move drag always yields lines that satisfy validateKaraokeLines", () => {
       expect(validateKaraokeLines(lines).success, `i=${i} delta=${delta}`).toBe(true);
     }
   });
+});
+
+test("word blocks: selected is solid primary, playing is brand tint with an underline, others a tint", () => {
+  const colors: TimelineColors = {
+    peak: "peak",
+    wordA: "a",
+    wordB: "b",
+    foreground: "fg",
+    playhead: "ph",
+    primary: "primary",
+    primaryForeground: "primary-fg",
+    brandTint: "tint",
+    brandInk: "ink",
+  };
+  const selected = wordBlockStyle(0, true, false, colors);
+  expect(selected).toEqual({ fill: "primary", alpha: 1, label: "primary-fg", underline: null });
+  // Selected wins over playing.
+  expect(wordBlockStyle(0, true, true, colors)).toEqual(selected);
+  expect(wordBlockStyle(1, false, true, colors)).toEqual({
+    fill: "tint",
+    alpha: 1,
+    label: "ink",
+    underline: "ink",
+  });
+  // Unselected, not playing: the alternating per-line tint, never solid.
+  expect(wordBlockStyle(0, false, false, colors)).toMatchObject({ fill: "a", underline: null });
+  expect(wordBlockStyle(1, false, false, colors)).toMatchObject({ fill: "b", underline: null });
+  expect(wordBlockStyle(1, false, false, colors).alpha).toBeLessThan(1);
 });
