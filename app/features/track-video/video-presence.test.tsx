@@ -1,7 +1,13 @@
 /** @vitest-environment jsdom */
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { invalidateTrackVideoPresence, useTrackVideoPresence } from "./video-presence.ts";
+import {
+  invalidateTrackVideoPresence,
+  markTrackVideoRemoved,
+  recheckTrackVideoPresence,
+  useTrackVideoPresence,
+  useTrackVideoRemovedSignal,
+} from "./video-presence.ts";
 
 function setOnline(online: boolean) {
   Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => online });
@@ -64,4 +70,40 @@ test("presence is asked once per track and shared, failures are retried on the n
   expect(offlineKnown.result.current.hasVideo).toBe(false);
   await act(async () => {});
   expect(fetchMock.mock.calls.length).toBe(before);
+});
+
+test("a recheck answers without a flicker, updates mounted hooks, and is unknown offline or on failure", async () => {
+  let answer: boolean | "fail" = true;
+  const fetchMock = vi.fn(async () => {
+    if (answer === "fail") throw new TypeError("network");
+    return Response.json({ hasVideo: answer });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const id = `yes-${freshId()}`;
+  const hook = renderHook(() => useTrackVideoPresence(id));
+  const signal = renderHook(() => useTrackVideoRemovedSignal(id));
+  await waitFor(() => expect(hook.result.current.hasVideo).toBe(true));
+
+  answer = false;
+  let pending!: Promise<boolean | null>;
+  act(() => {
+    pending = recheckTrackVideoPresence(id);
+  });
+  // The old answer stands while the recheck runs.
+  expect(hook.result.current.hasVideo).toBe(true);
+  await act(async () => {
+    expect(await pending).toBe(false);
+  });
+  expect(hook.result.current).toMatchObject({ hasVideo: false, known: true });
+
+  answer = "fail";
+  expect(await recheckTrackVideoPresence(id)).toBeNull();
+  setOnline(false);
+  const calls = fetchMock.mock.calls.length;
+  expect(await recheckTrackVideoPresence(id)).toBeNull();
+  expect(fetchMock.mock.calls.length).toBe(calls);
+
+  expect(signal.result.current).toBe(0);
+  act(() => markTrackVideoRemoved(id));
+  expect(signal.result.current).toBe(1);
 });

@@ -1,6 +1,16 @@
 import { useFetcher } from "react-router";
 import { useEffect, useRef, useState } from "react";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "#app/components/ui/alert-dialog";
 import { Button } from "#app/components/ui/button";
 import {
   Dialog,
@@ -16,6 +26,7 @@ import { formatServiceDateAdded } from "#app/utils/service-date.ts";
 import { BasicMetadataTab } from "./track-details-dialog/basic-metadata-tab";
 import { ExtendedMetadataTab } from "./track-details-dialog/extended-metadata-tab";
 import { HistoryTab } from "./track-details-dialog/history-tab";
+import { VideoTab } from "./track-details-dialog/video-tab";
 import { CommentDialog } from "./track-details-dialog/comment-dialog";
 import { CuratorNotes } from "./curator-notes";
 import { LockBanner } from "./lock-banner";
@@ -59,7 +70,7 @@ interface TrackDetailsDialogProps {
   trackId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialTab?: "basic" | "extended" | "history" | "notes";
+  initialTab?: "basic" | "extended" | "video" | "history" | "notes";
   initialDraft?: Record<string, unknown> | null;
 }
 
@@ -99,6 +110,27 @@ export function TrackDetailsDialog({
   const handledRestore = useRef<unknown>(null);
   const requestedTrackId = useRef<string | null>(null);
   const seenTrackId = useRef(trackId);
+  // Video tab: mounted once visited and kept mounted (hidden) so a running upload survives tab
+  // switches; closing the dialog during an upload asks first (MV contract, "Closing during an
+  // upload").
+  const [videoTabVisited, setVideoTabVisited] = useState(initialTab === "video");
+  const [videoUploading, setVideoUploading] = useState(false);
+  const [confirmStopUpload, setConfirmStopUpload] = useState(false);
+  const abortVideoUploadRef = useRef<(() => void) | null>(null);
+  if (activeTab === "video" && !videoTabVisited) setVideoTabVisited(true);
+
+  // Once the file is sent it can no longer be stopped: take the question away.
+  useEffect(() => {
+    if (!videoUploading) setConfirmStopUpload(false);
+  }, [videoUploading]);
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && videoUploading) {
+      setConfirmStopUpload(true);
+      return;
+    }
+    onOpenChange(next);
+  };
 
   const loadedTrack = detailsFetcher.data?.track;
   const track = loadedTrack?.id === trackId ? loadedTrack : undefined;
@@ -130,6 +162,7 @@ export function TrackDetailsDialog({
     setShowCommentDialog(false);
     setShowUndoToast(false);
     setFieldDraft(null);
+    setVideoTabVisited(false);
   }, [trackId]);
 
   useEffect(() => {
@@ -277,7 +310,7 @@ export function TrackDetailsDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent
           overlayClassName="z-[80]"
           overlayTestId="track-details-overlay"
@@ -345,12 +378,22 @@ export function TrackDetailsDialog({
               )}
 
               {isCurator ? (
-                <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-4">
-                  <TabsList className="grid w-full grid-cols-4">
-                    <TabsTrigger value="basic">Basic</TabsTrigger>
-                    <TabsTrigger value="extended">Extended</TabsTrigger>
-                    <TabsTrigger value="history">History</TabsTrigger>
-                    <TabsTrigger value="notes">
+                <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-4 min-w-0">
+                  {/* Labels never wrap or clip at 320 px: the list scrolls sideways instead. */}
+                  <TabsList className="flex w-full justify-start overflow-x-auto">
+                    <TabsTrigger value="basic" className="flex-1 shrink-0">
+                      Basic
+                    </TabsTrigger>
+                    <TabsTrigger value="extended" className="flex-1 shrink-0">
+                      Extended
+                    </TabsTrigger>
+                    <TabsTrigger value="video" className="flex-1 shrink-0">
+                      Video
+                    </TabsTrigger>
+                    <TabsTrigger value="history" className="flex-1 shrink-0">
+                      History
+                    </TabsTrigger>
+                    <TabsTrigger value="notes" className="flex-1 shrink-0">
                       Notes
                       {detailsFetcher.data?.notesCount ? (
                         <span className="ml-1 rounded-full bg-foreground/15 px-1.5 py-0.5 text-xs">
@@ -378,6 +421,23 @@ export function TrackDetailsDialog({
                       onSave={handleSaveChanges}
                       disabled={isLockedByOther}
                     />
+                  </TabsContent>
+
+                  <TabsContent
+                    value="video"
+                    forceMount
+                    className="mt-4 data-[state=inactive]:hidden"
+                  >
+                    {videoTabVisited ? (
+                      <VideoTab
+                        key={trackId}
+                        trackId={trackId}
+                        title={track.title}
+                        disabled={isLockedByOther}
+                        onUploadingChange={setVideoUploading}
+                        abortUploadRef={abortVideoUploadRef}
+                      />
+                    ) : null}
                   </TabsContent>
 
                   <TabsContent value="history" className="mt-4">
@@ -433,6 +493,29 @@ export function TrackDetailsDialog({
           )}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={confirmStopUpload} onOpenChange={setConfirmStopUpload}>
+        <AlertDialogContent className="z-[90]" overlayClassName="z-[90]">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Stop uploading?</AlertDialogTitle>
+            <AlertDialogDescription>The video won&apos;t be attached.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            {/* Radix focuses Cancel first: Keep uploading. */}
+            <AlertDialogCancel>Keep uploading</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/80"
+              onClick={() => {
+                abortVideoUploadRef.current?.();
+                setVideoUploading(false);
+                onOpenChange(false);
+              }}
+            >
+              Stop upload
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {showCommentDialog && track ? (
         <CommentDialog

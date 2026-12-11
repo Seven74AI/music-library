@@ -31,7 +31,9 @@ export type WatchAction =
   /** `trackId`, when given, must match the session or the close is ignored (a stale surface). */
   | { type: "close"; surface: VideoSurface; trackId?: string }
   | { type: "current-track-changed"; trackId: string | null; hasVideo: boolean }
-  | { type: "status"; trackId: string; status: WatchStatus };
+  | { type: "status"; trackId: string; status: WatchStatus }
+  /** MV-21: a recheck after a failed load found the track no longer has a video. */
+  | { type: "video-removed"; trackId: string };
 
 /** Fixed stacking order: a surface later in this list covers the ones before it. */
 const SURFACE_ORDER: readonly VideoSurface[] = ["track-detail", "player-sheet", "video-view"];
@@ -81,6 +83,14 @@ export function watchReducer(state: WatchSession, action: WatchAction): WatchSes
       );
       if (surfaces.length === 0) return null;
       return { trackId: action.trackId, surfaces, status: "loading", hasVideo: action.hasVideo };
+    }
+    case "video-removed": {
+      if (!state || state.trackId !== action.trackId) return state;
+      // Track detail and the sheet go back to the cover; the video view stays open on the
+      // poster with no play button, as for a track with no video.
+      const surfaces = state.surfaces.filter((surface) => surface === "video-view");
+      if (surfaces.length === 0) return null;
+      return { ...state, surfaces, hasVideo: false };
     }
     case "status": {
       if (!state || state.trackId !== action.trackId || state.status === action.status) {
