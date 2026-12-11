@@ -11,7 +11,7 @@ import {
   VideoIngestError,
 } from "#app/features/track-video/ingest-video.server.ts";
 import { requireVideoAttachable } from "#app/features/karaoke-generation/versions.server.ts";
-import { requireUserId } from "#app/utils/auth.server.ts";
+import { requireCuratorOrAdmin } from "#app/utils/permissions.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { proxyClientActionToServer } from "#app/utils/server-proxy-client-action.ts";
 import { VideoUploadTooLargeError } from "#app/utils/storage.server.ts";
@@ -26,7 +26,7 @@ function isTooLarge(error: unknown): boolean {
 }
 
 /**
- * Authenticated video upload (NOT room-gated). The multipart file is streamed
+ * Curator-only video upload (NOT room-gated). The multipart file is streamed
  * to a temp file (never buffered in memory) under an explicit size cap, then
  * transcoded only if non-compliant and streamed to storage.
  */
@@ -35,7 +35,7 @@ export async function clientAction(args: Route.ClientActionArgs) {
 }
 
 export async function action({ request }: ActionFunctionArgs) {
-  const userId = await requireUserId(request);
+  const userId = await requireCuratorOrAdmin(request);
   const maxBytes = getMaxVideoUploadBytes();
 
   const workDir = mkdtempSync(join(tmpdir(), "video-upload-"));

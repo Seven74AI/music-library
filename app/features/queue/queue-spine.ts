@@ -141,5 +141,6 @@ export function fullTrackStubFromQueueTrack(track: QueueTrack): FullTrack {
     duration: null,
     coverImage: null,
     audioFiles: [],
+    videoFile: null,
   };
 }

@@ -88,8 +88,11 @@ afterEach(() => {
   delete process.env.VIDEO_UPLOAD_MAX_BYTES;
 });
 
-async function createCookie() {
-  const user = await prisma.user.create({ select: { id: true }, data: createUser() });
+async function createCookie({ curator = true }: { curator?: boolean } = {}) {
+  const user = await prisma.user.create({
+    select: { id: true },
+    data: { ...createUser(), ...(curator ? { roles: { connect: { name: "curator" } } } : {}) },
+  });
   const session = await prisma.session.create({
     select: { id: true },
     data: { expirationDate: getSessionExpirationDate(), userId: user.id },
@@ -150,6 +153,16 @@ describe("upload-video action (pre-ingest)", () => {
     ).rejects.toSatisfy(
       (e: unknown) => e instanceof Response && (e.status === 302 || e.status === 401),
     );
+  });
+
+  test("refuses a non-curator with 403 before anything is stored", async () => {
+    const cookie = await createCookie({ curator: false });
+    const track = await createTrack();
+    const res = await call(cookie, formFor(track.id, Buffer.from("x"), "a.mp4", "video/mp4")).catch(
+      (e: unknown) => e,
+    );
+    expect(await unwrap(res)).toMatchObject({ status: 403 });
+    expect(await prisma.trackVideoFile.count({ where: { trackId: track.id } })).toBe(0);
   });
 
   test("rejects a file above the size cap with 413 and stores nothing", async () => {

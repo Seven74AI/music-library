@@ -13,11 +13,14 @@ export async function postBody(url: string, body: BodyInit) {
     } catch {
       // non-JSON body (e.g. a redirected login page)
     }
-    return { ok: res.ok && json?.success === true, json };
+    return { ok: res.ok && json?.success === true, json, status: res.status };
   } catch {
-    return { ok: false, json: { error: "Network error. Please try again." } };
+    return { ok: false, json: { error: "Network error. Please try again." }, status: 0 };
   }
 }
+
+/** Shown when a video upload/attach is refused with 403 (curator-only). */
+export const ONLY_CURATORS_VIDEO = "Only curators can add videos.";
 
 /** `{success:false, error}` or zod `{errors:{field:[msg]}}` → one message. */
 export function errorMessage(json: any, fallback: string): string {

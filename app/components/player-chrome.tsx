@@ -6,6 +6,7 @@ import { MarqueeText } from "#app/components/marquee-text";
 import { NowPlayingBars } from "#app/components/now-playing-bars";
 import { TrackDetailsDialog } from "#app/components/track-details-dialog";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
+import { TrackVideoFullscreen, TrackVideoPlayer } from "#app/components/track-video-player";
 import { Button } from "#app/components/ui/button";
 import { Icon } from "#app/components/ui/icon";
 import { toast } from "#app/components/ui/use-toast.ts";
@@ -14,6 +15,12 @@ import {
   showKaraokeLyrics,
   useKaraokeLyrics,
 } from "#app/features/party-room/karaoke-lyrics-store.ts";
+import {
+  closeVideoFullscreen,
+  getTrackVideoModeState,
+  openVideoFullscreen,
+} from "#app/features/track-video/track-video-mode.ts";
+import { useTrackVideoPresence } from "#app/features/track-video/use-track-video-presence.ts";
 import { useSwipeSkip } from "#app/hooks/use-swipe-skip";
 import { cn } from "#app/utils/misc.tsx";
 import { type FullTrack } from "#app/types/frontend/shared";
@@ -271,6 +278,7 @@ function PlayerNowPlayingSheet({
   }, [open, locationKey, onOpenChange]);
 
   const hasAudioFiles = track.audioFiles != null && track.audioFiles.length > 0;
+  const hasVideo = useTrackVideoPresence(track);
 
   const doQueueAction = (action: () => void, description: string) => {
     if (!hasAudioFiles) return;
@@ -313,29 +321,48 @@ function PlayerNowPlayingSheet({
           // before the duration is applied.
           if (isSleepTimerMenuTarget(event.target)) event.preventDefault();
         }}
-        renderCover={(gestureProps) => (
-          // The disc is as wide as the cover and slides out 35% of that width. Paused, the cover
-          // is centred; while the disc is out the stage shifts left by half the peek, so cover
-          // and disc together stay centred (half a peek fits in the side gutter).
-          <RecordStage
-            playing={isPlaying}
-            className="aspect-[1/1] w-[min(62vw,18rem)] max-w-full shrink-0 touch-none transition-transform duration-450 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-[record-out=true]:-translate-x-[17.5%] motion-reduce:transition-none"
-            data-testid="full-player-cover"
-            {...gestureProps}
-          >
-            <TrackThumbnail
-              title={track.title}
-              artist={track.artist.name}
-              coverImage={track.coverImage}
-              alt={track.title}
-              size="lg"
-              radius="player"
-              pixelSize={nowPlayingCoverPixelSize}
-              loading="eager"
-              className="relative h-full w-full shadow-lg"
-            />
-          </RecordStage>
-        )}
+        renderCover={(gestureProps) =>
+          hasVideo ? (
+            // The music video replaces the cover; swiping down on it still closes the sheet.
+            <div
+              className="w-[min(90vw,28rem)] max-w-full shrink-0"
+              data-testid="full-player-cover"
+              {...gestureProps}
+            >
+              <TrackVideoPlayer
+                trackId={track.id}
+                title={track.title}
+                coverImage={track.coverImage}
+                artistName={track.artist.name}
+                variant="sheet"
+                // The fullscreen view lives outside this modal sheet: close the sheet first.
+                onOpenFullscreen={() => onOpenChange(false)}
+              />
+            </div>
+          ) : (
+            // The disc is as wide as the cover and slides out 35% of that width. Paused, the cover
+            // is centred; while the disc is out the stage shifts left by half the peek, so cover
+            // and disc together stay centred (half a peek fits in the side gutter).
+            <RecordStage
+              playing={isPlaying}
+              className="aspect-[1/1] w-[min(62vw,18rem)] max-w-full shrink-0 touch-none transition-transform duration-450 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-[record-out=true]:-translate-x-[17.5%] motion-reduce:transition-none"
+              data-testid="full-player-cover"
+              {...gestureProps}
+            >
+              <TrackThumbnail
+                title={track.title}
+                artist={track.artist.name}
+                coverImage={track.coverImage}
+                alt={track.title}
+                size="lg"
+                radius="player"
+                pixelSize={nowPlayingCoverPixelSize}
+                loading="eager"
+                className="relative h-full w-full shadow-lg"
+              />
+            </RecordStage>
+          )
+        }
       >
         <div className="w-full min-w-0 text-center">
           <PlayerTrackIdentity
@@ -554,6 +581,7 @@ function PlayerDesktopBar({
   onStartSleepTimer,
   onClearSleepTimer,
 }: PlayerChromeProps) {
+  const hasVideo = useTrackVideoPresence(track);
   return (
     <div className="hidden min-w-0 items-center gap-4 md:flex" data-testid="player-desktop-bar">
       <div className="flex min-w-0 flex-1 max-w-xs items-center gap-3 lg:max-w-sm">
@@ -634,6 +662,19 @@ function PlayerDesktopBar({
       />
       <div className="flex shrink-0 items-center gap-1">
         <ShowLyricsButton variant="desktop" />
+        {hasVideo ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 gap-1.5 px-2"
+            title="Watch the music video"
+            onClick={() => openVideoFullscreen(track.id)}
+          >
+            <Icon name="youtube" className="h-4 w-4" aria-hidden="true" />
+            Watch video
+          </Button>
+        ) : null}
         <QueueSheet isPlaying={isPlaying} onTogglePlayPause={onTogglePlayPause} />
         <PlayerLoopShuffleDownload
           loopMode={loopMode}
@@ -657,5 +698,37 @@ function PlayerDesktopBar({
   );
 }
 
-export { PlayerDesktopBar, PlayerMiniBar, PlayerNowPlayingSheet, ShowLyricsButton };
+/**
+ * The one fullscreen music-video view for the current track (portaled to the
+ * body, so it shows on every breakpoint). A track change closes the previous
+ * track's view.
+ */
+function PlayerVideoFullscreen({ track }: { track: Track }) {
+  const hasVideo = useTrackVideoPresence(track);
+  const previousTrackId = useRef(track.id);
+  useEffect(() => {
+    if (previousTrackId.current === track.id) return;
+    if (getTrackVideoModeState().fullscreenTrackId === previousTrackId.current) {
+      closeVideoFullscreen();
+    }
+    previousTrackId.current = track.id;
+  }, [track.id]);
+  if (!hasVideo) return null;
+  return (
+    <TrackVideoFullscreen
+      trackId={track.id}
+      title={track.title}
+      coverImage={track.coverImage}
+      artistName={track.artist.name}
+    />
+  );
+}
+
+export {
+  PlayerDesktopBar,
+  PlayerMiniBar,
+  PlayerNowPlayingSheet,
+  PlayerVideoFullscreen,
+  ShowLyricsButton,
+};
 export type { PlayerChromeProps };

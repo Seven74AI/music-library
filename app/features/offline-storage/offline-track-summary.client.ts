@@ -44,5 +44,7 @@ export function offlineSummaryToFullTrack(
     // audioFiles[].objectKey, this synthetic identity must be replaced with a
     // real storage key instead.
     audioFiles: [{ id: summary.trackId, format, objectKey: "" }],
+    // Videos are not cached offline.
+    videoFile: null,
   };
 }

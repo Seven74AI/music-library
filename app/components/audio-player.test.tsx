@@ -22,6 +22,7 @@ import { type FullTrack } from "#app/types/frontend/shared";
 import { toast } from "#app/components/ui/use-toast";
 import { reportRoomPlayEvent } from "#app/features/party-room/api.client.ts";
 import { reportPlayEvent } from "#app/features/usage-analytics/report-play-event.client.ts";
+import { updateMediaSessionPositionState } from "#app/utils/media-session.client.ts";
 import { AudioPlayer } from "./audio-player";
 
 type AudioPlayerTestProps = ComponentProps<typeof AudioPlayer>;
@@ -100,6 +101,14 @@ function createAudioPlayerMock(overrides: Record<string, unknown> = {}) {
   };
 }
 
+vi.mock("#app/utils/media-session.client.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#app/utils/media-session.client.ts")>();
+  return {
+    ...actual,
+    updateMediaSessionPositionState: vi.fn(actual.updateMediaSessionPositionState),
+  };
+});
+
 vi.mock("#app/components/ui/use-toast.ts", async () => ({
   toast: vi.fn(),
 }));
@@ -162,6 +171,7 @@ const mockTrack: FullTrack = {
   duration: 180,
   coverImage: { objectKey: "covers/test.jpg" },
   audioFiles: [{ id: "af-1", format: "mp3", objectKey: "audio/test.mp3" }],
+  videoFile: null,
 };
 
 const defaultProps: AudioPlayerTestProps = {
@@ -3004,4 +3014,59 @@ test("buffering swaps the play icon for a ring spinner and freezes the bars unti
     expect(within(miniBar).queryByTestId("play-spinner")).not.toBeInTheDocument(),
   );
   expect(within(miniBar).getByTestId("now-playing-bars")).toHaveAttribute("data-playing", "true");
+});
+
+test("the provider seek seam moves the audio clock and the media session position", async () => {
+  const seekPlaybackRef: { current: ((newTime: number) => void) | null } = { current: null };
+  const { audioEl, unmount } = await renderPlayer({ seekPlaybackRef });
+  Object.defineProperty(audioEl, "readyState", { configurable: true, value: 1 });
+  vi.mocked(updateMediaSessionPositionState).mockClear();
+
+  act(() => seekPlaybackRef.current?.(12));
+
+  expect(audioEl.currentTime).toBe(12);
+  expect(updateMediaSessionPositionState).toHaveBeenCalledWith(audioEl);
+  unmount();
+  expect(seekPlaybackRef.current).toBeNull();
+});
+
+test("a current track with a music video shows it in the now-playing sheet and the desktop bar opens it fullscreen", async () => {
+  const user = userEvent.setup();
+  const videoTrack = { ...mockTrack, videoFile: { objectKey: "video/v.mp4" } };
+  // The played track is the context's current track: the video renders synced to the audio.
+  vi.mocked(useAudioPlayer).mockReturnValue(
+    createAudioPlayerMock({
+      currentTrack: videoTrack,
+      audioElementRef: { current: null },
+      pauseTrack: vi.fn(),
+      resumeTrack: vi.fn(),
+      seekToTime: vi.fn(),
+      roomSpeaker: null,
+    }) as unknown as ReturnType<typeof useAudioPlayer>,
+  );
+  await renderPlayer({ track: videoTrack });
+
+  // Desktop: Watch video opens one fullscreen view; Close (or Escape) closes it.
+  await user.click(
+    within(screen.getByTestId("player-desktop-bar")).getByRole("button", { name: /watch video/i }),
+  );
+  const fullscreen = await screen.findByRole("dialog", { name: /test song music video/i });
+  expect(within(fullscreen).getByTestId("track-video-player")).toBeInTheDocument();
+  await user.click(within(fullscreen).getByRole("button", { name: /close/i }));
+  expect(screen.queryByRole("dialog", { name: /music video/i })).not.toBeInTheDocument();
+
+  // Mobile: the sheet's cover stage is the video instead of the record.
+  await user.click(screen.getByLabelText("Open full player"));
+  const sheet = await screen.findByRole("dialog", { name: "Now playing" });
+  const cover = within(sheet).getByTestId("full-player-cover");
+  expect(within(cover).getByTestId("track-video-player")).toBeInTheDocument();
+  // Synced: muted, no native controls, and the Video sound toggle starts off.
+  const video = within(cover).getByTestId<HTMLVideoElement>("track-video");
+  expect(video.muted).toBe(true);
+  expect(video).not.toHaveAttribute("controls");
+  expect(within(cover).getByRole("button", { name: /video sound/i })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  expect(within(sheet).queryByTestId("record-disc")).toBeNull();
 });

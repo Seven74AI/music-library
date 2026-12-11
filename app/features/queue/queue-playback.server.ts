@@ -25,6 +25,11 @@ export const PLAYBACK_TRACK_SELECT = {
       objectKey: true,
     },
   },
+  videoFile: {
+    select: {
+      objectKey: true,
+    },
+  },
 } as const;
 
 type ParseResult = { ok: true; value: string[] } | { ok: false; error: string };

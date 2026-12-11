@@ -189,6 +189,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
   const unlockAutoplayRef = useRef<((trackId: string, cachedUrl: string) => boolean) | null>(null);
   const pausePlaybackRef = useRef<(() => void) | null>(null);
   const resumePlaybackRef = useRef<(() => void) | null>(null);
+  const seekPlaybackRef = useRef<((newTime: number) => void) | null>(null);
   const upNextPlayNextCountRef = useRef(0);
 
   // Throttle scroll-driven hydration: accumulate IDs during rapid scrolling,
@@ -365,6 +366,16 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       return;
     }
     resumePlaybackRef.current?.();
+  }, []);
+
+  const seekToTime = useCallback((newTime: number) => {
+    if (roomSpeakerRef.current) {
+      // Room transport has no seek action: the speaker seeks its own element,
+      // like the native seek bar does while hosting.
+      seekPlaybackRef.current?.(newTime);
+      return;
+    }
+    seekPlaybackRef.current?.(newTime);
   }, []);
 
   const resetQueueState = useCallback(() => {
@@ -1908,6 +1919,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       isBuffering,
       pauseTrack,
       resumeTrack,
+      seekToTime,
       addTrackToPlaylist,
       removeTrackFromPlaylist,
       removeCurrentFromQueue,
@@ -1963,6 +1975,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       isBuffering,
       pauseTrack,
       resumeTrack,
+      seekToTime,
       addTrackToPlaylist,
       removeTrackFromPlaylist,
       removeCurrentFromQueue,
@@ -2466,6 +2479,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         unlockAutoplayRef={unlockAutoplayRef}
         pausePlaybackRef={pausePlaybackRef}
         resumePlaybackRef={resumePlaybackRef}
+        seekPlaybackRef={seekPlaybackRef}
         roomSpeaker={roomSpeaker}
         roomPlayEventTargetRef={roomPlayEventTargetRef}
         roomPlaying={roomPlaying}

@@ -1,0 +1,402 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { useAudioPlayer } from "#app/components/audio-player-context";
+import { TrackThumbnail } from "#app/components/track-thumbnail";
+import { Button } from "#app/components/ui/button";
+import { Icon } from "#app/components/ui/icon";
+import {
+  closeVideoFullscreen,
+  enterVideoSound,
+  exitVideoSound,
+  getTrackVideoModeState,
+  openVideoFullscreen,
+  useTrackVideoModeState,
+  videoModeFor,
+} from "#app/features/track-video/track-video-mode.ts";
+import { coverImageUrl } from "#app/utils/cover-image-url.ts";
+import { cn } from "#app/utils/misc.tsx";
+
+/** Resync the muted video when it drifts further than this from the audio clock. */
+const VIDEO_DRIFT_SECONDS = 0.3;
+const POSTER_PIXEL_SIZE = 640;
+
+/** The playback clock the video follows. Read only: never used to control playback. */
+export type VideoClock = { getTime(): number; isPaused(): boolean };
+
+export type TrackVideoPlayerProps = {
+  trackId: string;
+  title: string;
+  coverImage: { objectKey: string } | null;
+  artistName: string;
+  variant: "inline" | "sheet" | "fullscreen";
+  /** Defaults to the player's `<audio>` element (read only). */
+  clock?: VideoClock;
+  /** Called after the fullscreen view is requested (e.g. close a modal sheet first). */
+  onOpenFullscreen?: () => void;
+};
+
+export function trackVideoSrc(trackId: string) {
+  return `/resources/video/${encodeURIComponent(trackId)}`;
+}
+
+/** Keep the muted video following the audio clock; never touches the audio. */
+function syncVideo(video: HTMLVideoElement, clock: VideoClock) {
+  const t = clock.getTime();
+  // Video shorter than the audio: hold the last frame; re-seeking/play() would restart it.
+  if (video.ended || (Number.isFinite(video.duration) && t >= video.duration)) {
+    if (!video.paused) video.pause();
+    return;
+  }
+  if (Math.abs(video.currentTime - t) > VIDEO_DRIFT_SECONDS) {
+    try {
+      video.currentTime = t;
+    } catch {
+      // Metadata not loaded yet; next frame retries.
+    }
+  }
+  if (clock.isPaused()) {
+    if (!video.paused) video.pause();
+  } else if (video.paused) {
+    void video.play()?.catch(() => {});
+  }
+}
+
+/**
+ * A track's music video. When the track is the current one, the video is
+ * muted and follows the player's audio clock ("track audio"); "Video sound"
+ * pauses the track and plays the video's own sound instead, moving the audio
+ * clock with it. The playback clock is only ever changed through the player
+ * context (`seekToTime`, `pauseTrack`, `resumeTrack`).
+ *
+ * For a track that is not current it is a plain video with controls; playing
+ * it pauses the current track so two sounds never overlap.
+ */
+export function TrackVideoPlayer({
+  trackId,
+  title,
+  coverImage,
+  artistName,
+  variant,
+  clock,
+  onOpenFullscreen,
+}: TrackVideoPlayerProps) {
+  const {
+    currentTrack,
+    isPlaying,
+    pauseTrack,
+    resumeTrack,
+    seekToTime,
+    roomSpeaker,
+    audioElementRef,
+  } = useAudioPlayer();
+  const instanceId = useId();
+  const modeState = useTrackVideoModeState();
+  // Keyed by track: the sheet and fullscreen hosts keep one instance across track changes.
+  const [failedTrackId, setFailedTrackId] = useState<string | null>(null);
+  const failed = failedTrackId === trackId;
+  const setFailed = () => setFailedTrackId(trackId);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lastVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const currentTrackId = currentTrack?.id ?? null;
+  const synced = currentTrackId === trackId;
+  const videoMode = synced && videoModeFor(modeState, trackId) === "video";
+  const isOwner = videoMode && modeState.owner === instanceId;
+  const coveredByFullscreen = variant !== "fullscreen" && modeState.fullscreenTrackId === trackId;
+  const showVideo = !failed && !coveredByFullscreen;
+
+  const defaultClock = useMemo<VideoClock>(
+    () => ({
+      getTime: () => audioElementRef.current?.currentTime ?? 0,
+      isPaused: () => audioElementRef.current?.paused ?? true,
+    }),
+    [audioElementRef],
+  );
+  const activeClock = clock ?? defaultClock;
+
+  // Latest values for rAF, media events and unmount cleanup.
+  const latest = useRef({ activeClock, seekToTime, resumeTrack, currentTrackId });
+  latest.current = { activeClock, seekToTime, resumeTrack, currentTrackId };
+
+  const setVideoEl = useCallback((el: HTMLVideoElement | null) => {
+    videoRef.current = el;
+    if (el) lastVideoRef.current = el;
+  }, []);
+
+  const isOwnerNow = useCallback(() => {
+    const s = getTrackVideoModeState();
+    return (
+      latest.current.currentTrackId === trackId &&
+      videoModeFor(s, trackId) === "video" &&
+      s.owner === instanceId
+    );
+  }, [trackId, instanceId]);
+
+  /** Video sound off: the track takes over at the video's position. */
+  const handBack = useCallback(
+    (video: HTMLVideoElement | null, { stopVideo }: { stopVideo: boolean }) => {
+      if (!video) {
+        exitVideoSound();
+        return;
+      }
+      const t = video.currentTime;
+      const wasPlaying = !video.paused;
+      video.muted = true;
+      if (stopVideo) video.pause();
+      exitVideoSound();
+      if (latest.current.currentTrackId !== trackId) return;
+      latest.current.seekToTime(t);
+      if (wasPlaying) latest.current.resumeTrack();
+    },
+    [trackId],
+  );
+
+  // A new track (or none) resets video sound: each track load starts in track-audio mode.
+  useEffect(() => {
+    const s = getTrackVideoModeState();
+    if (s.mode === "video" && s.trackId !== currentTrackId) exitVideoSound();
+  }, [currentTrackId]);
+
+  // Muted unless this instance owns the video sound.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video && synced) video.muted = !isOwner;
+  }, [synced, isOwner]);
+
+  // The owner's video went away (fullscreen covered it, it failed): hand the sound back.
+  useEffect(() => {
+    if (isOwner && !showVideo) handBack(lastVideoRef.current, { stopVideo: true });
+  }, [isOwner, showVideo, handBack]);
+
+  // Unmounting the owner hands the sound back to the track.
+  useEffect(() => {
+    return () => {
+      if (isOwnerNow()) handBack(lastVideoRef.current, { stopVideo: true });
+    };
+  }, [isOwnerNow, handBack]);
+
+  // Not the current track: the player starting (bar play, queue advance) stops this video,
+  // so two sounds never overlap.
+  useEffect(() => {
+    if (synced || !isPlaying) return;
+    const video = videoRef.current;
+    if (video && !video.paused) video.pause();
+  }, [synced, isPlaying]);
+
+  // Follow the audio clock on every frame while synced.
+  useEffect(() => {
+    if (!synced || !showVideo) return;
+    let frame = 0;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      const video = videoRef.current;
+      if (!video) return;
+      const { activeClock: c } = latest.current;
+      if (isOwnerNow()) {
+        // Play pressed in the player bar while the video had the sound: back to track audio.
+        if (!c.isPaused()) {
+          video.muted = true;
+          exitVideoSound();
+        }
+        return;
+      }
+      syncVideo(video, c);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [synced, showVideo, isOwnerNow]);
+
+  const enterVideo = () => {
+    const video = videoRef.current;
+    if (!video || roomSpeaker) return;
+    const t = activeClock.getTime();
+    pauseTrack();
+    try {
+      video.currentTime = t;
+    } catch {
+      // Metadata not loaded yet; the video starts from where it is.
+    }
+    video.muted = false;
+    enterVideoSound(trackId, instanceId);
+    void video.play()?.catch(() => {});
+  };
+
+  const onVideoClockChange = () => {
+    const video = videoRef.current;
+    if (video && isOwnerNow()) seekToTime(video.currentTime);
+  };
+
+  const openFullscreen = () => {
+    openVideoFullscreen(trackId);
+    onOpenFullscreen?.();
+  };
+
+  const posterUrl = coverImage ? coverImageUrl(coverImage.objectKey, POSTER_PIXEL_SIZE) : undefined;
+  const label = `Music video: ${title} by ${artistName}`;
+
+  return (
+    <div
+      data-testid="track-video-player"
+      data-variant={variant}
+      className={cn(
+        "flex min-w-0 flex-col gap-2",
+        variant === "fullscreen" ? "h-full w-full" : "w-full",
+      )}
+    >
+      <div
+        className={cn(
+          "relative flex items-center justify-center overflow-hidden bg-black",
+          variant === "fullscreen" ? "min-h-0 flex-1" : "aspect-video w-full rounded-lg",
+        )}
+      >
+        {showVideo ? (
+          synced ? (
+            <video
+              key="synced"
+              ref={setVideoEl}
+              data-testid="track-video"
+              aria-label={label}
+              className="h-full w-full object-contain"
+              src={trackVideoSrc(trackId)}
+              poster={posterUrl}
+              muted={!isOwner}
+              playsInline
+              preload="metadata"
+              controls={isOwner}
+              onTimeUpdate={onVideoClockChange}
+              onSeeked={onVideoClockChange}
+              onError={setFailed}
+            />
+          ) : (
+            <video
+              key="free"
+              ref={setVideoEl}
+              data-testid="track-video"
+              aria-label={label}
+              className="h-full w-full object-contain"
+              src={trackVideoSrc(trackId)}
+              poster={posterUrl}
+              controls
+              playsInline
+              preload="metadata"
+              // A room speaker's pause would pause the whole room: leave room playback alone.
+              onPlay={() => {
+                if (!roomSpeaker) pauseTrack();
+              }}
+              onError={setFailed}
+            />
+          )
+        ) : (
+          <TrackThumbnail
+            title={title}
+            artist={artistName}
+            coverImage={coverImage}
+            alt={title}
+            size="lg"
+            radius="player"
+            pixelSize={POSTER_PIXEL_SIZE}
+            className="aspect-square h-full w-auto max-w-full"
+          />
+        )}
+      </div>
+      {showVideo ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {synced ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-pressed={videoMode}
+              disabled={roomSpeaker != null}
+              title={
+                roomSpeaker
+                  ? "The room host controls playback"
+                  : videoMode
+                    ? "Play track audio"
+                    : "Play video sound"
+              }
+              onClick={() =>
+                videoMode ? handBack(videoRef.current, { stopVideo: false }) : enterVideo()
+              }
+              className={cn(variant === "fullscreen" && "border-white/40 bg-black text-white")}
+            >
+              <Icon name={videoMode ? "speaker-wave" : "speaker-x-mark"} className="h-4 w-4" />
+              Video sound
+            </Button>
+          ) : null}
+          {variant !== "fullscreen" ? (
+            <Button type="button" variant="outline" size="sm" onClick={openFullscreen}>
+              <Icon name="eye-open" className="h-4 w-4" />
+              Fullscreen
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Fullscreen music-video view for `trackId`: a modal dialog (focus trapped,
+ * page inert) open while the shared mode store says so. Escape or Close
+ * closes it, focus starts on Close and returns where it was. Unmounting the
+ * host (e.g. leaving the track page) closes it too.
+ */
+export function TrackVideoFullscreen(props: Omit<TrackVideoPlayerProps, "variant">) {
+  const { fullscreenTrackId } = useTrackVideoModeState();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const { trackId } = props;
+
+  useEffect(() => {
+    return () => {
+      if (getTrackVideoModeState().fullscreenTrackId === trackId) closeVideoFullscreen();
+    };
+  }, [trackId]);
+
+  return (
+    <DialogPrimitive.Root
+      open={fullscreenTrackId === trackId}
+      onOpenChange={(open) => {
+        if (!open) closeVideoFullscreen();
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Content
+          data-testid="track-video-fullscreen"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            closeRef.current?.focus();
+          }}
+          className="fixed inset-0 z-[100] flex flex-col gap-3 bg-black p-4 text-white focus-visible:outline-none"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <DialogPrimitive.Title className="truncate text-sm font-semibold">
+                <span className="sr-only">{`${props.title} music video`}</span>
+                <span aria-hidden="true">{props.title}</span>
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Description className="truncate text-xs text-white/70">
+                {props.artistName}
+              </DialogPrimitive.Description>
+            </div>
+            <DialogPrimitive.Close asChild>
+              <Button
+                ref={closeRef}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0 border-white/40 bg-black text-white hover:bg-white hover:text-black"
+              >
+                <Icon name="x-mark" className="h-4 w-4" />
+                Close
+              </Button>
+            </DialogPrimitive.Close>
+          </div>
+          <div className="min-h-0 flex-1">
+            <TrackVideoPlayer {...props} variant="fullscreen" />
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}

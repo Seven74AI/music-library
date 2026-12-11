@@ -78,6 +78,8 @@ const track: TrackDetails = {
   totalTracks: null,
   totalDiscs: null,
   lyrics: null,
+  videoFile: null,
+  youtubeVideoUrl: null,
 };
 
 function renderTab(onSave = vi.fn()) {

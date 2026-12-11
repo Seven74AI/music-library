@@ -46,6 +46,7 @@ import {
   PlayerDesktopBar,
   PlayerMiniBar,
   PlayerNowPlayingSheet,
+  PlayerVideoFullscreen,
   type PlayerChromeProps,
 } from "./player-chrome";
 import { QueueOnlyPlayerBar } from "./queue-only-player-bar";
@@ -76,6 +77,8 @@ interface AudioPlayerProps {
   pausePlaybackRef?: React.MutableRefObject<(() => void) | null>;
   /** Resume the current element from its paused position without a playback-token bump. */
   resumePlaybackRef?: React.MutableRefObject<(() => void) | null>;
+  /** Provider-driven seek (context `seekToTime`, e.g. the music video's own sound). */
+  seekPlaybackRef?: React.MutableRefObject<((newTime: number) => void) | null>;
   /** When set, emit room play events instead of personal UsageEvents. */
   roomSpeaker?: { roomId: string; code: string } | null;
   /**
@@ -207,6 +210,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     unlockAutoplayRef,
     pausePlaybackRef,
     resumePlaybackRef,
+    seekPlaybackRef,
     roomSpeaker = null,
     roomPlayEventTargetRef,
     roomPlaying = null,
@@ -1025,6 +1029,17 @@ export function AudioPlayer(props: AudioPlayerProps) {
     }
   };
 
+  // `seekToTime` closes over `duration`; the provider seam always calls the latest one.
+  const seekToTimeRef = useRef(seekToTime);
+  seekToTimeRef.current = seekToTime;
+  useEffect(() => {
+    if (!seekPlaybackRef) return;
+    seekPlaybackRef.current = (newTime: number) => seekToTimeRef.current(newTime);
+    return () => {
+      seekPlaybackRef.current = null;
+    };
+  }, [seekPlaybackRef]);
+
   const handleSeekStart = () => {
     // Browser manages seeking state automatically
     // This handler is kept for potential future use (e.g., disabling other controls during seek)
@@ -1166,6 +1181,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
       <div className="container mx-auto hidden px-4 py-3 md:block">
         <PlayerDesktopBar {...chromeProps} />
       </div>
+      <PlayerVideoFullscreen track={track} />
 
       {audioElement}
     </div>

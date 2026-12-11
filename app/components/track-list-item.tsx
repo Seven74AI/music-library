@@ -1272,7 +1272,8 @@ export const TrackListItem = memo(function TrackListItem({
           initialTab={
             editorRestore?.tab === "extended" ||
             editorRestore?.tab === "history" ||
-            editorRestore?.tab === "notes"
+            editorRestore?.tab === "notes" ||
+            editorRestore?.tab === "video"
               ? editorRestore.tab
               : "basic"
           }

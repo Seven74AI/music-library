@@ -52,6 +52,10 @@ vi.mock("#app/utils/user.ts", async (importOriginal) => {
   };
 });
 
+vi.mock("#app/components/audio-player-context", () => ({
+  useAudioPlayer: () => player,
+}));
+
 vi.mock("#app/components/audio-player-provider.tsx", () => ({
   useAudioPlayer: () => player,
 }));
@@ -132,6 +136,7 @@ type LoaderData = {
     createdAt: string;
     updatedAt: string;
     coverImage: { objectKey: string } | null;
+    videoFile?: { objectKey: string } | null;
     serviceUrl: string | null;
     service: { displayName: string } | null;
     audioFiles: Array<{
@@ -482,6 +487,23 @@ test("meta line keeps one genre and drops facts that do not exist", () => {
   );
   expect(metaLines()).toEqual(["M83"]);
   expect(screen.queryByText(/Unknown/)).not.toBeInTheDocument();
+});
+
+test("a track with a music video shows it on the page; without one the page has no video", () => {
+  const { unmount } = renderTrack(
+    makeData({ track: { videoFile: { objectKey: "video/tracks/local/v.mp4" } } as never }),
+  );
+  const section = screen.getByRole("region", { name: "Music video" });
+  expect(within(section).getByTestId("track-video-player")).toBeInTheDocument();
+  expect(within(section).getByTestId("track-video")).toHaveAttribute(
+    "src",
+    "/resources/video/track-1",
+  );
+  unmount();
+
+  renderTrack(makeData({ track: { videoFile: null } as never }));
+  expect(screen.queryByRole("region", { name: "Music video" })).not.toBeInTheDocument();
+  expect(screen.queryByTestId("track-video-player")).not.toBeInTheDocument();
 });
 
 test("shows a placeholder when the track has no cover", () => {

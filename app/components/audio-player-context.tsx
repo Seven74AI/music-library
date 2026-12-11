@@ -55,6 +55,12 @@ export interface AudioPlayerContextType {
   pauseTrack: () => void;
   /** Resume the current track from its paused position without re-running spine playback. */
   resumeTrack: () => void;
+  /**
+   * Seek the current track to `newTime` seconds (clamped to the duration).
+   * The only way outside the player to move the playback clock; it never
+   * starts or stops playback.
+   */
+  seekToTime: (newTime: number) => void;
   addTrackToPlaylist: (track: Track, position?: "next" | "end") => void;
   removeTrackFromPlaylist: (target: QueueTarget) => void;
   removeCurrentFromQueue: () => void;

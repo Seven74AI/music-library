@@ -18,6 +18,7 @@ import { PageErrorBoundary } from "#app/components/page-error.tsx";
 import { ReportIssueDialog } from "#app/components/report-issue-dialog.tsx";
 import { TrackDetailsDialog } from "#app/components/track-details-dialog.tsx";
 import { TrackListItem } from "#app/components/track-list-item.tsx";
+import { TrackVideoFullscreen, TrackVideoPlayer } from "#app/components/track-video-player.tsx";
 import { type PlayBlocked, TrackDetailActions } from "#app/components/track-detail-actions.tsx";
 import { SHEET_CLOSE_MS } from "#app/components/ui/bottom-sheet.tsx";
 import { Button } from "#app/components/ui/button.tsx";
@@ -257,6 +258,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       serviceUrl: true,
       service: { select: { displayName: true } },
       coverImage: { select: { objectKey: true } },
+      videoFile: { select: { objectKey: true } },
       audioFiles: {
         select: {
           id: true,
@@ -804,7 +806,8 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const history = loaderData.history ?? null;
   const user = useOptionalUser();
   const canCurate = userIsCuratorOrAdmin(user);
-  const { playTrack, playNextTrack, addToUpNext, addToQueue, isLoadingNext } = useAudioPlayer();
+  const { playTrack, playNextTrack, addToUpNext, addToQueue, isLoadingNext, currentTrack } =
+    useAudioPlayer();
   const {
     isDownloading,
     downloadAudioFile,
@@ -898,6 +901,13 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
       format: file.format ?? null,
       objectKey: file.objectKey,
     })),
+    videoFile: track.videoFile ? { objectKey: track.videoFile.objectKey } : null,
+  };
+  const videoProps = {
+    trackId: track.id,
+    title: track.title,
+    coverImage: playable.coverImage,
+    artistName: artist.name,
   };
 
   const handlePlay = () => {
@@ -1061,6 +1071,19 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
             </div>
           }
         />
+
+        {track.videoFile ? (
+          <section aria-labelledby="track-music-video-heading" className="mb-10">
+            <h2 id="track-music-video-heading" className="heading-section mb-4">
+              Music video
+            </h2>
+            <div className="max-w-3xl">
+              <TrackVideoPlayer {...videoProps} variant="inline" />
+            </div>
+            {/* The player chrome hosts the fullscreen view of the current track. */}
+            {currentTrack?.id !== track.id ? <TrackVideoFullscreen {...videoProps} /> : null}
+          </section>
+        ) : null}
 
         {/* Mobile interleaves both columns, so the rail sections render twice: once in the main
             column below md and once in the rail from md. display:none drops the hidden copy from

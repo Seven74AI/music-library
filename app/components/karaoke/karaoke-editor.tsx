@@ -37,7 +37,7 @@ import {
   validateKaraokeLines,
   type KaraokeLines,
 } from "#app/features/track-video/karaoke-lines.ts";
-import { errorMessage, postBody, postForm } from "./karaoke-api.ts";
+import { errorMessage, ONLY_CURATORS_VIDEO, postBody, postForm } from "./karaoke-api.ts";
 import { formatVersionDate, languageName, sourceName, statusLabel } from "./karaoke-format.ts";
 import { KaraokeLineList } from "./karaoke-line-list.tsx";
 import { KaraokeWaveform, type FlatWord, type TimelineStatus } from "./karaoke-waveform.tsx";
@@ -682,7 +682,10 @@ export function KaraokeEditor({
    * Ingest the video for the track (upload or YouTube), then make a new draft
    * version of this one with it (copy-on-write) and open that version.
    */
-  async function attachVideo(ingest: () => Promise<{ ok: boolean; json: any }>, fallback: string) {
+  async function attachVideo(
+    ingest: () => Promise<{ ok: boolean; json: any; status: number }>,
+    fallback: string,
+  ) {
     setVideoError(null);
     setError(null);
     setNotice(null);
@@ -698,7 +701,8 @@ export function KaraokeEditor({
     const ingested = await ingest();
     const videoFileId = ingested.json?.videoFile?.id;
     if (!ingested.ok || typeof videoFileId !== "string") {
-      fail(errorMessage(ingested.json, fallback));
+      // Adding a track's video is curator-only (the rest of the editor is not).
+      fail(ingested.status === 403 ? ONLY_CURATORS_VIDEO : errorMessage(ingested.json, fallback));
       return;
     }
     const attached = await postForm("/resources/karaoke/attach-video", {

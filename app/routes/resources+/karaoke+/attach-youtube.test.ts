@@ -24,8 +24,11 @@ beforeEach(() => {
   mocks.ingest.mockReset();
 });
 
-async function createCookie() {
-  const user = await prisma.user.create({ select: { id: true }, data: createUser() });
+async function createCookie({ curator = true }: { curator?: boolean } = {}) {
+  const user = await prisma.user.create({
+    select: { id: true },
+    data: { ...createUser(), ...(curator ? { roles: { connect: { name: "curator" } } } : {}) },
+  });
   const session = await prisma.session.create({
     select: { id: true },
     data: { expirationDate: getSessionExpirationDate(), userId: user.id },
@@ -63,6 +66,15 @@ describe("attach-youtube", () => {
     expect(res).toBeInstanceOf(Response);
     expect((res as Response).status).toBe(302);
     expect(mocks.fetchYoutubeVideo).not.toHaveBeenCalled();
+  });
+
+  test("refuses a non-curator with 403 before fetching", async () => {
+    const cookie = await createCookie({ curator: false });
+    const track = await createTrack("T");
+    const res = await call(cookie, { trackId: track.id, url: GOOD_URL }).catch((e: unknown) => e);
+    expect((await unwrap(res)).status).toBe(403);
+    expect(mocks.fetchYoutubeVideo).not.toHaveBeenCalled();
+    expect(mocks.ingest).not.toHaveBeenCalled();
   });
 
   test.each([

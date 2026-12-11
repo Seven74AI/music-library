@@ -15,6 +15,7 @@ import { Input } from "#app/components/ui/input.tsx";
 import { Label } from "#app/components/ui/label.tsx";
 import { Progress } from "#app/components/ui/progress.tsx";
 import { Textarea } from "#app/components/ui/textarea.tsx";
+import { ONLY_CURATORS_VIDEO } from "./karaoke-api.ts";
 
 export type KaraokeTextSource = "paste" | "track-lyrics" | "whisper" | "az-genius";
 type Language = "en" | "fr";
@@ -107,6 +108,7 @@ function uploadWithProgress(
 /** A server error made safe to show: no field names, ids or byte counts. */
 function serverMessage(json: any, fallback: string, status = 0): string {
   const error = typeof json?.error === "string" ? json.error.trim() : "";
+  if (status === 403) return ONLY_CURATORS_VIDEO;
   if (status === 413 || /exceeds maximum size/i.test(error)) return "This video is too large.";
   if (!error || /trackId|videoFileId|\burl\b|required/i.test(error)) return fallback;
   return error;

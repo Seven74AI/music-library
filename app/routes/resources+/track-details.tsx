@@ -1,4 +1,5 @@
 import { data } from "react-router";
+import { isAllowedArchiveDownloadUrl } from "#app/features/audio-archive/yt-dlp.server.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { userIsCuratorOrAdmin } from "#app/utils/permissions.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
@@ -62,6 +63,13 @@ export async function loader({ request }: Route.LoaderArgs) {
       totalTracks: true,
       totalDiscs: true,
       lyrics: true,
+      videoFile: {
+        select: {
+          fileName: true,
+          fileSize: true,
+          format: true,
+        },
+      },
     },
   });
 
@@ -82,5 +90,15 @@ export async function loader({ request }: Route.LoaderArgs) {
     });
   }
 
-  return data({ track, isCurator, notesCount, currentUserId: userId });
+  // The track's own YouTube link, offered as a one-click music video in the
+  // Video tab. Same canonical check as the attach route (server-only helper).
+  const youtubeVideoUrl =
+    track.serviceUrl && isAllowedArchiveDownloadUrl(track.serviceUrl) ? track.serviceUrl : null;
+
+  return data({
+    track: { ...track, youtubeVideoUrl },
+    isCurator,
+    notesCount,
+    currentUserId: userId,
+  });
 }

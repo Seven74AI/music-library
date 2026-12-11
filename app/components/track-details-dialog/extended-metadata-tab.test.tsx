@@ -29,6 +29,8 @@ const track: TrackDetails = {
   totalTracks: 14,
   totalDiscs: 2,
   lyrics: "Line one of the editor check\nLine two stays",
+  videoFile: null,
+  youtubeVideoUrl: null,
 };
 
 test("toDateInputValue reads UTC calendar days from Date and ISO strings", () => {

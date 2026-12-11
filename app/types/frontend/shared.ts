@@ -90,4 +90,9 @@ export interface FullTrack {
     format: string | null;
     objectKey: string;
   }>;
+  /**
+   * The track's music video. `undefined` means unknown (the producer did not
+   * select it); use `useTrackVideoPresence` to resolve it.
+   */
+  videoFile?: { objectKey: string } | null;
 }

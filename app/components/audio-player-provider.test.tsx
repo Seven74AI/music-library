@@ -17,8 +17,9 @@ import { consoleError } from "#tests/setup/setup-test-env.ts";
 import { type RoomAutoplayOutcome } from "./audio-player-room-playback.ts";
 import { AudioPlayerProvider, useAudioPlayer } from "./audio-player-provider";
 
-const { unlockCalls, playableTrackGate } = vi.hoisted(() => ({
+const { unlockCalls, seekCalls, playableTrackGate } = vi.hoisted(() => ({
   unlockCalls: [] as Array<{ trackId: string; url: string }>,
+  seekCalls: [] as number[],
   playableTrackGate: { treatUnplayableIds: new Set<string>() },
 }));
 
@@ -50,6 +51,7 @@ vi.mock("./audio-player", () => ({
     unlockAutoplayRef,
     pausePlaybackRef,
     resumePlaybackRef,
+    seekPlaybackRef,
     playbackToken,
     roomPlaying,
     onRoomAutoplayOutcome,
@@ -61,6 +63,7 @@ vi.mock("./audio-player", () => ({
     >;
     pausePlaybackRef?: React.MutableRefObject<(() => void) | null>;
     resumePlaybackRef?: React.MutableRefObject<(() => void) | null>;
+    seekPlaybackRef?: React.MutableRefObject<((newTime: number) => void) | null>;
     playbackToken?: number;
     roomPlaying?: boolean | null;
     onRoomAutoplayOutcome?: (outcome: RoomAutoplayOutcome) => void;
@@ -87,6 +90,11 @@ vi.mock("./audio-player", () => ({
     if (resumePlaybackRef) {
       resumePlaybackRef.current = () => {
         onPlayingChange?.(true);
+      };
+    }
+    if (seekPlaybackRef) {
+      seekPlaybackRef.current = (newTime: number) => {
+        seekCalls.push(newTime);
       };
     }
     return (
@@ -3125,6 +3133,53 @@ test("pauseTrack and resumeTrack route through room transport while hosting", as
 
   await user.click(screen.getByRole("button", { name: "Resume track" }));
   expect(screen.getByTestId("hook-is-playing").textContent).toBe("true");
+});
+
+test("seekToTime reaches the player's seek seam, personally and while hosting a room", async () => {
+  const user = userEvent.setup();
+  seekCalls.length = 0;
+  const roomTrack: FullTrack = { ...playableTrack, id: "room-track-seek", title: "Room Song" };
+
+  function SeekProbe() {
+    const { seekToTime, suspendPersonalPersistence, syncRoomSpeakerQueue } = useAudioPlayer();
+    return (
+      <>
+        <button type="button" onClick={() => seekToTime(42)}>
+          Seek 42
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            suspendPersonalPersistence();
+            syncRoomSpeakerQueue({
+              roomId: "room-1",
+              code: "AB3K9Q",
+              nowPlaying: roomTrack,
+              upcoming: [],
+            });
+          }}
+        >
+          Enter speaker
+        </button>
+        <button type="button" onClick={() => seekToTime(7)}>
+          Seek 7
+        </button>
+      </>
+    );
+  }
+
+  render(
+    <AudioPlayerProvider>
+      <SeekProbe />
+    </AudioPlayerProvider>,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Seek 42" }));
+  expect(seekCalls).toEqual([42]);
+
+  await user.click(screen.getByRole("button", { name: "Enter speaker" }));
+  await user.click(screen.getByRole("button", { name: "Seek 7" }));
+  expect(seekCalls).toEqual([42, 7]);
 });
 
 test("pauseTrack pauses without bumping playback token", async () => {

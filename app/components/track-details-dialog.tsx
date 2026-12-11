@@ -1,4 +1,4 @@
-import { useFetcher } from "react-router";
+import { useFetcher, useRevalidator } from "react-router";
 import { useEffect, useRef, useState } from "react";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
 import { Button } from "#app/components/ui/button";
@@ -16,6 +16,8 @@ import { formatServiceDateAdded } from "#app/utils/service-date.ts";
 import { BasicMetadataTab } from "./track-details-dialog/basic-metadata-tab";
 import { ExtendedMetadataTab } from "./track-details-dialog/extended-metadata-tab";
 import { HistoryTab } from "./track-details-dialog/history-tab";
+import { VideoTab } from "./track-details-dialog/video-tab";
+import { invalidateTrackVideoPresence } from "#app/features/track-video/use-track-video-presence.ts";
 import { CommentDialog } from "./track-details-dialog/comment-dialog";
 import { CuratorNotes } from "./curator-notes";
 import { LockBanner } from "./lock-banner";
@@ -53,13 +55,17 @@ export interface TrackDetails {
   totalTracks: number | null;
   totalDiscs: number | null;
   lyrics: string | null;
+  /** The track's music video, if any. */
+  videoFile: { fileName: string | null; fileSize: number | null; format: string | null } | null;
+  /** `serviceUrl` when it is a canonical YouTube watch URL (checked on the server), else null. */
+  youtubeVideoUrl: string | null;
 }
 
 interface TrackDetailsDialogProps {
   trackId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialTab?: "basic" | "extended" | "history" | "notes";
+  initialTab?: "basic" | "extended" | "history" | "notes" | "video";
   initialDraft?: Record<string, unknown> | null;
 }
 
@@ -90,6 +96,7 @@ export function TrackDetailsDialog({
   }>();
   const editFetcher = useFetcher<MetadataWriteResult>();
   const restoreFetcher = useFetcher<MetadataWriteResult>();
+  const revalidator = useRevalidator();
   const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [showCommentDialog, setShowCommentDialog] = useState(false);
   const [pendingChanges, setPendingChanges] = useState<TrackMetadataChanges | null>(null);
@@ -346,10 +353,11 @@ export function TrackDetailsDialog({
 
               {isCurator ? (
                 <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-4">
-                  <TabsList className="grid w-full grid-cols-4">
+                  <TabsList className="grid w-full grid-cols-5">
                     <TabsTrigger value="basic">Basic</TabsTrigger>
                     <TabsTrigger value="extended">Extended</TabsTrigger>
                     <TabsTrigger value="history">History</TabsTrigger>
+                    <TabsTrigger value="video">Video</TabsTrigger>
                     <TabsTrigger value="notes">
                       Notes
                       {detailsFetcher.data?.notesCount ? (
@@ -382,6 +390,28 @@ export function TrackDetailsDialog({
 
                   <TabsContent value="history" className="mt-4">
                     <HistoryTab key={trackId} trackId={trackId} onRestore={handleRestore} />
+                  </TabsContent>
+
+                  <TabsContent value="video" className="mt-4">
+                    <VideoTab
+                      key={track.id}
+                      trackId={track.id}
+                      videoFile={track.videoFile}
+                      youtubeVideoUrl={track.youtubeVideoUrl}
+                      onChanged={() => {
+                        // The track page and the player's presence lookup show the video too.
+                        invalidateTrackVideoPresence(trackId);
+                        void revalidator.revalidate();
+                        broadcastCuratorMessage({
+                          type: "ENTITY_UPDATED",
+                          entityType: "track",
+                          entityId: trackId,
+                        });
+                        detailsFetcher.load(
+                          `/resources/track-details?trackId=${encodeURIComponent(trackId)}`,
+                        );
+                      }}
+                    />
                   </TabsContent>
 
                   <TabsContent value="notes" className="mt-4">

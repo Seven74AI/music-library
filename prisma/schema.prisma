@@ -569,7 +569,8 @@ model TrackAudioFile {
   @@index([trackId, format]) // Quick lookup: "get MP3 for this track"
 }
 
-/// Global per-track video asset (karaoke). One video per track. H.264 + AAC MP4.
+/// The track's music video: one per track, H.264 + AAC MP4. Plays on the track page and
+/// now-playing surfaces; karaoke versions also point at it.
 /// No audioFingerprint: Chromaprint is audio-only; contentHash alone dedups video.
 model TrackVideoFile {
   id      String @id @default(cuid())

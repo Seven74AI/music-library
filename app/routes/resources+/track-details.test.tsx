@@ -80,7 +80,7 @@ describe("track-details loader", () => {
       originalDate: null,
       coverImage: { objectKey: "covers/test.jpg" },
       service: { displayName: "YouTube" },
-      serviceUrl: "https://youtube.com/watch?v=abc",
+      serviceUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
       genre: null,
       year: null,
       trackNumber: null,
@@ -92,6 +92,7 @@ describe("track-details loader", () => {
       totalTracks: null,
       totalDiscs: null,
       lyrics: null,
+      videoFile: { fileName: "clip.mp4", fileSize: 10, format: "mp4" },
     };
     vi.mocked(prisma.track.findUnique).mockResolvedValue(mockTrack as any);
 
@@ -100,7 +101,7 @@ describe("track-details loader", () => {
     } as never);
 
     expect(response.data).toEqual({
-      track: mockTrack,
+      track: { ...mockTrack, youtubeVideoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
       isCurator: false,
       notesCount: 0,
       currentUserId: "user-1",
@@ -118,6 +119,7 @@ describe("track-details loader", () => {
         coverImage: { select: { objectKey: true } },
         service: { select: { displayName: true } },
         serviceUrl: true,
+        videoFile: { select: { fileName: true, fileSize: true, format: true } },
       }),
     });
   });
@@ -146,6 +148,7 @@ describe("track-details loader", () => {
       totalTracks: null,
       totalDiscs: null,
       lyrics: null,
+      videoFile: null,
     };
     vi.mocked(prisma.track.findUnique).mockResolvedValue(mockTrack as any);
 
@@ -154,10 +157,21 @@ describe("track-details loader", () => {
     } as never);
 
     expect(response.data).toEqual({
-      track: mockTrack,
+      track: { ...mockTrack, youtubeVideoUrl: null },
       isCurator: false,
       notesCount: 0,
       currentUserId: "user-1",
     });
+
+    // Only a canonical YouTube watch link is offered as the track's own video.
+    for (const serviceUrl of [
+      "",
+      "https://soundcloud.com/artist/song",
+      "https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ",
+    ]) {
+      vi.mocked(prisma.track.findUnique).mockResolvedValue({ ...mockTrack, serviceUrl } as any);
+      const other = await loader({ request: makeRequest("trackId=track-1") } as never);
+      expect(other.data.track.youtubeVideoUrl).toBeNull();
+    }
   });
 });
