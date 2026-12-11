@@ -500,3 +500,114 @@ test("a room speaker's free video stays silent so it never plays over the room",
   fireEvent.volumeChange(video);
   expect(video.muted).toBe(false);
 });
+
+/**
+ * Model a real browser: assigning `currentTime` throws until `loadedmetadata` has
+ * fired on that element (jsdom accepts it at once).
+ */
+function seekThrowsUntilMetadata() {
+  const loaded = new WeakSet<HTMLMediaElement>();
+  const times = new WeakMap<HTMLMediaElement, number>();
+  const proto = HTMLMediaElement.prototype;
+  const original = Object.getOwnPropertyDescriptor(proto, "currentTime");
+  Object.defineProperty(proto, "currentTime", {
+    configurable: true,
+    get(this: HTMLMediaElement) {
+      return times.get(this) ?? 0;
+    },
+    set(this: HTMLMediaElement, t: number) {
+      if (!loaded.has(this)) throw new DOMException("no metadata", "InvalidStateError");
+      times.set(this, t);
+    },
+  });
+  return {
+    loadMetadata(video: HTMLMediaElement) {
+      loaded.add(video);
+      fireEvent(video, new Event("loadedmetadata"));
+    },
+    restore() {
+      if (original) Object.defineProperty(proto, "currentTime", original);
+    },
+  };
+}
+
+test("a fullscreen video without metadata yet seeks to the handoff time once it loads, never parking the track at 0", async () => {
+  const user = userEvent.setup();
+  const media = seekThrowsUntilMetadata();
+  try {
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      Object.defineProperty(this, "paused", { configurable: true, value: false });
+      return Promise.resolve();
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      Object.defineProperty(this, "paused", { configurable: true, value: true });
+    });
+    const clock = { time: 55, paused: false };
+    const fakeClock: VideoClock = { getTime: () => clock.time, isPaused: () => clock.paused };
+    pauseTrack.mockImplementation(() => {
+      clock.paused = true;
+    });
+    render(
+      <>
+        <TrackVideoPlayer {...props} variant="inline" clock={fakeClock} />
+        <TrackVideoFullscreen {...props} clock={fakeClock} />
+      </>,
+    );
+    const inline = screen.getByTestId<HTMLVideoElement>("track-video");
+    media.loadMetadata(inline);
+    await user.click(screen.getByRole("button", { name: /video sound/i }));
+    expect(inline.currentTime).toBe(55);
+    seekToTime.mockClear();
+    play.mockClear();
+
+    await user.click(screen.getByRole("button", { name: /fullscreen/i }));
+    const dialog = await screen.findByRole("dialog", { name: /song music video/i });
+    const video = within(dialog).getByTestId<HTMLVideoElement>("track-video");
+
+    // No metadata yet: the video sits at 0, and its clock does not move the track.
+    expect(video.currentTime).toBe(0);
+    expect(play.mock.contexts).not.toContain(video);
+    fireEvent.timeUpdate(video);
+    fireEvent.seeked(video);
+    expect(seekToTime).not.toHaveBeenCalled();
+
+    // Metadata arrives: the handoff seek lands, then the video plays on from there.
+    media.loadMetadata(video);
+    expect(video.currentTime).toBe(55);
+    expect(play.mock.contexts).toContain(video);
+    fireEvent.timeUpdate(video);
+    expect(seekToTime).toHaveBeenLastCalledWith(55);
+    expect(seekToTime).not.toHaveBeenCalledWith(0);
+  } finally {
+    media.restore();
+  }
+});
+
+test("video sound turned on before metadata loads starts the video at the track's position", async () => {
+  const user = userEvent.setup();
+  const media = seekThrowsUntilMetadata();
+  try {
+    const clock = { time: 42, paused: false };
+    const fakeClock: VideoClock = { getTime: () => clock.time, isPaused: () => clock.paused };
+    render(<TrackVideoPlayer {...props} variant="inline" clock={fakeClock} />);
+    const video = screen.getByTestId<HTMLVideoElement>("track-video");
+    const { play } = instrumentVideo(video);
+
+    await user.click(screen.getByRole("button", { name: /video sound/i }));
+    fireEvent.timeUpdate(video);
+    expect(seekToTime).not.toHaveBeenCalled();
+    expect(play).not.toHaveBeenCalled();
+
+    media.loadMetadata(video);
+    expect(video.currentTime).toBe(42);
+    expect(play).toHaveBeenCalled();
+    fireEvent.timeUpdate(video);
+    expect(seekToTime).toHaveBeenLastCalledWith(42);
+  } finally {
+    media.restore();
+  }
+});

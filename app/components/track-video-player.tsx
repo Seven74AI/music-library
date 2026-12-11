@@ -145,6 +145,60 @@ export function TrackVideoPlayer({
     if (el) lastVideoRef.current = el;
   }, []);
 
+  // A seek the video could not take yet (no metadata): applied on `loadedmetadata`. Until
+  // it lands, the video's own clock (still at 0) must not move the track.
+  const pendingSeekRef = useRef<{
+    video: HTMLVideoElement;
+    time: number;
+    cancel: () => void;
+  } | null>(null);
+
+  const cancelPendingSeek = useCallback(() => {
+    pendingSeekRef.current?.cancel();
+    pendingSeekRef.current = null;
+  }, []);
+
+  /** The video's position, or the time it is about to seek to. */
+  const videoTime = useCallback((video: HTMLVideoElement) => {
+    const pending = pendingSeekRef.current;
+    return pending && pending.video === video ? pending.time : video.currentTime;
+  }, []);
+
+  /**
+   * Seek the video to `time`, then run `then`. A just-mounted video throws on a seek
+   * before its metadata has loaded; the seek (and `then`) wait for `loadedmetadata`.
+   */
+  const seekVideoThen = useCallback(
+    (video: HTMLVideoElement, time: number, then: () => void) => {
+      cancelPendingSeek();
+      const trySeek = () => {
+        try {
+          video.currentTime = time;
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      if (trySeek()) {
+        then();
+        return;
+      }
+      const onLoaded = () => {
+        if (pendingSeekRef.current?.video !== video) return;
+        cancelPendingSeek();
+        trySeek();
+        then();
+      };
+      video.addEventListener("loadedmetadata", onLoaded);
+      pendingSeekRef.current = {
+        video,
+        time,
+        cancel: () => video.removeEventListener("loadedmetadata", onLoaded),
+      };
+    },
+    [cancelPendingSeek],
+  );
+
   const isOwnerNow = useCallback(() => {
     const s = getTrackVideoModeState();
     return (
@@ -161,8 +215,9 @@ export function TrackVideoPlayer({
         exitVideoSound();
         return;
       }
-      const t = video.currentTime;
-      const wasPlaying = !video.paused;
+      const t = videoTime(video);
+      const wasPlaying = !video.paused || pendingSeekRef.current?.video === video;
+      cancelPendingSeek();
       video.muted = true;
       if (stopVideo) video.pause();
       exitVideoSound();
@@ -170,22 +225,27 @@ export function TrackVideoPlayer({
       latest.current.seekTrackFromVideo(t);
       if (wasPlaying) latest.current.resumeTrack();
     },
-    [trackId],
+    [trackId, videoTime, cancelPendingSeek],
   );
 
   /**
    * The fullscreen view of this track takes over: release the sound to it at the
    * video's position instead of handing it back to the track.
    */
-  const passToFullscreen = useCallback((video: HTMLVideoElement | null) => {
-    const playing = video ? !video.paused : false;
-    const time = video ? video.currentTime : latest.current.activeClock.getTime();
-    if (video) {
-      video.muted = true;
-      video.pause();
-    }
-    releaseVideoSoundToFullscreen({ time, playing });
-  }, []);
+  const passToFullscreen = useCallback(
+    (video: HTMLVideoElement | null) => {
+      const pending = video !== null && pendingSeekRef.current?.video === video;
+      const playing = video ? !video.paused || pending : false;
+      const time = video ? videoTime(video) : latest.current.activeClock.getTime();
+      cancelPendingSeek();
+      if (video) {
+        video.muted = true;
+        video.pause();
+      }
+      releaseVideoSoundToFullscreen({ time, playing });
+    },
+    [videoTime, cancelPendingSeek],
+  );
 
   // A new track (or none) resets video sound: each track load starts in track-audio mode.
   useEffect(() => {
@@ -220,6 +280,9 @@ export function TrackVideoPlayer({
     };
   }, [isOwnerNow, handBack, passToFullscreen, variant, trackId]);
 
+  // Runs after the handover above on unmount, which reads the pending seek's time.
+  useEffect(() => cancelPendingSeek, [cancelPendingSeek]);
+
   // A released sound: the fullscreen player claims it and plays on from the same position.
   // With no fullscreen view left to claim it, the track takes over at that position.
   const { owner, handoff, fullscreenTrackId } = modeState;
@@ -229,14 +292,11 @@ export function TrackVideoPlayer({
     if (variant === "fullscreen" && fullscreenOpen) {
       const video = videoRef.current;
       if (video && showVideo) {
-        try {
-          video.currentTime = handoff.time;
-        } catch {
-          // Metadata not loaded yet; the video starts from where it is.
-        }
         video.muted = false;
         enterVideoSound(trackId, instanceId);
-        if (handoff.playing) void video.play()?.catch(() => {});
+        seekVideoThen(video, handoff.time, () => {
+          if (handoff.playing) void video.play()?.catch(() => {});
+        });
         return;
       }
     } else if (fullscreenOpen) {
@@ -245,7 +305,17 @@ export function TrackVideoPlayer({
     exitVideoSound();
     latest.current.seekTrackFromVideo(handoff.time);
     if (handoff.playing) latest.current.resumeTrack();
-  }, [videoMode, owner, handoff, fullscreenTrackId, trackId, variant, showVideo, instanceId]);
+  }, [
+    videoMode,
+    owner,
+    handoff,
+    fullscreenTrackId,
+    trackId,
+    variant,
+    showVideo,
+    instanceId,
+    seekVideoThen,
+  ]);
 
   // Not the current track: the player starting (bar play, queue advance) stops this video,
   // so two sounds never overlap.
@@ -291,19 +361,17 @@ export function TrackVideoPlayer({
     if (!video || roomSpeaker) return;
     const t = activeClock.getTime();
     pauseTrack();
-    try {
-      video.currentTime = t;
-    } catch {
-      // Metadata not loaded yet; the video starts from where it is.
-    }
     video.muted = false;
     enterVideoSound(trackId, instanceId);
-    void video.play()?.catch(() => {});
+    seekVideoThen(video, t, () => {
+      void video.play()?.catch(() => {});
+    });
   };
 
   const onVideoClockChange = () => {
     const video = videoRef.current;
-    if (video && isOwnerNow()) seekTrackFromVideo(video.currentTime);
+    if (!video || pendingSeekRef.current?.video === video) return;
+    if (isOwnerNow()) seekTrackFromVideo(video.currentTime);
   };
 
   const openFullscreen = () => {
