@@ -26,6 +26,7 @@ import { Icon } from "#app/components/ui/icon.tsx";
 import { ToastAction } from "#app/components/ui/toast.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { selectBestAudioFile } from "#app/domain/audio-format.ts";
+import { useOptionalPartyRoom } from "#app/features/party-room/party-room-provider.tsx";
 import { hasReadyKaraokeVersion, singReason } from "#app/features/track-video/karaoke-ready.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
 import { getTrackTitle } from "#app/utils/breadcrumb-utils.ts";
@@ -825,6 +826,8 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const [flagOpen, setFlagOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const isOnline = useOnlineStatus();
+  const partyRoom = useOptionalPartyRoom();
+  const inPartyRoom = partyRoom?.room?.status === "open";
   // The fetcher result the failed-add toast was last raised for: one toast per result.
   const handledLibraryResult = useRef<unknown>(null);
 
@@ -978,9 +981,9 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
       : { type: "artist" as const, artistId: related.id }
     : null;
   const hasRelated = Boolean(related && related.tracks.length > 0 && relatedHref && relatedContext);
-  // Music video: only for a playable track, and never offline (MV-5, AC13). Until the sound
-  // switch lands, a track with no playable audio shows no Video section.
-  const showVideo = Boolean(loaderData.hasVideo) && hasAudio && isOnline;
+  // Music video: never offline (MV-5, AC13). A track with no playable audio is watched on video
+  // sound only (R16, arch AD-8), which a Party Room never offers (C2): no section there.
+  const showVideo = Boolean(loaderData.hasVideo) && isOnline && (hasAudio || !inPartyRoom);
   // Two columns only when both sides have something to show at md and up.
   const hasMainContent = Boolean(showVideo || lyrics || hasRelated || (canCurate && user));
   const hasTwoColumns = hasRail && hasMainContent;
@@ -1094,9 +1097,11 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
                   id: track.id,
                   title: track.title,
                   artist: artist.name,
+                  artistId: artist.id,
                   coverImage: track.coverImage,
                 }}
                 onPlay={handlePlay}
+                playable={hasAudio}
               />
             ) : null}
 

@@ -49,6 +49,10 @@ interface + large implementation = deep; large interface + thin implementation
 would have to learn a 25-field parameter contract to invoke what is one
 hook's internal state.
 
+An external master is a source of the same state machine, not a second one: video
+sound ([ADR-048](./048-heard-source-external-master.md)) adds only a ref bridge and
+two context members (`heardSource`, `claimExternalMaster`) to this hook.
+
 Only pure, uncoupled logic was extracted (`audio-player-play-context.ts`), and
 future extractions should follow the same rule: extract what is genuinely pure
 (sort defaults, serialization, predicates), and leave the state-machine
@@ -59,7 +63,7 @@ orchestration in place.
 - `AudioPlayerProvider` remains large (~1800 lines) but cohesive; its size is a
   property of the breadth of one feature (the playback queue state machine),
   not of unrelated responsibilities jammed into one file.
-- The god-module threshold (>1000 lines) is treated as a *signal to inspect*,
+- The god-module threshold (>1000 lines) is treated as a _signal to inspect_,
   not a mandate to split. After inspection, this module is accepted as a deep
   module by explicit decision.
 - Future decomposition of this hook should extract pure helpers only, or

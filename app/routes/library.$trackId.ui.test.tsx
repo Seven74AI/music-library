@@ -37,6 +37,11 @@ const player = vi.hoisted(() => ({
 
 /** Viewport for `useIsMobile` (matchMedia "(max-width: 767px)"). */
 const viewport = vi.hoisted(() => ({ mobile: false }));
+const partyRoom = vi.hoisted(() => ({ room: null as { status: string } | null }));
+
+vi.mock("#app/features/party-room/party-room-provider.tsx", () => ({
+  useOptionalPartyRoom: () => (partyRoom.room ? { room: partyRoom.room } : null),
+}));
 
 const download = vi.hoisted(() => ({
   downloadAudioFile: vi.fn(),
@@ -797,8 +802,19 @@ test("a track with a video has a Video section after Your history on a phone and
   expect(player.playTrack.mock.calls[0]![1]).toEqual(playbackContextForTrack("track-1"));
 });
 
-test("a track with a video but no playable audio shows no Video section", () => {
-  renderTrack(makeData({ hasVideo: true, track: { ...makeData().track, audioFiles: [] } }));
+test("a track with a video but no playable audio shows its Video section with Play disabled, and none in a Party Room", () => {
+  onTestFinished(() => {
+    partyRoom.room = null;
+  });
+  const data = makeData({ hasVideo: true, track: { ...makeData().track, audioFiles: [] } });
+  const view = renderTrack(data);
+  expect(screen.getByRole("heading", { name: "Video" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
+  view.unmount();
+
+  // Video sound is never offered in a room, so there is nothing to watch it with (C2).
+  partyRoom.room = { status: "open" };
+  renderTrack(data);
   expect(screen.queryByRole("heading", { name: "Video" })).not.toBeInTheDocument();
 });
 

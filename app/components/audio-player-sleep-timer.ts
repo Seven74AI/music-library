@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { type RoomTransportAction } from "#app/features/party-room/types.ts";
 import { toast } from "#app/components/ui/use-toast.ts";
 import {
@@ -17,6 +17,8 @@ type UseAudioPlayerSleepTimerOptions = {
   requestRoomTransport: (action: "play" | "pause") => void;
   keepPlayingRef: MutableRefObject<boolean>;
   setIsPlaying: (playing: boolean) => void;
+  /** Pauses the heard video on video sound (ADR-048); returns false on track sound. */
+  pauseHeard?: () => boolean;
 };
 
 export function useAudioPlayerSleepTimer({
@@ -26,7 +28,11 @@ export function useAudioPlayerSleepTimer({
   requestRoomTransport,
   keepPlayingRef,
   setIsPlaying,
+  pauseHeard,
 }: UseAudioPlayerSleepTimerOptions) {
+  // Read at expiry so the countdown is not restarted when the heard source changes.
+  const pauseHeardRef = useRef(pauseHeard);
+  pauseHeardRef.current = pauseHeard;
   const [sleepTimerEndAt, setSleepTimerEndAt] = useState<number | null>(null);
   const [sleepTimerLabel, setSleepTimerLabel] = useState<string | null>(null);
 
@@ -43,6 +49,8 @@ export function useAudioPlayerSleepTimer({
         keepPlayingRef.current = false;
         if (roomSpeaker && roomTransportRef?.current) {
           requestRoomTransport("pause");
+        } else if (pauseHeardRef.current?.()) {
+          // Video sound: the heard video is paused; the audio is left alone.
         } else if (audioRef.current) {
           audioRef.current.pause();
         }

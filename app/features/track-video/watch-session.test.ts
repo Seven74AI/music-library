@@ -106,3 +106,29 @@ test("a track change keeps watching only where a video is on screen (MV-2)", () 
     }),
   ).toBeNull();
 });
+
+test("a standalone watch shows its own track: other surfaces join it and a track change does not end it", () => {
+  let session: WatchSession = watchReducer(null, {
+    type: "open",
+    trackId: "na",
+    surface: "track-detail",
+    standalone: true,
+  });
+  expect(session).toEqual({
+    trackId: "na",
+    surfaces: ["track-detail"],
+    status: "loading",
+    hasVideo: true,
+    standalone: true,
+  });
+  session = watchReducer(session, { type: "open", trackId: "na", surface: "video-view" });
+  expect(session?.standalone).toBe(true);
+  expect(session?.surfaces).toEqual(["track-detail", "video-view"]);
+  expect(
+    watchReducer(session, { type: "current-track-changed", trackId: "t2", hasVideo: true }),
+  ).toBe(session);
+  // Watching the current track's video starts an ordinary session.
+  expect(
+    watchReducer(session, { type: "open", trackId: "t1", surface: "track-detail" })?.standalone,
+  ).toBeUndefined();
+});

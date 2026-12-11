@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
 import { Icon } from "#app/components/ui/icon";
 import { cn } from "#app/utils/misc.tsx";
+import { SoundSwitch } from "./sound-switch";
 import { useTrackVideo } from "./track-video-provider";
 import { frameButtonClass, VideoFrame } from "./video-frame";
 
@@ -10,10 +11,17 @@ type TrackVideoSectionProps = {
     id: string;
     title: string;
     artist: string;
+    /** Needed to show a standalone watch in the player bar. */
+    artistId?: string;
     coverImage: { objectKey: string } | null | undefined;
   };
   /** The page's Play: plays this track from the start with the page's context. */
   onPlay: () => void;
+  /**
+   * False: no audio, or the listener cannot play the track. The poster then watches the video on
+   * video sound only (a standalone watch, arch AD-8); the queue stays paused where it was.
+   */
+  playable?: boolean;
   className?: string;
 };
 
@@ -22,7 +30,12 @@ type TrackVideoSectionProps = {
  * page's Play does, then shows the picture in place. Watching here ends when another track becomes
  * current, on Close video, or when the page goes away.
  */
-export function TrackVideoSection({ track, onPlay, className }: TrackVideoSectionProps) {
+export function TrackVideoSection({
+  track,
+  onPlay,
+  playable = true,
+  className,
+}: TrackVideoSectionProps) {
   const trackVideo = useTrackVideo();
   const { currentTrack, isPlaying, pauseTrack, resumeTrack } = useAudioPlayer();
   const isCurrent = currentTrack?.id === track.id;
@@ -30,6 +43,11 @@ export function TrackVideoSection({ track, onPlay, className }: TrackVideoSectio
   const watching =
     session !== null && session.trackId === track.id && session.surfaces.includes("track-detail");
   const failed = watching && session?.status === "failed";
+  const standalone = watching && Boolean(session?.standalone);
+  // The picture's track is heard right now: the current track, or this standalone watch.
+  const live = isCurrent || standalone;
+  const playing = standalone ? Boolean(trackVideo?.videoPlaying) : isPlaying;
+  const showsPicture = watching && trackVideo?.activeSurface === "track-detail";
 
   const close = trackVideo?.close;
   useEffect(() => {
@@ -38,6 +56,16 @@ export function TrackVideoSection({ track, onPlay, className }: TrackVideoSectio
   }, [close, track.id]);
 
   const watch = () => {
+    if (!playable) {
+      // No playable audio: the video is heard on its own, created and played in this tap.
+      trackVideo?.openStandalone({
+        id: track.id,
+        title: track.title,
+        artist: { id: track.artistId ?? "", name: track.artist },
+        coverImage: track.coverImage?.objectKey ? { objectKey: track.coverImage.objectKey } : null,
+      });
+      return;
+    }
     // MV-7: exactly what Play does, then the picture joins at the track's position.
     if (!isCurrent) onPlay();
     else if (!isPlaying) resumeTrack();
@@ -57,11 +85,12 @@ export function TrackVideoSection({ track, onPlay, className }: TrackVideoSectio
       >
         {watching ? (
           <>
-            {isCurrent && !failed ? (
+            {live && !failed ? (
               <button
                 type="button"
-                aria-label={`${isPlaying ? "Pause" : "Play"} ${track.title}`}
-                onClick={() => (isPlaying ? pauseTrack() : resumeTrack())}
+                aria-label={`${playing ? "Pause" : "Play"} ${track.title}`}
+                // Through the player: it acts on whichever source is heard (ADR-048).
+                onClick={() => (playing ? pauseTrack() : resumeTrack())}
                 className="absolute inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               />
             ) : null}
@@ -74,7 +103,7 @@ export function TrackVideoSection({ track, onPlay, className }: TrackVideoSectio
             >
               <Icon name="x-mark" className="size-5" aria-hidden="true" />
             </button>
-            {isCurrent ? (
+            {live ? (
               <button
                 type="button"
                 aria-label="Full screen"
@@ -102,6 +131,7 @@ export function TrackVideoSection({ track, onPlay, className }: TrackVideoSectio
           </button>
         )}
       </VideoFrame>
+      {showsPicture ? <SoundSwitch className="mt-3" /> : null}
     </section>
   );
 }

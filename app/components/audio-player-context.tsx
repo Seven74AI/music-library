@@ -1,5 +1,9 @@
 import { createContext, useContext } from "react";
 import { type RoomAutoplayOutcome } from "#app/components/audio-player-room-playback.ts";
+import {
+  type ClaimExternalMaster,
+  type HeardSource,
+} from "#app/components/audio-player-heard-source.ts";
 import { type RoomTransportAction } from "#app/features/party-room/types.ts";
 import { type PlayerStateData } from "#app/features/player-state/player-state.ts";
 import {
@@ -120,6 +124,17 @@ export interface AudioPlayerContextType {
    * through this ref.
    */
   audioElementRef: React.MutableRefObject<HTMLAudioElement | null>;
+  /**
+   * What the listener hears (ADR-048): the track's audio, or a claimed video. Every track starts
+   * on `"track"`; the choice is never stored.
+   */
+  heardSource: HeardSource;
+  /**
+   * Make a video the player's heard source (external master), synchronously inside the
+   * listener's tap. `null` means refused: in a Party Room, or not the current track. There is no
+   * seek in the context; the player drives the handle.
+   */
+  claimExternalMaster: ClaimExternalMaster;
 }
 
 export const AudioPlayerContext = createContext<AudioPlayerContextType | undefined>(undefined);

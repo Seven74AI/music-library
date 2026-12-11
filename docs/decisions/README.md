@@ -12,3 +12,4 @@ ADRs live in this directory with three-digit numbering (`001-…`), one file per
 - **ADR-044** supersedes parts of ADR-043 (recently played on the profile; three-field `ProfilePrivacy`).
 - **ADR-046** ([profile rework](./046-profile-rework.md)) supersedes parts of ADR-043 and ADR-044: `showTopTracks` and `showHeavyRotation` merge into `showMostPlayed` (five switches), `User.bio` is added, and the profile non-goals on time ranges, playable items, settings-only privacy editing and the owner-placeholder model are lifted for epic #660.
 - **ADR-047** ([room playback anchor](./047-room-playback-anchor.md)) amends ADR-030: the speaker shares its position over the room SSE, server-clocked and in memory only.
+- **ADR-048** ([heard source](./048-heard-source-external-master.md)) extends ADR-040: a video can become the player's external master (video sound) through `claimExternalMaster`; it is a source of the same state machine, not a second one.
