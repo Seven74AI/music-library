@@ -78,6 +78,22 @@ describe("library.$trackId loader", () => {
       params: { trackId: silent.id },
     } as never);
     expect((response as { data: { hasAudioFile: boolean } }).data.hasAudioFile).toBe(false);
+    expect((response as { data: { hasVideo: boolean } }).data.hasVideo).toBe(false);
+
+    // A track video row: the page shows its Video section.
+    await prisma.trackVideoFile.create({
+      data: {
+        trackId: silent.id,
+        serviceId: silent.serviceId,
+        objectKey: `video/tracks/local/${silent.id}.mp4`,
+        mimeType: "video/mp4",
+      },
+    });
+    const withVideo = await loader({
+      request: new Request(`http://localhost/library/${silent.id}`),
+      params: { trackId: silent.id },
+    } as never);
+    expect((withVideo as { data: { hasVideo: boolean } }).data.hasVideo).toBe(true);
 
     const missing = await loader({
       request: new Request("http://localhost/library/missing-track"),

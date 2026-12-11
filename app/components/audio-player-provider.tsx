@@ -93,6 +93,7 @@ import {
 import { AudioPlayerContext } from "./audio-player-context";
 import { AudioPlayer } from "./audio-player";
 import { InstallAppBanner } from "./pwa/install-app-banner";
+import { TrackVideoProvider } from "./track-video/track-video-provider";
 import { toast } from "./ui/use-toast";
 
 async function offlineHasTrack(trackId: string): Promise<boolean> {
@@ -2445,40 +2446,42 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
 
   return (
     <AudioPlayerContext.Provider value={contextValue}>
-      {children}
-      <InstallAppBanner playerVisible={isPlayerVisible} />
-      <AudioPlayer
-        track={currentTrack}
-        isVisible={isPlayerVisible}
-        onClose={closePlayer}
-        onStartQueuePlayback={startQueuePlayback}
-        hasQueuedPlayback={hasQueuedPlayback}
-        onNext={roomSpeaker ? handleRoomSpeakerEnded : playNext}
-        onPrevious={roomSpeaker ? () => {} : playPrevious}
-        onToggleLoop={toggleLoop}
-        onToggleShuffle={toggleShuffle}
-        hasNext={roomSpeaker ? true : hasNext}
-        hasPrevious={roomSpeaker ? false : hasPrevious}
-        loopMode={roomSpeaker ? "off" : loopMode}
-        isShuffleEnabled={roomSpeaker ? false : isShuffleEnabled}
-        playbackToken={playbackToken}
-        wantsAutoPlayRef={wantsAutoPlayRef}
-        unlockAutoplayRef={unlockAutoplayRef}
-        pausePlaybackRef={pausePlaybackRef}
-        resumePlaybackRef={resumePlaybackRef}
-        roomSpeaker={roomSpeaker}
-        roomPlayEventTargetRef={roomPlayEventTargetRef}
-        roomPlaying={roomPlaying}
-        roomPlaybackTick={roomPlaybackTick}
-        roomTransportRef={roomTransportRef}
-        audioElementRef={audioElementRef}
-        onRoomAutoplayOutcome={notifyRoomAutoplayOutcome}
-        onPlayingChange={setIsPlaying}
-        onBufferingChange={setIsBuffering}
-        audioSrcOverride={
-          roomSpeaker && currentTrack ? `/resources/rooms/audio/${currentTrack.id}` : undefined
-        }
-      />
+      <TrackVideoProvider>
+        {children}
+        <InstallAppBanner playerVisible={isPlayerVisible} />
+        <AudioPlayer
+          track={currentTrack}
+          isVisible={isPlayerVisible}
+          onClose={closePlayer}
+          onStartQueuePlayback={startQueuePlayback}
+          hasQueuedPlayback={hasQueuedPlayback}
+          onNext={roomSpeaker ? handleRoomSpeakerEnded : playNext}
+          onPrevious={roomSpeaker ? () => {} : playPrevious}
+          onToggleLoop={toggleLoop}
+          onToggleShuffle={toggleShuffle}
+          hasNext={roomSpeaker ? true : hasNext}
+          hasPrevious={roomSpeaker ? false : hasPrevious}
+          loopMode={roomSpeaker ? "off" : loopMode}
+          isShuffleEnabled={roomSpeaker ? false : isShuffleEnabled}
+          playbackToken={playbackToken}
+          wantsAutoPlayRef={wantsAutoPlayRef}
+          unlockAutoplayRef={unlockAutoplayRef}
+          pausePlaybackRef={pausePlaybackRef}
+          resumePlaybackRef={resumePlaybackRef}
+          roomSpeaker={roomSpeaker}
+          roomPlayEventTargetRef={roomPlayEventTargetRef}
+          roomPlaying={roomPlaying}
+          roomPlaybackTick={roomPlaybackTick}
+          roomTransportRef={roomTransportRef}
+          audioElementRef={audioElementRef}
+          onRoomAutoplayOutcome={notifyRoomAutoplayOutcome}
+          onPlayingChange={setIsPlaying}
+          onBufferingChange={setIsBuffering}
+          audioSrcOverride={
+            roomSpeaker && currentTrack ? `/resources/rooms/audio/${currentTrack.id}` : undefined
+          }
+        />
+      </TrackVideoProvider>
     </AudioPlayerContext.Provider>
   );
 }

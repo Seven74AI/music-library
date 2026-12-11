@@ -440,6 +440,15 @@
   animation: bottom-sheet-backdrop-out 300ms ease-out both;
 }
 
+/* Music video view: a 150 ms cross-fade in and out (also with reduced motion, as the full player). */
+.track-video-view[data-state="open"] {
+  animation: bottom-sheet-backdrop-in 150ms ease-out both;
+}
+
+.track-video-view[data-state="closed"] {
+  animation: bottom-sheet-backdrop-out 150ms ease-out both;
+}
+
 /* Add confirmation toast: rises 20px and fades in over 250ms; the check pops 0.5 -> 1 over 280ms. */
 @keyframes toast-confirm-rise {
   from {

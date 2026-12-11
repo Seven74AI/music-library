@@ -146,6 +146,7 @@ type LoaderData = {
   isInUserLibrary: boolean;
   canDownload?: boolean;
   hasAudioFile?: boolean;
+  hasVideo?: boolean;
   karaokeVersionId?: string | null;
   hasCurrentKaraoke?: boolean;
   canSingKaraoke?: boolean;
@@ -773,6 +774,32 @@ test("lays out the main column and the fact rail in the agreed order", () => {
   expect(details).not.toHaveAttribute("open");
   expect(within(details).getByText("FLAC · 900 kbps · 44.1 kHz · 10.0 MB")).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Details" })).not.toBeInTheDocument();
+});
+
+test("a track with a video has a Video section after Your history on a phone and first in the main column from 768 px", async () => {
+  const user = userEvent.setup();
+  const noVideo = renderTrack();
+  expect(screen.queryByRole("heading", { name: "Video" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Watch/ })).not.toBeInTheDocument();
+  noVideo.unmount();
+
+  renderTrack(makeData({ hasVideo: true }));
+  const rail = screen.getByRole("complementary", { name: "Track facts" });
+  const main = rail.previousElementSibling as HTMLElement;
+  expect(sectionNames(main).slice(0, 3)).toEqual(["Your history (mobile)", "Video", "Lyrics"]);
+  // Rendered once, and the rail is unchanged.
+  expect(screen.getAllByRole("heading", { name: "Video" })).toHaveLength(1);
+  expect(sectionNames(rail)[0]).toBe("Your history");
+
+  // The poster does exactly what the page's Play does.
+  await user.click(screen.getByRole("button", { name: "Watch the video for Midnight City" }));
+  expect(player.playTrack).toHaveBeenCalledTimes(1);
+  expect(player.playTrack.mock.calls[0]![1]).toEqual(playbackContextForTrack("track-1"));
+});
+
+test("a track with a video but no playable audio shows no Video section", () => {
+  renderTrack(makeData({ hasVideo: true, track: { ...makeData().track, audioFiles: [] } }));
+  expect(screen.queryByRole("heading", { name: "Video" })).not.toBeInTheDocument();
 });
 
 /** Term → description pairs of the Your history card inside `container`. */

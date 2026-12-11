@@ -14,6 +14,7 @@ import {
   showKaraokeLyrics,
   useKaraokeLyrics,
 } from "#app/features/party-room/karaoke-lyrics-store.ts";
+import { useTrackVideoPresence } from "#app/features/track-video/video-presence.ts";
 import { useSwipeSkip } from "#app/hooks/use-swipe-skip";
 import { cn } from "#app/utils/misc.tsx";
 import { type FullTrack } from "#app/types/frontend/shared";
@@ -34,6 +35,8 @@ import { QueueSheet } from "./player-queue-sheet";
 import { PlayerTrackIdentity } from "./player-track-identity";
 import { isSleepTimerMenuTarget, SleepTimerControl } from "./sleep-timer-control";
 import { PlaybackSourceIndicator, type PlaybackSourceInfo } from "./player-playback-source";
+import { useTrackVideo } from "./track-video/track-video-provider";
+import { frameButtonClass, VideoFrame } from "./track-video/video-frame";
 
 type Track = FullTrack;
 
@@ -272,6 +275,42 @@ function PlayerNowPlayingSheet({
 
   const hasAudioFiles = track.audioFiles != null && track.audioFiles.length > 0;
 
+  // Music video (MV-9): a Watch video pill on the cover; watching puts the video in its place.
+  const trackVideo = useTrackVideo();
+  const videoPresence = useTrackVideoPresence(trackVideo ? track.id : null);
+  const videoSession = trackVideo?.session ?? null;
+  const sheetWatching =
+    videoSession !== null &&
+    videoSession.trackId === track.id &&
+    videoSession.surfaces.includes("player-sheet");
+  // While the next track's presence is pending the session still names the previous track: keep
+  // the frame (on its poster) so the sheet does not flash the square cover between two videos.
+  const sheetShowsFrame = videoSession !== null && videoSession.surfaces.includes("player-sheet");
+  // Closing the sheet ends its surface but keeps watching for this track: reopening shows the
+  // video again. Another current track forgets it unless watching carried over.
+  const [rememberedWatchTrackId, setRememberedWatchTrackId] = useState<string | null>(null);
+  useEffect(() => {
+    setRememberedWatchTrackId((remembered) => (remembered === track.id ? remembered : null));
+  }, [track.id]);
+  useEffect(() => {
+    if (sheetWatching) setRememberedWatchTrackId(track.id);
+  }, [sheetWatching, track.id]);
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    const was = wasOpen.current;
+    wasOpen.current = open;
+    if (!trackVideo || was === open) return;
+    if (!open) trackVideo.close("player-sheet");
+    else if (
+      // Watching this track elsewhere (Track detail): the picture moves into the sheet (MV-3).
+      trackVideo.session?.trackId === track.id ||
+      (rememberedWatchTrackId === track.id && videoPresence.hasVideo)
+    ) {
+      trackVideo.open(track.id, "player-sheet");
+    }
+  }, [open, trackVideo, rememberedWatchTrackId, track.id, videoPresence.hasVideo]);
+  const canWatch = Boolean(trackVideo) && videoPresence.hasVideo;
+
   const doQueueAction = (action: () => void, description: string) => {
     if (!hasAudioFiles) return;
     action();
@@ -313,29 +352,87 @@ function PlayerNowPlayingSheet({
           // before the duration is applied.
           if (isSleepTimerMenuTarget(event.target)) event.preventDefault();
         }}
-        renderCover={(gestureProps) => (
-          // The disc is as wide as the cover and slides out 35% of that width. Paused, the cover
-          // is centred; while the disc is out the stage shifts left by half the peek, so cover
-          // and disc together stay centred (half a peek fits in the side gutter).
-          <RecordStage
-            playing={isPlaying}
-            className="aspect-[1/1] w-[min(62vw,18rem)] max-w-full shrink-0 touch-none transition-transform duration-450 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-[record-out=true]:-translate-x-[17.5%] motion-reduce:transition-none"
-            data-testid="full-player-cover"
-            {...gestureProps}
-          >
-            <TrackThumbnail
-              title={track.title}
-              artist={track.artist.name}
-              coverImage={track.coverImage}
-              alt={track.title}
-              size="lg"
-              radius="player"
-              pixelSize={nowPlayingCoverPixelSize}
-              loading="eager"
-              className="relative h-full w-full shadow-lg"
-            />
-          </RecordStage>
-        )}
+        renderCover={(gestureProps) =>
+          sheetShowsFrame ? (
+            // The video takes the cover's place at the sheet's width; the disc is hidden. A swipe
+            // down on the frame still closes the sheet.
+            <div
+              className="w-full shrink-0 touch-none"
+              data-testid="full-player-video"
+              {...gestureProps}
+            >
+              <VideoFrame
+                title={track.title}
+                artist={track.artist.name}
+                coverImage={track.coverImage}
+                surface="player-sheet"
+                watching={sheetWatching}
+                className="rounded-2xl"
+              >
+                <button
+                  type="button"
+                  aria-label="Show cover"
+                  title="Show cover"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() => {
+                    setRememberedWatchTrackId(null);
+                    trackVideo?.close("player-sheet");
+                  }}
+                  className={cn(frameButtonClass, "absolute top-2 right-2")}
+                >
+                  <Icon name="x-mark" className="size-5" aria-hidden="true" />
+                </button>
+                {sheetWatching ? (
+                  <button
+                    type="button"
+                    aria-label="Full screen"
+                    title="Full screen"
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) =>
+                      trackVideo?.open(track.id, "video-view", event.currentTarget)
+                    }
+                    className={cn(frameButtonClass, "absolute right-2 bottom-2")}
+                  >
+                    <Icon name="arrows-pointing-out" className="size-5" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </VideoFrame>
+            </div>
+          ) : (
+            // The disc is as wide as the cover and slides out 35% of that width. Paused, the cover
+            // is centred; while the disc is out the stage shifts left by half the peek, so cover
+            // and disc together stay centred (half a peek fits in the side gutter).
+            <RecordStage
+              playing={isPlaying}
+              className="aspect-[1/1] w-[min(62vw,18rem)] max-w-full shrink-0 touch-none transition-transform duration-450 ease-[cubic-bezier(0.2,0.8,0.2,1)] data-[record-out=true]:-translate-x-[17.5%] motion-reduce:transition-none"
+              data-testid="full-player-cover"
+              {...gestureProps}
+            >
+              <TrackThumbnail
+                title={track.title}
+                artist={track.artist.name}
+                coverImage={track.coverImage}
+                alt={track.title}
+                size="lg"
+                radius="player"
+                pixelSize={nowPlayingCoverPixelSize}
+                loading="eager"
+                className="relative h-full w-full shadow-lg"
+              />
+              {canWatch ? (
+                <button
+                  type="button"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() => trackVideo?.open(track.id, "player-sheet")}
+                  className="absolute right-2 bottom-2 inline-flex h-11 items-center gap-1.5 rounded-full bg-black/70 px-3 text-sm font-semibold text-white hover:bg-black/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+                >
+                  <Icon name="video-camera" className="size-5" aria-hidden="true" />
+                  Watch video
+                </button>
+              ) : null}
+            </RecordStage>
+          )
+        }
       >
         <div className="w-full min-w-0 text-center">
           <PlayerTrackIdentity
@@ -554,6 +651,9 @@ function PlayerDesktopBar({
   onStartSleepTimer,
   onClearSleepTimer,
 }: PlayerChromeProps) {
+  // Music video (MV-10): an entry to the video view, never a picture in the bar.
+  const trackVideo = useTrackVideo();
+  const videoPresence = useTrackVideoPresence(trackVideo ? track.id : null);
   return (
     <div className="hidden min-w-0 items-center gap-4 md:flex" data-testid="player-desktop-bar">
       <div className="flex min-w-0 flex-1 max-w-xs items-center gap-3 lg:max-w-sm">
@@ -603,6 +703,18 @@ function PlayerDesktopBar({
       </div>
 
       <div className="hidden items-center gap-2 md:flex">
+        {trackVideo && videoPresence.hasVideo ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={(event) => trackVideo.open(track.id, "video-view", event.currentTarget)}
+            aria-label="Watch video"
+            title="Watch video"
+            className="h-11 w-11 p-0"
+          >
+            <Icon name="video-camera" className="h-4 w-4" />
+          </Button>
+        ) : null}
         <Button
           variant="ghost"
           size="sm"

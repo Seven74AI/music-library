@@ -14,6 +14,7 @@ import { CuratorNotes } from "#app/components/curator-notes.tsx";
 import { FlagForReviewDialog } from "#app/components/flag-for-review-dialog.tsx";
 import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
 import { OfflineRouteBlocker } from "#app/components/offline/offline-route-blocker.tsx";
+import { TrackVideoSection } from "#app/components/track-video/track-video-section.tsx";
 import { PageErrorBoundary } from "#app/components/page-error.tsx";
 import { ReportIssueDialog } from "#app/components/report-issue-dialog.tsx";
 import { TrackDetailsDialog } from "#app/components/track-details-dialog.tsx";
@@ -35,6 +36,7 @@ import { formatRelativeTime } from "#app/utils/format-relative-time.ts";
 import { isPlayableTrack } from "#app/utils/playable-track.ts";
 import { loadUserPlaylists } from "#app/utils/track-list-loader.server.ts";
 import { getUserTrackPlayHistory } from "#app/utils/track-popularity.server.ts";
+import { useOnlineStatus } from "#app/hooks/use-online-status.ts";
 import { useTrackAudioFileDownload } from "#app/hooks/use-track-audio-file-download.ts";
 import {
   coverImageUrl,
@@ -290,7 +292,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   const relatedSelect = relatedTrackSelect(userId);
   const noRelatedTracks: RelatedTrackRow[] = [];
-  const [playlists, containingPlaylists, albumTracks, artistTracks, karaoke, plays] =
+  const [playlists, containingPlaylists, albumTracks, artistTracks, karaoke, plays, video] =
     await Promise.all([
       loadUserPlaylists(userId),
       prisma.userPlaylist.findMany({
@@ -318,6 +320,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       }),
       loadKaraokeVersions(trackRaw.id),
       getUserTrackPlayHistory(userId, trackRaw.id),
+      prisma.trackVideoFile.findUnique({ where: { trackId: trackRaw.id }, select: { id: true } }),
     ]);
 
   const { userTracks, servicePlaylistTracks, audioFiles, ...trackRest } = trackRaw;
@@ -335,6 +338,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     canDownload: canAccessAudio,
     // Before the access filter: tells "no audio yet" apart from "add it to play it".
     hasAudioFile: audioFiles.length > 0,
+    // Music video presence for this page (docs/music-videos.md); the player asks on demand.
+    hasVideo: video !== null,
     karaokeVersionId: karaoke.editorVersionId,
     hasCurrentKaraoke: karaoke.hasCurrent,
     canSingKaraoke: karaoke.canSing,
@@ -819,6 +824,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [flagOpen, setFlagOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const isOnline = useOnlineStatus();
   // The fetcher result the failed-add toast was last raised for: one toast per result.
   const handledLibraryResult = useRef<unknown>(null);
 
@@ -972,8 +978,11 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
       : { type: "artist" as const, artistId: related.id }
     : null;
   const hasRelated = Boolean(related && related.tracks.length > 0 && relatedHref && relatedContext);
+  // Music video: only for a playable track, and never offline (MV-5, AC13). Until the sound
+  // switch lands, a track with no playable audio shows no Video section.
+  const showVideo = Boolean(loaderData.hasVideo) && hasAudio && isOnline;
   // Two columns only when both sides have something to show at md and up.
-  const hasMainContent = Boolean(lyrics || hasRelated || (canCurate && user));
+  const hasMainContent = Boolean(showVideo || lyrics || hasRelated || (canCurate && user));
   const hasTwoColumns = hasRail && hasMainContent;
 
   return (
@@ -1076,6 +1085,20 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
         >
           <div className="flex min-w-0 flex-col gap-10">
             {history ? <YourHistory history={history} className="md:hidden" /> : null}
+
+            {/* After Your history on a phone; first in the main column from 768 px. */}
+            {showVideo ? (
+              <TrackVideoSection
+                key={`video-${track.id}`}
+                track={{
+                  id: track.id,
+                  title: track.title,
+                  artist: artist.name,
+                  coverImage: track.coverImage,
+                }}
+                onPlay={handlePlay}
+              />
+            ) : null}
 
             <AvailableAs {...availableAs} className="md:hidden" />
 
