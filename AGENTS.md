@@ -14,7 +14,7 @@ Music library web app: React Router, Prisma + SQLite, Vitest + Playwright, oxlin
 - Issues and PRs go to `Seven74AI/music-library`, never `mnlamart/music-library`. Pass `--repo Seven74AI/music-library` to every `gh` call — two remotes, no default set, so `gh` cannot infer the repo.
 - Never put secrets in context. Never ship without a risk gate.
 - Read the ADRs in `docs/decisions/` for the area you change before proposing a new primitive or surface; they are the steering veto list. If an output contradicts an ADR, say so.
-- Track work in GitHub Issues and the "Development" board. `ready-for-agent`: implement unattended. `needs-info`, `ready-for-human`, `wontfix`: stop. Label roles: `docs/agents/triage-labels.md`.
+- Track work in GitHub Issues and the "Development" board. `ready-for-agent`: the harness builds it. `needs-info`, `hitl`, `needs-human`, `wontfix`: stop. Label roles: `docs/agents/triage-labels.md`.
 - Creating, editing or labelling issues: follow the agent harness contract in `docs/agents/issue-tracker.md` (epics, sub-issues, "blocked by" order). Agents add `ready-for-agent` only when a person explicitly asks in the conversation, never on their own initiative, and never touch the harness's status labels.
 - Getting the required approval: do nothing. Do not add review labels and do not request reviewers. Once CI is green, the agent harness starts an independent review and, if it passes, approves and merges the PR. Fix CI failures and review comments by pushing to the same branch.
 - Never delete `pnpm-lock.yaml` or `pnpm-workspace.yaml`; npm is canonical (`package-lock.json`) but dependency and override changes update all three files together.

@@ -1,15 +1,6 @@
-# Team cross-skill rules (committed). See bmad-customize, "central-and-rules".
-# Both rules load the agent harness ticket contract into every skill that writes or builds tickets.
-
-[[rules]]
-id = "agent-harness-tickets-agents"
-match = ["bmad-agent-po", "bmad-agent-pm", "bmad-agent-dev"]
-
-[rules.agent]
-persistent_facts = [
-  "file:docs/agents/issue-tracker.md",
-  "Tickets on Seven74AI/music-library follow the agent harness contract in docs/agents/issue-tracker.md: epics labelled `epic` with stories as sub-issues, order set with \"blocked by\", stories that touch the same files always chained. Add `ready-for-agent` only when the user explicitly asks for it, never on your own initiative; never add `in-progress` or `review`: the harness owns the status labels.",
-]
+# Builder guard. The cloud build only sees this clone, so this is the harness
+# rule that cannot live in the Hermes skill. Filing epics and stories is the
+# Hermes skill `agent-harness-tickets`.
 
 [[rules]]
 id = "agent-harness-tickets-builds"
@@ -17,6 +8,5 @@ match = ["bmad-build", "bmad-build-auto"]
 
 [rules.workflow]
 persistent_facts = [
-  "file:docs/agents/issue-tracker.md",
-  "Tickets on Seven74AI/music-library follow the agent harness contract in docs/agents/issue-tracker.md: add `ready-for-agent` only when the user explicitly asks for it, and never add `in-progress` or `review`; the harness owns those labels.",
+  "Add ready-for-agent only when the user explicitly asks. Never add or remove agent-building, in-progress, or review. A story must carry its own fix and verification; _bmad-output/ is gitignored.",
 ]
