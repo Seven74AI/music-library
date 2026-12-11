@@ -95,6 +95,7 @@ const SHORTCUTS: { keys: string; effect: string }[] = [
   { keys: "T", effect: "Turn tap mode on / off" },
   { keys: "Ctrl+Z (⌘Z)", effect: "Undo" },
   { keys: "Ctrl+Shift+Z (⌘⇧Z) or Ctrl+Y", effect: "Redo" },
+  { keys: "Ctrl+S (⌘S)", effect: "Save (also while typing in a word or time field)" },
   { keys: "?", effect: "Show this list" },
 ];
 
@@ -263,6 +264,15 @@ export function KaraokeEditor({
   const rangeRef = useRef<{ start: number; end: number; loop: boolean } | null>(null);
   /** Bumped by each new range, so the range watcher restarts even while already playing. */
   const [rangeId, setRangeId] = useState(0);
+  /**
+   * Bumped by Ctrl/⌘+S; the save runs on the next render so a time field
+   * committed by the shortcut's blur is part of the saved lines.
+   */
+  const [saveRequest, setSaveRequest] = useState(0);
+  /** A save-edit POST is in flight (set before `busy` renders), so a repeat posts nothing. */
+  const savingRef = useRef(false);
+  /** The field Ctrl/⌘+S blurred; refocused when nothing ends up saved. */
+  const shortcutBlurredRef = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     // Any editor mount ends the post-Save handoff, so a place left behind by a
@@ -531,6 +541,13 @@ export function KaraokeEditor({
 
   /** Shared guard: should a key event on this target run editor shortcuts? */
   function shortcutsActive(e: KeyboardEvent) {
+    if (!shortcutsAvailable(e)) return false;
+    const target = e.target;
+    return !(target instanceof Element && target.closest(NO_SHORTCUT_TARGETS));
+  }
+
+  /** The guard without the focus-target part: no sheet or dialog, not generating, not composing. */
+  function shortcutsAvailable(e: KeyboardEvent) {
     if (
       generating ||
       sheet !== null ||
@@ -541,12 +558,58 @@ export function KaraokeEditor({
     ) {
       return false;
     }
-    if (e.isComposing || e.keyCode === 229) return false;
-    const target = e.target;
-    return !(target instanceof Element && target.closest(NO_SHORTCUT_TARGETS));
+    return !(e.isComposing || e.keyCode === 229);
   }
 
+  /**
+   * Ctrl/⌘+S saves from anywhere, including the Word and time fields (unlike
+   * every other shortcut). Returns true when the key was Ctrl/⌘+S.
+   */
+  function onSaveShortcut(e: KeyboardEvent) {
+    // `code` too: on non-Latin layouts (e.g. Cyrillic) `key` is not "s".
+    const isS = e.key.toLowerCase() === "s" || e.code === "KeyS";
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !isS) return false;
+    // Never the browser's Save page dialog, even when nothing is saved.
+    e.preventDefault();
+    const target = e.target;
+    // Any dialog holding focus, the editor's or the app's, keeps its own keys.
+    const inDialog =
+      target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]') !== null;
+    if (
+      e.repeat ||
+      busy ||
+      savingRef.current ||
+      leavingRef.current ||
+      inDialog ||
+      !shortcutsAvailable(e)
+    ) {
+      return true;
+    }
+    // Blurring commits a typed but uncommitted Start/End time first.
+    const active = document.activeElement;
+    shortcutBlurredRef.current = null;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      shortcutBlurredRef.current = active;
+      active.blur();
+    }
+    setSaveRequest((n) => n + 1);
+    return true;
+  }
+
+  // Ctrl/⌘+S: save on the render after the request, with the lines it committed.
+  useEffect(() => {
+    if (saveRequest === 0) return;
+    const blurred = shortcutBlurredRef.current;
+    shortcutBlurredRef.current = null;
+    if (dirty && !busy && !generating && !savingRef.current && !leavingRef.current) save();
+    // Nothing to save: give the caret back to the field the shortcut blurred.
+    else if (!dirty && blurred?.isConnected) blurred.focus();
+    // Only a new request runs this; `save` reads the latest render's lines.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveRequest]);
+
   function onShortcutKeyDown(e: KeyboardEvent) {
+    if (onSaveShortcut(e)) return;
     if (!shortcutsActive(e)) return;
     const key = e.key;
     const lower = key.length === 1 ? key.toLowerCase() : key;
@@ -792,6 +855,8 @@ export function KaraokeEditor({
   }
 
   function save() {
+    // One save at a time: a repeat (shortcut or click) during the POST posts nothing.
+    if (savingRef.current || leavingRef.current) return;
     const issue = validationIssue(lines);
     if (issue) {
       if (issue.l === undefined) {
@@ -812,6 +877,7 @@ export function KaraokeEditor({
       setReveal({ wordLevel });
       return;
     }
+    savingRef.current = true;
     void run(
       "/resources/karaoke/save-edit",
       {
@@ -830,7 +896,9 @@ export function KaraokeEditor({
         leavingRef.current = true;
         void navigate(versionPath(json.versionId), { preventScrollReset: true });
       },
-    );
+    ).finally(() => {
+      savingRef.current = false;
+    });
   }
 
   function regenerate(kind: "realign" | "retranscribe") {
@@ -949,10 +1017,7 @@ export function KaraokeEditor({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={version.status === "ready" ? "default" : "secondary"}>
-          {statusLabel(version.status)}
-        </Badge>
+      <div data-testid="karaoke-header" className="flex flex-wrap items-center gap-2">
         <span className="text-sm">
           {languageName(version.language)} · {sourceName(version.source)}
         </span>
@@ -966,23 +1031,6 @@ export function KaraokeEditor({
             ? `Video: ${version.video.fileName ?? "YouTube video"}`
             : "No video — this version cannot be sung yet"}
         </span>
-        <Button type="button" disabled={busy || generating} onClick={save} {...lockProps}>
-          Save
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={busy || generating || dirty || lines.length === 0}
-          // While dirty, the unsaved-edits reason replaces the lock reason.
-          {...(dirty ? {} : lockProps)}
-          title={dirty ? "Save your changes first" : lockProps.title}
-          onClick={() => {
-            if (version.video) markReady();
-            else setConfirmNoVideo(true);
-          }}
-        >
-          Mark ready
-        </Button>
         <Button
           type="button"
           variant="outline"
@@ -1006,6 +1054,49 @@ export function KaraokeEditor({
         aria-label="Player"
         className="bg-background sticky top-0 z-10 space-y-2 border-b py-2"
       >
+        {/* Status, save state and the save actions stay in view however far Lines scrolls. */}
+        <div data-testid="karaoke-save-bar" className="flex flex-wrap items-center gap-2">
+          <Badge variant="secondary">{statusLabel(version.status)}</Badge>
+          <span
+            role="status"
+            className={dirty ? "text-sm font-medium" : "text-muted-foreground text-sm"}
+          >
+            {dirty ? "Unsaved edits" : "Saved"}
+          </span>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              // Clean: aria-disabled, not disabled, so it stays focusable (lock tooltip and
+              // description) and a click that commits a typed time by blurring it still lands.
+              disabled={busy || generating}
+              aria-disabled={!dirty || undefined}
+              className={dirty ? undefined : "cursor-not-allowed opacity-50"}
+              onClick={() => {
+                if (dirty) save();
+              }}
+              {...lockProps}
+            >
+              Save
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={busy || generating || dirty || lines.length === 0}
+              // While dirty, the unsaved-edits reason replaces the lock reason.
+              {...(dirty ? {} : lockProps)}
+              title={dirty ? "Save your changes first" : lockProps.title}
+              onClick={() => {
+                if (version.video) markReady();
+                else setConfirmNoVideo(true);
+              }}
+            >
+              Mark ready
+            </Button>
+            {dirty ? <span className="text-muted-foreground text-sm">Save first</span> : null}
+          </div>
+        </div>
         {/* Messages live in the pinned panel so outcomes stay in view while scrolled. */}
         {error ? (
           <p role="alert" className="text-destructive text-sm">
