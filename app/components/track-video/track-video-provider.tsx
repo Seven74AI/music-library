@@ -583,14 +583,29 @@ export function TrackVideoProvider({ children }: { children: React.ReactNode }) 
     (track: StandaloneTrack, surface: VideoSurface = "track-detail") => {
       if (inRoom || roomSpeaker || !claimExternalMaster) return false;
       standaloneTrackRef.current = track;
+      const hadSession = sessionRef.current !== null;
       // Created and played inside the tap, so the browser lets it play with sound.
-      ensureElement(track.id);
+      const video = ensureElement(track.id);
       dispatch({ type: "open", trackId: track.id, surface, standalone: true });
       if (claimStandalone(track)) return true;
       dispatch({ type: "close", surface, trackId: track.id });
+      // Refused: with no session before, the session never comes alive and the lifecycle effect
+      // does not run, so drop the element here, as when a session ends.
+      if (!hadSession) {
+        for (const [event, listener] of Object.entries(listeners)) {
+          video.removeEventListener(event, listener);
+        }
+        clearSource(video);
+        video.remove();
+        videoRef.current = null;
+        handleRef.current = null;
+        videoTrackIdRef.current = null;
+        setIsBuffering(false);
+        setVideoPlaying(false);
+      }
       return false;
     },
-    [claimExternalMaster, claimStandalone, ensureElement, inRoom, roomSpeaker],
+    [claimExternalMaster, claimStandalone, ensureElement, inRoom, listeners, roomSpeaker],
   );
 
   const selectSound = useCallback(

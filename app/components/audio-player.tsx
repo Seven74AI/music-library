@@ -1002,12 +1002,13 @@ export function AudioPlayer(props: AudioPlayerProps) {
       updateMediaSessionPositionState(audioElement);
     };
     const handleLoadedMetadata = () => {
-      // Video sound: the audio's events change nothing while a video is heard (I-1).
-      if (externalClaimRef.current) return;
       if (audioRef.current) {
         const newDuration = audioRef.current.duration;
         if (!isNaN(newDuration) && isFinite(newDuration) && newDuration > 0) {
+          // Recorded on video sound too, so the seek bar has the track's length after hand-back;
+          // the chrome keeps showing the heard length meanwhile and the lock screen is the video's.
           setDuration(newDuration);
+          if (externalClaimRef.current) return;
           updateMediaSessionPositionState(audioRef.current);
         }
       }

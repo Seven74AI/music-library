@@ -292,7 +292,9 @@ export function useAudioPlayerExternalMaster(options: UseAudioPlayerExternalMast
       keepPlayingRef.current = true;
       onNext();
     } else {
-      // End of queue: actually stop.
+      // End of queue: actually stop. A video that ended is not playing: a later hand-back must not
+      // resume the audio (I-4).
+      if (entry) entry.intent = false;
       setIsPlaying(false);
       keepPlayingRef.current = false;
     }

@@ -502,6 +502,64 @@ test("at the end of the queue a hand-back past the end stops without advancing",
   expect(within(bar()).getByRole("button", { name: "Play" })).toBeVisible();
 });
 
+test("on the last track a video that ended stops; handing back later seeks the audio but does not play it", async () => {
+  const onNext = vi.fn();
+  const view = renderPlayer({ onNext, hasNext: false });
+  const fake = instrumentAudio(view.audio, { time: 30 });
+  await startOnTrackSound();
+  fake.time = 140;
+  const { handle, state } = makeHandle({ position: 140, duration: 150 });
+  const session = view.claim({ kind: "current", trackId: song.id, handle });
+  notify(session, "playing");
+  // The video ends before the track, at the end of the queue: it stops there.
+  state.position = 150;
+  state.paused = true;
+  notify(session, "pause", "ended");
+  expect(onNext).not.toHaveBeenCalled();
+  expect(within(bar()).getByRole("button", { name: "Play" })).toBeVisible();
+  // Choosing Track (or closing the last surface) seeks the audio; it stays paused (I-4).
+  log = [];
+  await act(async () => session!.release(150));
+  expect(log).toEqual(["handle.pause", "handle.setVolume:muted", "audio.seek:150"]);
+  expect(fake.paused).toBe(true);
+  expect(violations).toEqual([]);
+});
+
+test("a locked phone pausing the video keeps video sound; lock-screen play resumes it when the browser allows", async () => {
+  const view = renderPlayer();
+  const fake = instrumentAudio(view.audio);
+  await startOnTrackSound();
+  fake.time = 42;
+  const { handle, state } = makeHandle({ position: 42 });
+  const session = view.claim({ kind: "current", trackId: song.id, handle });
+  notify(session, "playing");
+
+  // The browser pauses the video: the pause is accepted, the heard source stays the video.
+  state.paused = true;
+  notify(session, "pause");
+  expect(onHeardSourceChange).toHaveBeenLastCalledWith("video", false);
+  expect(within(bar()).getByRole("button", { name: "Play" })).toBeVisible();
+
+  // Lock-screen play acts on the video.
+  await act(async () => mediaHandlers.get("play")!({}));
+  expect(handle.play).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(within(bar()).getByRole("button", { name: "Pause" })).toBeVisible());
+
+  // The browser refuses: it stays paused, still on video sound, the audio untouched.
+  state.paused = true;
+  notify(session, "pause");
+  handle.play.mockImplementationOnce(() => {
+    log.push("handle.play");
+    return Promise.reject(new DOMException("not allowed", "NotAllowedError"));
+  });
+  await act(async () => mediaHandlers.get("play")!({}));
+  expect(handle.play).toHaveBeenCalledTimes(3);
+  expect(within(bar()).getByRole("button", { name: "Play" })).toBeVisible();
+  expect(onHeardSourceChange).toHaveBeenLastCalledWith("video", false);
+  expect(view.audio.play).toHaveBeenCalledTimes(1);
+  expect(violations).toEqual([]);
+});
+
 test("repeat one restarts the video with a new play; the sleep timer pauses the video", async () => {
   const user = userEvent.setup();
   const view = renderPlayer({ loopMode: "one" });
@@ -605,10 +663,12 @@ function ContextProbe() {
 test("the provider: heardSource and claimExternalMaster in the context, a standalone watch shows the bar and never advances, a room refuses", async () => {
   let claim: ClaimExternalMaster | null = null;
   let syncRoom: ReturnType<typeof useAudioPlayer>["syncRoomSpeakerQueue"] | null = null;
+  let closePlayer: (() => void) | null = null;
   function Capture() {
     const context = useAudioPlayer();
     claim = context.claimExternalMaster;
     syncRoom = context.syncRoomSpeakerQueue;
+    closePlayer = context.closePlayer;
     return null;
   }
   const view = render(
@@ -663,6 +723,35 @@ test("the provider: heardSource and claimExternalMaster in the context, a standa
   expect(onRevoked).toHaveBeenCalledTimes(1);
   expect(screen.getByTestId("heard-source")).toHaveTextContent("track");
   expect(screen.getByTestId("player-visible")).toHaveTextContent("false");
+
+  // Close player revokes an active claim: the video is paused and muted, its session is over.
+  const closed = makeHandle({ position: 0 });
+  const revokedByClose = vi.fn();
+  let closedSession: ExternalMasterSession | null = null;
+  act(() => {
+    closedSession = claim!({
+      kind: "standalone",
+      track: {
+        id: "no-audio",
+        title: "Only Video",
+        artist: { id: "a", name: "Band" },
+        coverImage: null,
+      },
+      handle: closed.handle,
+      onRevoked: revokedByClose,
+    });
+  });
+  act(() => closePlayer!());
+  expect(revokedByClose).toHaveBeenCalledTimes(1);
+  expect(closed.state.paused).toBe(true);
+  expect(closed.state.muted).toBe(true);
+  expect(screen.getByTestId("heard-source")).toHaveTextContent("track");
+  log = [];
+  const completedBefore = playEvents("play_completed").length;
+  notify(closedSession, "ended");
+  act(() => closedSession!.release(10));
+  expect(log).toEqual([]);
+  expect(playEvents("play_completed")).toHaveLength(completedBefore);
 
   // Becoming a room speaker revokes a claim before room playback; claims are refused after (I-5).
   const watched = makeHandle({ position: 0 });

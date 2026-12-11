@@ -501,6 +501,15 @@ test("a track with no playable audio is watched on video sound only, from Track 
   const { harness } = renderApp({ current: queued, audio, detailTrack: silent, playable: false });
   const section = screen.getByRole("heading", { name: "Video" }).parentElement!;
 
+  // Refused (the player says no): nothing is left loading.
+  seam.refuse = true;
+  await user.click(within(section).getByRole("button", { name: "Watch the video for Only Video" }));
+  expect(createdVideos).toHaveLength(1);
+  expect(createdVideos[0]!.hasAttribute("src")).toBe(false);
+  expect(document.querySelector("video")).toBeNull();
+  seam.refuse = false;
+  createdVideos.length = 0;
+
   // The poster press is the gesture: the element is created, claimed standalone and played in it.
   await user.click(within(section).getByRole("button", { name: "Watch the video for Only Video" }));
   expect(player.playTrack).not.toHaveBeenCalled();
