@@ -10,19 +10,26 @@ import { useSyncExternalStore } from "react";
  * - `owner` is the player instance whose toggle entered video mode; only it
  *   plays sound, the others stay muted followers.
  * - `fullscreenTrackId` is the track whose fullscreen view is open.
+ * - `handoff` is set while the video sound moves to the fullscreen view: the
+ *   covered owner released it (`owner` is null, `mode` stays "video") at this
+ *   position, and the fullscreen player claims it.
  */
 export type TrackVideoModeState = {
   trackId: string | null;
   mode: "track" | "video";
   owner: string | null;
   fullscreenTrackId: string | null;
+  handoff: VideoSoundHandoff | null;
 };
+
+export type VideoSoundHandoff = { time: number; playing: boolean };
 
 const INITIAL_STATE: TrackVideoModeState = {
   trackId: null,
   mode: "track",
   owner: null,
   fullscreenTrackId: null,
+  handoff: null,
 };
 
 let state: TrackVideoModeState = INITIAL_STATE;
@@ -34,7 +41,8 @@ function setState(patch: Partial<TrackVideoModeState>) {
     next.trackId === state.trackId &&
     next.mode === state.mode &&
     next.owner === state.owner &&
-    next.fullscreenTrackId === state.fullscreenTrackId
+    next.fullscreenTrackId === state.fullscreenTrackId &&
+    next.handoff === state.handoff
   ) {
     return;
   }
@@ -54,11 +62,19 @@ export function getTrackVideoModeState(): TrackVideoModeState {
 }
 
 export function enterVideoSound(trackId: string, owner: string) {
-  setState({ trackId, mode: "video", owner });
+  setState({ trackId, mode: "video", owner, handoff: null });
 }
 
 export function exitVideoSound() {
-  setState({ mode: "track", owner: null });
+  setState({ mode: "track", owner: null, handoff: null });
+}
+
+/**
+ * The owner is covered by (or closed for) the fullscreen view of its track:
+ * keep video sound on with no owner until the fullscreen player claims it.
+ */
+export function releaseVideoSoundToFullscreen(handoff: VideoSoundHandoff) {
+  setState({ owner: null, handoff });
 }
 
 export function openVideoFullscreen(trackId: string) {

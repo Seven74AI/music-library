@@ -1080,8 +1080,9 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
             <div className="max-w-3xl">
               <TrackVideoPlayer {...videoProps} variant="inline" />
             </div>
-            {/* The player chrome hosts the fullscreen view of the current track. */}
-            {currentTrack?.id !== track.id ? <TrackVideoFullscreen {...videoProps} /> : null}
+            {/* The player chrome hosts the fullscreen view of the current track. Staying
+                mounted keeps an open view open when this track becomes the current one. */}
+            <TrackVideoFullscreen {...videoProps} hostedElsewhere={currentTrack?.id === track.id} />
           </section>
         ) : null}
 

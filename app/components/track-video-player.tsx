@@ -10,6 +10,7 @@ import {
   exitVideoSound,
   getTrackVideoModeState,
   openVideoFullscreen,
+  releaseVideoSoundToFullscreen,
   useTrackVideoModeState,
   videoModeFor,
 } from "#app/features/track-video/track-video-mode.ts";
@@ -151,6 +152,20 @@ export function TrackVideoPlayer({
     [trackId],
   );
 
+  /**
+   * The fullscreen view of this track takes over: release the sound to it at the
+   * video's position instead of handing it back to the track.
+   */
+  const passToFullscreen = useCallback((video: HTMLVideoElement | null) => {
+    const playing = video ? !video.paused : false;
+    const time = video ? video.currentTime : latest.current.activeClock.getTime();
+    if (video) {
+      video.muted = true;
+      video.pause();
+    }
+    releaseVideoSoundToFullscreen({ time, playing });
+  }, []);
+
   // A new track (or none) resets video sound: each track load starts in track-audio mode.
   useEffect(() => {
     const s = getTrackVideoModeState();
@@ -163,17 +178,53 @@ export function TrackVideoPlayer({
     if (video && synced) video.muted = !isOwner;
   }, [synced, isOwner]);
 
-  // The owner's video went away (fullscreen covered it, it failed): hand the sound back.
+  // The owner's video went away: fullscreen covered it (the sound moves there) or it
+  // failed (the sound goes back to the track).
   useEffect(() => {
-    if (isOwner && !showVideo) handBack(lastVideoRef.current, { stopVideo: true });
-  }, [isOwner, showVideo, handBack]);
+    if (!isOwner || showVideo) return;
+    if (coveredByFullscreen && !failed) passToFullscreen(lastVideoRef.current);
+    else handBack(lastVideoRef.current, { stopVideo: true });
+  }, [isOwner, showVideo, coveredByFullscreen, failed, passToFullscreen, handBack]);
 
-  // Unmounting the owner hands the sound back to the track.
+  // Unmounting the owner hands the sound back to the track, unless the fullscreen view of
+  // this track is taking over (e.g. the now-playing sheet closes to open it).
   useEffect(() => {
     return () => {
-      if (isOwnerNow()) handBack(lastVideoRef.current, { stopVideo: true });
+      if (!isOwnerNow()) return;
+      if (variant !== "fullscreen" && getTrackVideoModeState().fullscreenTrackId === trackId) {
+        passToFullscreen(lastVideoRef.current);
+      } else {
+        handBack(lastVideoRef.current, { stopVideo: true });
+      }
     };
-  }, [isOwnerNow, handBack]);
+  }, [isOwnerNow, handBack, passToFullscreen, variant, trackId]);
+
+  // A released sound: the fullscreen player claims it and plays on from the same position.
+  // With no fullscreen view left to claim it, the track takes over at that position.
+  const { owner, handoff, fullscreenTrackId } = modeState;
+  useEffect(() => {
+    if (!videoMode || owner !== null || !handoff) return;
+    const fullscreenOpen = fullscreenTrackId === trackId;
+    if (variant === "fullscreen" && fullscreenOpen) {
+      const video = videoRef.current;
+      if (video && showVideo) {
+        try {
+          video.currentTime = handoff.time;
+        } catch {
+          // Metadata not loaded yet; the video starts from where it is.
+        }
+        video.muted = false;
+        enterVideoSound(trackId, instanceId);
+        if (handoff.playing) void video.play()?.catch(() => {});
+        return;
+      }
+    } else if (fullscreenOpen) {
+      return;
+    }
+    exitVideoSound();
+    latest.current.seekToTime(handoff.time);
+    if (handoff.playing) latest.current.resumeTrack();
+  }, [videoMode, owner, handoff, fullscreenTrackId, trackId, variant, showVideo, instanceId]);
 
   // Not the current track: the player starting (bar play, queue advance) stops this video,
   // so two sounds never overlap.
@@ -341,17 +392,29 @@ export function TrackVideoPlayer({
  * page inert) open while the shared mode store says so. Escape or Close
  * closes it, focus starts on Close and returns where it was. Unmounting the
  * host (e.g. leaving the track page) closes it too.
+ *
+ * `hostedElsewhere`: another host shows this track's view (the player chrome
+ * hosts the current track's). This host renders nothing and its unmount
+ * leaves the open view alone, so the view survives the track becoming current.
  */
-export function TrackVideoFullscreen(props: Omit<TrackVideoPlayerProps, "variant">) {
+export function TrackVideoFullscreen({
+  hostedElsewhere = false,
+  ...props
+}: Omit<TrackVideoPlayerProps, "variant"> & { hostedElsewhere?: boolean }) {
   const { fullscreenTrackId } = useTrackVideoModeState();
   const closeRef = useRef<HTMLButtonElement>(null);
   const { trackId } = props;
+  const hostedElsewhereRef = useRef(hostedElsewhere);
+  hostedElsewhereRef.current = hostedElsewhere;
 
   useEffect(() => {
     return () => {
+      if (hostedElsewhereRef.current) return;
       if (getTrackVideoModeState().fullscreenTrackId === trackId) closeVideoFullscreen();
     };
   }, [trackId]);
+
+  if (hostedElsewhere) return null;
 
   return (
     <DialogPrimitive.Root

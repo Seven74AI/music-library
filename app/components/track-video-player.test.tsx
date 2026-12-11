@@ -1,11 +1,13 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   getTrackVideoModeState,
+  openVideoFullscreen,
   resetTrackVideoMode,
 } from "#app/features/track-video/track-video-mode.ts";
 import { TrackVideoFullscreen, TrackVideoPlayer, type VideoClock } from "./track-video-player";
@@ -90,7 +92,10 @@ beforeEach(() => {
   resetTrackVideoMode();
   setPlayer();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 test("track audio by default: the muted video follows the audio clock, read only, with no player calls", () => {
   const audio = { currentTime: 42, paused: false };
@@ -250,4 +255,135 @@ test("fullscreen opens one view (the inline player shows the cover), Escape clos
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.getAllByTestId("track-video")).toHaveLength(1);
+});
+
+/** Turn video sound on in `variant`'s player at 50s, playing, then open fullscreen from it. */
+async function expectFullscreenKeepsVideoSound(renderHosts: (clock: VideoClock) => void) {
+  const user = userEvent.setup();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    Object.defineProperty(this, "paused", { configurable: true, value: false });
+    return Promise.resolve();
+  });
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    Object.defineProperty(this, "paused", { configurable: true, value: true });
+  });
+  const clock = { time: 50, paused: false };
+  const fakeClock: VideoClock = { getTime: () => clock.time, isPaused: () => clock.paused };
+  pauseTrack.mockImplementation(() => {
+    clock.paused = true;
+  });
+  renderHosts(fakeClock);
+
+  await user.click(screen.getByRole("button", { name: /video sound/i }));
+  const before = screen.getByTestId<HTMLVideoElement>("track-video");
+  expect(before.muted).toBe(false);
+  before.currentTime = 55;
+  fireEvent.timeUpdate(before);
+  clock.time = 55;
+  play.mockClear();
+
+  await user.click(screen.getByRole("button", { name: /fullscreen/i }));
+  const dialog = await screen.findByRole("dialog", { name: /song music video/i });
+  const video = within(dialog).getByTestId<HTMLVideoElement>("track-video");
+  flushFrame();
+
+  // Still video sound, now owned by the fullscreen player at the same position.
+  expect(resumeTrack).not.toHaveBeenCalled();
+  expect(pauseTrack).toHaveBeenCalledTimes(1);
+  expect(clock.paused).toBe(true);
+  expect(getTrackVideoModeState()).toMatchObject({ mode: "video", trackId: "t1", handoff: null });
+  expect(getTrackVideoModeState().owner).not.toBeNull();
+  expect(video.muted).toBe(false);
+  expect(video.currentTime).toBe(55);
+  expect(play.mock.contexts).toContain(video);
+  expect(within(dialog).getByRole("button", { name: /video sound/i })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // Closing fullscreen (leaving the video) hands the sound back to the track.
+  await user.click(within(dialog).getByRole("button", { name: /close/i }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(getTrackVideoModeState().mode).toBe("track");
+  expect(seekToTime).toHaveBeenLastCalledWith(55);
+  expect(resumeTrack).toHaveBeenCalledTimes(1);
+}
+
+test("opening fullscreen from the inline player keeps video sound and moves it to the fullscreen player", async () => {
+  await expectFullscreenKeepsVideoSound((clock) => {
+    render(
+      <>
+        <TrackVideoPlayer {...props} variant="inline" clock={clock} />
+        <TrackVideoFullscreen {...props} clock={clock} />
+      </>,
+    );
+  });
+  vi.restoreAllMocks();
+});
+
+test("opening fullscreen from the now-playing sheet (which closes it) keeps video sound", async () => {
+  function SheetHost({ clock }: { clock: VideoClock }) {
+    const [sheetOpen, setSheetOpen] = useState(true);
+    return (
+      <>
+        {sheetOpen ? (
+          <TrackVideoPlayer
+            {...props}
+            variant="sheet"
+            clock={clock}
+            onOpenFullscreen={() => setSheetOpen(false)}
+          />
+        ) : null}
+        <TrackVideoFullscreen {...props} clock={clock} />
+      </>
+    );
+  }
+  await expectFullscreenKeepsVideoSound((clock) => {
+    render(<SheetHost clock={clock} />);
+  });
+  vi.restoreAllMocks();
+});
+
+/** The track page's host (yields to the player chrome for the current track) and the chrome's. */
+function FullscreenHosts({ onPage }: { onPage: boolean }) {
+  const current = (player.current.currentTrack as { id: string } | null)?.id === props.trackId;
+  return (
+    <>
+      {onPage ? <TrackVideoFullscreen {...props} hostedElsewhere={current} /> : null}
+      {current ? <TrackVideoFullscreen {...props} /> : null}
+    </>
+  );
+}
+
+test("an open fullscreen view stays open when its track becomes the current track", async () => {
+  setPlayer({ currentTrack: { id: "other" } });
+  const { rerender } = render(<FullscreenHosts onPage />);
+  act(() => openVideoFullscreen("t1"));
+  await screen.findByRole("dialog", { name: /song music video/i });
+
+  // Header Play or the queue reaching the track: the player chrome takes over the view.
+  setPlayer({ currentTrack: { id: "t1" } });
+  rerender(<FullscreenHosts onPage />);
+  expect(getTrackVideoModeState().fullscreenTrackId).toBe("t1");
+  expect(screen.getAllByRole("dialog", { name: /song music video/i })).toHaveLength(1);
+
+  // Leaving the page now leaves the chrome's view alone.
+  rerender(<FullscreenHosts onPage={false} />);
+  expect(getTrackVideoModeState().fullscreenTrackId).toBe("t1");
+  expect(screen.getByRole("dialog", { name: /song music video/i })).toBeInTheDocument();
+});
+
+test("leaving the track page closes its fullscreen view", async () => {
+  setPlayer({ currentTrack: { id: "other" } });
+  const { rerender } = render(<FullscreenHosts onPage />);
+  act(() => openVideoFullscreen("t1"));
+  await screen.findByRole("dialog", { name: /song music video/i });
+
+  rerender(<FullscreenHosts onPage={false} />);
+  expect(getTrackVideoModeState().fullscreenTrackId).toBeNull();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

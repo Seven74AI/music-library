@@ -60,7 +60,7 @@ A plain video with native controls. Playing it pauses the current track so two s
 
 ### Fullscreen
 
-**Fullscreen** under a video (or **Watch video**) opens a full-window view (black, title and artist, **Close**; Escape closes; focus moves to Close and returns on close). While it is open, other instances of that track's video show the cover. From the now-playing sheet the sheet closes first. The view for the current track is hosted by the player (`PlayerVideoFullscreen` in `player-chrome.tsx`); the track page hosts it for a track that is not current.
+**Fullscreen** under a video (or **Watch video**) opens a full-window view (black, title and artist, **Close**; Escape closes; focus moves to Close and returns on close). While it is open, other instances of that track's video show the cover. From the now-playing sheet the sheet closes first. With **Video sound** on, the sound moves to the fullscreen player at the same position (the track stays paused); closing fullscreen hands it back to the track, as the toggle does. The view for the current track is hosted by the player (`PlayerVideoFullscreen` in `player-chrome.tsx`); the track page hosts it for a track that is not current. An open view stays open when its track becomes the current one (the player takes it over); leaving the track page closes a view the page hosts.
 
 ### Errors
 
