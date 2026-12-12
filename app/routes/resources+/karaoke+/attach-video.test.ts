@@ -8,7 +8,10 @@ import { action as attachVideo } from "./attach-video.tsx";
 import { action as saveEdit } from "./save-edit.tsx";
 
 async function createCookie() {
-  const user = await prisma.user.create({ select: { id: true }, data: createUser() });
+  const user = await prisma.user.create({
+    select: { id: true, name: true, username: true },
+    data: createUser(),
+  });
   const session = await prisma.session.create({
     select: { id: true },
     data: { expirationDate: getSessionExpirationDate(), userId: user.id },
@@ -181,6 +184,8 @@ describe("attach-video", () => {
       await post(attachVideo, b.cookie, { versionId: source.id, videoFileId: video.id }),
     );
     expect(blocked.status).toBe(409);
+    // The refusal names the holder.
+    expect(blocked.body.error).toBe(`${a.user.name || a.user.username} is editing this karaoke`);
     expect(await versionCount(track.id)).toBe(count);
 
     // The holder may still attach.

@@ -46,6 +46,7 @@ import {
   type SuccessfulTrackInfo,
 } from "#app/features/upload-progress/progress-store.server";
 import { type Route } from "./+types/upload-audio-batch.ts";
+import { isStrictDateString } from "#app/utils/strict-date.ts";
 
 // Maximum file size: 100MB per file, 500MB for ZIP
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
@@ -126,7 +127,7 @@ async function processWithConcurrency<T, R>(
 // field (non-string title/artist, malformed date) flows into `tx.track.create`
 // and `new Date(...)` and fails the whole transaction. (ASVS L1 input validation.)
 const dateString = (label: string) =>
-  z.string().refine((v) => !Number.isNaN(Date.parse(v)), `${label} must be a valid date`);
+  z.string().refine((v) => isStrictDateString(v), `${label} must be a valid date`);
 
 const UserMetadataSchema = z.object({
   title: z.string().optional(),

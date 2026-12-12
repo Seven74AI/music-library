@@ -1,16 +1,21 @@
 /**
  * @vitest-environment jsdom
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider, useLoaderData, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   KaraokeEditor,
   linesFollowScroll,
+  revealChipScroll,
   type KaraokeEditorVersion,
   type KaraokeVersionSummary,
 } from "./karaoke-editor.tsx";
+import {
+  AudioPlayerContext,
+  type AudioPlayerContextType,
+} from "#app/components/audio-player-context.tsx";
 import { computePeaks } from "#app/features/track-video/audio-peaks.client.ts";
 import { formatVersionDate } from "./karaoke-format.ts";
 
@@ -30,14 +35,11 @@ async function selectWord(user: ReturnType<typeof userEvent.setup>, id: string) 
   await user.click(screen.getByRole("button", { name: new RegExp(`^Select word ${id}:`) }));
 }
 
-/** Open a header sheet ("Re-align…" or "Versions") and return its region. */
-async function openSheet(
-  user: ReturnType<typeof userEvent.setup>,
-  which: "Re-align…" | "Versions",
-) {
+/** Open a header sheet ("Re-time…" or "Versions") and return its region. */
+async function openSheet(user: ReturnType<typeof userEvent.setup>, which: "Re-time…" | "Versions") {
   await user.click(screen.getByRole("button", { name: which }));
   return screen.findByRole("region", {
-    name: which === "Versions" ? "Version history" : "Re-align",
+    name: which === "Versions" ? "Version history" : "Re-time",
   });
 }
 
@@ -74,7 +76,7 @@ const versions: KaraokeVersionSummary[] = [
     createdAt: "2026-01-02T00:00:00.000Z",
     language: "en",
     source: "paste",
-    createdBy: "u1",
+    author: "You",
   },
   {
     id: "v0",
@@ -82,7 +84,15 @@ const versions: KaraokeVersionSummary[] = [
     createdAt: "2026-01-01T00:00:00.000Z",
     language: "en",
     source: "whisper",
-    createdBy: "u1",
+    author: "Ann",
+  },
+  {
+    id: "v2",
+    status: "draft",
+    createdAt: "2025-12-31T00:00:00.000Z",
+    language: "en",
+    source: "paste",
+    author: "Unknown",
   },
 ];
 
@@ -97,10 +107,10 @@ function Where() {
 /** Mimics the editor route: loader picks the version per `:versionId`, keyed by id + job status. */
 function EditorRoute({
   currentVersionId,
-  editLocked,
+  editLockedBy,
 }: {
   currentVersionId: string | null;
-  editLocked?: boolean;
+  editLockedBy?: string | null;
 }) {
   const v = useLoaderData() as KaraokeEditorVersion;
   return (
@@ -112,7 +122,7 @@ function EditorRoute({
         version={v}
         versions={versions}
         currentVersionId={currentVersionId}
-        editLocked={editLocked}
+        editLockedBy={editLockedBy}
       />
       <Where />
     </>
@@ -128,7 +138,14 @@ function renderEditor(
   overrides: Partial<KaraokeEditorVersion> = {},
   currentVersionId: string | null = "v0",
   db: Record<string, KaraokeEditorVersion> = {},
-  { editLocked = false }: { editLocked?: boolean } = {},
+  {
+    editLockedBy = null,
+    appPlayer,
+  }: {
+    editLockedBy?: string | null;
+    /** Render inside the app's player provider with this (stub) value. */
+    appPlayer?: AudioPlayerContextType;
+  } = {},
 ) {
   const first = { ...version, ...overrides };
   db.v1 ??= first;
@@ -139,7 +156,7 @@ function renderEditor(
         id: "editor",
         path: "/library/:trackId/karaoke/:versionId",
         loader: ({ params }) => loadVersion(params.versionId!),
-        element: <EditorRoute currentVersionId={currentVersionId} editLocked={editLocked} />,
+        element: <EditorRoute currentVersionId={currentVersionId} editLockedBy={editLockedBy} />,
       },
       { path: "/library/:trackId", element: <Where /> },
     ],
@@ -148,7 +165,17 @@ function renderEditor(
       hydrationData: { loaderData: { editor: first } },
     },
   );
-  return { ...render(<RouterProvider router={router} />), router };
+  const page = <RouterProvider router={router} />;
+  return {
+    ...render(
+      appPlayer ? (
+        <AudioPlayerContext.Provider value={appPlayer}>{page}</AudioPlayerContext.Provider>
+      ) : (
+        page
+      ),
+    ),
+    router,
+  };
 }
 
 function bodyOf(url: string) {
@@ -240,11 +267,11 @@ test("the video takes no space until it loads, can be hidden, and is removed on 
   expect(screen.queryByRole("button", { name: /^(hide|show) video$/i })).toBeNull();
 });
 
-test("header opens Re-align and Version history sheets; the pinned player holds audio, preview and timeline", async () => {
+test("header opens Re-time and Version history sheets; the pinned player holds audio, preview and timeline", async () => {
   const user = userEvent.setup();
   const { container } = renderEditor();
   // Neither is an inline section of the page.
-  expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Version history" })).toBeNull();
 
   const player = screen.getByRole("region", { name: "Player" });
@@ -265,21 +292,23 @@ test("header opens Re-align and Version history sheets; the pinned player holds 
   expect(within(player).getByTestId("preview-lines")).toHaveTextContent("bye");
   expect(within(player).queryAllByTestId("word-chip")).toHaveLength(0);
 
-  const realign = await openSheet(user, "Re-align…");
+  const realign = await openSheet(user, "Re-time…");
   expect(within(realign).getByLabelText("Lyrics text")).toHaveValue("hello big\nbye");
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull());
 
-  // Header: a status badge and plain language/source names, no version id or raw codes.
-  const header = screen.getByRole("button", { name: "Save" }).parentElement!;
-  expect(within(header).getByText("Draft")).toBeInTheDocument();
+  // Header: plain language/source names, no version id or raw codes; the status badge
+  // sits in the pinned player's top row instead.
+  const header = screen.getByTestId("karaoke-header");
   expect(within(header).getByText("English · Pasted lyrics")).toBeInTheDocument();
+  expect(within(header).queryByText("Draft")).toBeNull();
+  expect(within(player).getByText("Draft")).toBeInTheDocument();
   expect(header.textContent).not.toMatch(/\bv1\b|\bdraft\b|\ben\b|\bpaste\b/);
 
   // Version history: local friendly dates and plain words.
   const history = await openSheet(user, "Versions");
   const [newer, older] = within(history).getAllByRole("listitem");
-  expect([newer, older]).toHaveLength(2);
+  expect(within(history).getAllByRole("listitem")).toHaveLength(3);
   expect(
     within(newer!).getByRole("link", { name: formatVersionDate(versions[0]!.createdAt) }),
   ).toBeInTheDocument();
@@ -306,18 +335,188 @@ test("selecting a chip seeks the audio to the word start", async () => {
   );
 });
 
-test("save posts unchanged text + lines for the version and navigates to the new one", async () => {
+test("the pinned player's top row shows status, save state, Save and Mark ready; only unsaved edits can be saved", async () => {
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
   const user = userEvent.setup();
   renderEditor();
+  const player = screen.getByRole("region", { name: "Player" });
+  const bar = within(player).getByTestId("karaoke-save-bar");
+  expect(player.firstElementChild).toBe(bar);
+  expect(within(bar).getByText("Draft")).toBeInTheDocument();
+  const state = within(bar).getByRole("status");
+  const save = within(bar).getByRole("button", { name: "Save" });
+  const markReady = within(bar).getByRole("button", { name: "Mark ready" });
+
+  // Fresh open: nothing to save; neither Save nor Ctrl+S posts, and Ctrl+S never opens the browser's dialog.
+  expect(state).toHaveTextContent("Saved");
+  expect(save).toHaveAttribute("aria-disabled", "true");
+  expect(markReady).toBeEnabled();
+  expect(within(bar).queryByText("Save first")).toBeNull();
+  await user.click(save);
+  expect(fireEvent.keyDown(document.body, { key: "s", ctrlKey: true })).toBe(false);
+  expect(fireEvent.keyDown(document.body, { key: "s", metaKey: true })).toBe(false);
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // Edit, undo, redo: the save state, Save and Mark ready follow.
+  await selectWord(user, "1.1");
+  await user.type(screen.getByLabelText("Word 1.1"), "!");
+  expect(state).toHaveTextContent("Unsaved edits");
+  expect(save).toBeEnabled();
+  expect(save).not.toHaveAttribute("aria-disabled");
+  expect(markReady).toBeDisabled();
+  expect(within(bar).getByText("Save first")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(state).toHaveTextContent("Saved");
+  expect(save).toHaveAttribute("aria-disabled", "true");
+  expect(within(bar).queryByText("Save first")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Redo" }));
+  expect(state).toHaveTextContent("Unsaved edits");
+
+  await user.click(save);
+  await waitFor(() =>
+    expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v2"),
+  );
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const body = bodyOf("/resources/karaoke/save-edit");
+  expect(body.get("versionId")).toBe("v1");
+  expect(body.get("text")).toBe("hello! big\nbye");
+  expect((JSON.parse(body.get("lines")!) as KaraokeEditorVersion["lines"])[0]![0]!.word).toBe(
+    "hello!",
+  );
+});
+
+test("Ctrl/⌘+S saves the latest lines once from anywhere, even mid-typing in a time field, and keeps my place", async () => {
+  let finish!: () => void;
+  fetchMock
+    .mockImplementationOnce(() => json({ success: true, versionId: "v2" }))
+    .mockImplementationOnce(() => json({ success: true, versionId: "v3" }))
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = () => resolve(new Response(JSON.stringify({ success: true, versionId: "v4" })));
+        }),
+    );
+  const user = userEvent.setup();
+  const { container } = renderEditor();
+  const where = () => screen.getByTestId("where").textContent;
+  const postedLines = (n: number): any =>
+    JSON.parse(
+      new URLSearchParams(String((fetchMock.mock.calls[n]![1] as RequestInit).body)).get("lines")!,
+    );
+
+  // A typed Start time that is not committed yet (no blur, no Enter) is saved too.
+  await selectWord(user, "2.1");
+  const start = screen.getByLabelText("Start 2.1");
+  await user.clear(start);
+  await user.type(start, "3.25");
+  expect(start).toHaveFocus();
+  stubAudioTime(container.querySelector("audio")!, 40);
+  Object.defineProperty(window, "scrollY", { configurable: true, value: 337 });
+  await user.keyboard("{Control>}s{/Control}");
+  await waitFor(() => expect(where()).toBe("/library/t1/karaoke/v2"));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(postedLines(0)[1][0]).toEqual({ word: "bye", start: 3.25, end: 3.5 });
+  // Same place as the Save button keeps: selection, scroll and audio time.
+  expect(chip("2.1")).toHaveAttribute("aria-pressed", "true");
+  expect(window.scrollTo).toHaveBeenCalledWith(0, 337);
+  const setter = stubAudioTime(container.querySelector("audio")!, 0);
+  fireEvent.loadedMetadata(container.querySelector("audio")!);
+  expect(setter).toHaveBeenCalledWith(40);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+
+  // ⌘+S while typing in a Word input.
+  await selectWord(user, "1.1");
+  await user.type(screen.getByLabelText("Word 1.1"), "x");
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() => expect(where()).toBe("/library/t1/karaoke/v3"));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(postedLines(1)[0][0].word).toBe("hellox");
+
+  // From the page body; repeats while the save is in flight post nothing.
+  await deleteWord(user, "2.1");
+  (document.activeElement as HTMLElement).blur();
+  expect(fireEvent.keyDown(document.body, { key: "s", ctrlKey: true })).toBe(false);
+  expect(fireEvent.keyDown(document.body, { key: "s", ctrlKey: true })).toBe(false);
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  finish();
+  await waitFor(() => expect(where()).toBe("/library/t1/karaoke/v4"));
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(postedLines(2)).toHaveLength(1);
+});
+
+test("a Save click right after typing a time saves it in one click", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
+  const user = userEvent.setup();
+  renderEditor();
+  await selectWord(user, "2.1");
+  const start = screen.getByLabelText("Start 2.1");
+  await user.clear(start);
+  await user.type(start, "3.25"); // typed, not committed: nothing unsaved yet
+  expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v2"),
   );
-  const body = bodyOf("/resources/karaoke/save-edit");
-  expect(body.get("versionId")).toBe("v1");
-  expect(body.get("text")).toBe("hello big\nbye");
-  expect(JSON.parse(body.get("lines")!)).toEqual(version.lines);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const lines = JSON.parse(
+    bodyOf("/resources/karaoke/save-edit").get("lines")!,
+  ) as KaraokeEditorVersion["lines"];
+  expect(lines[1]![0]).toEqual({ word: "bye", start: 3.25, end: 3.5 });
+});
+
+test("Ctrl/⌘+S: a clean version keeps the field focused; sheets, dialogs and generating post nothing; from a chip a failed save keeps the edits", async () => {
+  fetchMock.mockImplementation(() => json({ success: false, error: "boom" }, 500));
+  const user = userEvent.setup();
+  const ctrlS = (target: Element, init: Partial<KeyboardEventInit> = {}) =>
+    fireEvent.keyDown(target, { key: "s", ctrlKey: true, ...init });
+  const { unmount } = renderEditor();
+
+  // Clean: nothing posts and the caret stays in the field.
+  await selectWord(user, "1.1");
+  const word = screen.getByLabelText("Word 1.1");
+  await user.click(word);
+  await user.keyboard("{Control>}s{/Control}");
+  expect(word).toHaveFocus();
+  // A non-Latin layout (Cyrillic "ы" on the S key) is still Ctrl+S, never the browser dialog.
+  expect(ctrlS(word, { key: "ы", code: "KeyS" })).toBe(false);
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  await user.type(word, "!");
+  // An editor sheet open: prevented, nothing posted.
+  await user.click(screen.getByRole("button", { name: "Shortcuts" }));
+  await screen.findByRole("region", { name: "Keyboard shortcuts" });
+  expect(ctrlS(document.activeElement ?? document.body)).toBe(false);
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Keyboard shortcuts" })).toBeNull(),
+  );
+  // A dialog that is not the editor's (e.g. app-level) holding focus: prevented, nothing posted.
+  const appDialog = document.createElement("div");
+  appDialog.setAttribute("role", "dialog");
+  appDialog.innerHTML = "<button>OK</button>";
+  document.body.append(appDialog);
+  appDialog.querySelector("button")!.focus();
+  expect(ctrlS(appDialog.querySelector("button")!)).toBe(false);
+  appDialog.remove();
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // Focus on a word chip: saves; the failure shows in the player and the edits stay.
+  chip("1.1").focus();
+  expect(ctrlS(chip("1.1"))).toBe(false);
+  const alert = await screen.findByRole("alert");
+  expect(screen.getByRole("region", { name: "Player" })).toContainElement(alert);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v1");
+  expect(chip("1.1")).toHaveTextContent("hello!");
+  expect(within(screen.getByTestId("karaoke-save-bar")).getByRole("status")).toHaveTextContent(
+    "Unsaved edits",
+  );
+  unmount();
+
+  // While generating: prevented, nothing posted.
+  renderEditor({ jobStatus: "processing" });
+  expect(ctrlS(document.body)).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
 test("edit word text, nudge and set times are serialized", async () => {
@@ -337,6 +536,55 @@ test("edit word text, nudge and set times are serialized", async () => {
   expect(lines[0][0]).toEqual({ word: "yo", start: 1.05, end: 1.45 });
   expect(lines[1][0]).toEqual({ word: "bye", start: 3, end: 4.25 });
   expect(bodyOf("/resources/karaoke/save-edit").get("text")).toBe("yo big\nbye");
+});
+
+test("shift from here to the end and shift line move many words, one undo step per press", async () => {
+  const user = userEvent.setup();
+  renderEditor();
+  const undoBtn = screen.getByRole("button", { name: "Undo" });
+  const start = (id: string) => (screen.getByLabelText(`Start ${id}`) as HTMLInputElement).value;
+  const end = (id: string) => (screen.getByLabelText(`End ${id}`) as HTMLInputElement).value;
+  await selectWord(user, "1.1");
+  const line = within(screen.getByTestId("selected-word-editor")).getByRole("group", {
+    name: "Line",
+  });
+  expect(within(line).getByText("Shift line")).toBeInTheDocument();
+  expect(within(line).getByText("Shift from here to the end")).toBeInTheDocument();
+  expect(within(line).getByRole("button", { name: "Shift to end later 1.1" }).textContent).toBe(
+    "+ 50 ms",
+  );
+
+  // Four presses from the song's first word: every word is 200 ms later, the word stays selected.
+  for (let i = 0; i < 4; i++) {
+    await user.click(screen.getByRole("button", { name: "Shift to end later 1.1" }));
+  }
+  expect(start("1.1")).toBe("00:01.20");
+  expect(end("1.1")).toBe("00:01.70");
+  await selectWord(user, "2.1");
+  expect(start("2.1")).toBe("00:03.20");
+  expect(end("2.1")).toBe("00:03.70");
+
+  // Four undos restore every original time, one press each.
+  for (let i = 0; i < 4; i++) await user.click(undoBtn);
+  expect(undoBtn).toBeDisabled();
+  await selectWord(user, "2.1");
+  expect(start("2.1")).toBe("00:03.00");
+  await selectWord(user, "1.2");
+  expect(start("1.2")).toBe("00:01.60");
+
+  // Shift line moves only that line, keeping each word's length; the word stays selected.
+  await user.click(screen.getByRole("button", { name: "Shift line later 1.2" }));
+  await user.click(screen.getByRole("button", { name: "Shift line later 1.2" }));
+  await user.click(screen.getByRole("button", { name: "Shift line earlier 1.2" }));
+  expect(start("1.2")).toBe("00:01.65");
+  const lines = await savedLines(user);
+  expect(lines).toEqual([
+    [
+      { word: "hello", start: 1.05, end: 1.55 },
+      { word: "big", start: 1.65, end: 2.05 },
+    ],
+    [{ word: "bye", start: 3, end: 3.5 }],
+  ]);
 });
 
 test("add, delete and merge words", async () => {
@@ -500,8 +748,10 @@ test("invalid timings block save client-side, select and reveal the bad word, an
 test("a whole-song validation issue shows in the player and selects nothing", async () => {
   const user = userEvent.setup();
   // More lines than the schema allows: the issue has no line to point at.
-  const many = Array.from({ length: 501 }, (_, i) => [{ word: "w", start: i, end: i + 0.5 }]);
+  const many = Array.from({ length: 502 }, (_, i) => [{ word: "w", start: i, end: i + 0.5 }]);
   renderEditor({ lines: many });
+  // Still too many lines, now unsaved.
+  await user.click(screen.getByRole("button", { name: "Join line 1 with next" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   const alert = await screen.findByRole("alert");
   expect(within(screen.getByRole("region", { name: "Player" })).getByRole("alert")).toBe(alert);
@@ -516,9 +766,13 @@ test("a line-level validation issue shows in that line's box, posts nothing and 
   // More words in line 2 than the schema allows: the issue names the line, not a word.
   const long = Array.from({ length: 201 }, (_, i) => ({ word: "w", start: 5 + i, end: 5.5 + i }));
   renderEditor({ lines: [version.lines[0]!, long] });
-  await user.click(screen.getByRole("button", { name: "Save" }));
+  // Joined, line 1 now has too many words: still invalid, now unsaved.
+  await user.click(screen.getByRole("button", { name: "Join line 1 with next" }));
+  // Ctrl+S runs the same validation as Save.
+  (document.activeElement as HTMLElement).blur();
+  expect(fireEvent.keyDown(document.body, { key: "s", ctrlKey: true })).toBe(false);
   const alert = await screen.findByRole("alert");
-  expect(screen.getAllByTestId("karaoke-line")[1]).toContainElement(alert);
+  expect(screen.getAllByTestId("karaoke-line")[0]).toContainElement(alert);
   expect(within(screen.getByRole("region", { name: "Player" })).queryByRole("alert")).toBeNull();
   expect(
     screen.getAllByTestId("word-chip").filter((c) => c.getAttribute("aria-pressed") === "true"),
@@ -526,56 +780,60 @@ test("a line-level validation issue shows in that line's box, posts nothing and 
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-test("someone else's edit lock is shown on open; the actions still post and explain why they may be refused", async () => {
+test("someone else's edit lock is shown on open, naming the holder; the actions still post and explain why they may be refused", async () => {
   fetchMock.mockImplementation(() =>
-    json({ success: false, error: "Karaoke is being edited by someone else" }, 409),
+    json({ success: false, error: "Ann is editing this karaoke" }, 409),
   );
   const user = userEvent.setup();
-  const { unmount } = renderEditor({}, "v0", {}, { editLocked: true });
+  const { unmount } = renderEditor({}, "v0", {}, { editLockedBy: "Ann" });
   const player = screen.getByRole("region", { name: "Player" });
   const lockStatus = within(player)
     .getAllByRole("status")
-    .find((el) => /someone else/i.test(el.textContent ?? ""));
+    .find((el) => /^Ann is editing/.test(el.textContent ?? ""));
   expect(lockStatus).toBeDefined();
-  // Never names the holder; lists every refused action.
-  for (const action of ["Save", "Mark ready", "Re-align", "Re-transcribe", "Restore"]) {
+  // Names the holder; lists every refused action.
+  for (const action of ["Save", "Mark ready", "Re-time", "Transcribe from audio", "Restore"]) {
     expect(lockStatus).toHaveTextContent(action);
   }
 
   const save = screen.getByRole("button", { name: "Save" });
   const markReady = screen.getByRole("button", { name: "Mark ready" });
+  // Save is only aria-disabled (nothing unsaved yet), so it stays focusable; both say why they may be refused.
+  expect(save).toHaveAttribute("aria-disabled", "true");
+  expect(save).toBeEnabled();
+  expect(markReady).toBeEnabled();
   for (const button of [save, markReady]) {
-    expect(button).toBeEnabled();
-    expect(button).toHaveAttribute("title");
+    expect(button.title).toMatch(/Ann/);
     expect(button).toHaveAccessibleDescription(lockStatus!.textContent!);
   }
-  const realign = await openSheet(user, "Re-align…");
-  for (const name of ["Re-align", "Re-transcribe"]) {
+  const realign = await openSheet(user, "Re-time…");
+  for (const name of ["Re-time", "Transcribe from audio"]) {
     const button = within(realign).getByRole("button", { name });
     expect(button).toBeEnabled();
     expect(button).toHaveAttribute("title");
     expect(button).toHaveAccessibleDescription(lockStatus!.textContent!);
   }
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull());
   const history = await openSheet(user, "Versions");
-  const restore = within(history).getByRole("button", { name: restoreName(versions[0]!) });
+  const restore = within(history).getByRole("button", { name: restoreName(versions[2]!) });
   expect(restore).toBeEnabled();
   expect(restore).toHaveAccessibleDescription(lockStatus!.textContent!);
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("region", { name: "Version history" })).toBeNull());
 
-  // The lock may have expired, so Save still posts; a 409 still shows as the alert.
+  // The lock may have expired, so Save still posts unsaved edits; a 409 still shows as the alert.
+  await deleteWord(user, "2.1");
+  expect(save).toBeEnabled();
   await user.click(save);
-  expect(await within(player).findByRole("alert")).toBeInTheDocument();
+  expect(await within(player).findByRole("alert")).toHaveTextContent(/Ann/);
   expect(fetchMock).toHaveBeenCalledTimes(1);
 
   // Unsaved edits: Mark ready gives its own reason, not the lock's; clean again, the lock's is back.
-  await deleteWord(user, "2.1");
   expect(screen.getByRole("button", { name: "Mark ready" })).not.toHaveAttribute(
     "aria-describedby",
   );
-  expect(screen.getByRole("button", { name: "Mark ready" }).title).not.toMatch(/someone else/i);
+  expect(screen.getByRole("button", { name: "Mark ready" }).title).not.toMatch(/Ann/);
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(screen.getByRole("button", { name: "Mark ready" })).toHaveAccessibleDescription(
     lockStatus!.textContent!,
@@ -584,7 +842,7 @@ test("someone else's edit lock is shown on open; the actions still post and expl
 
   // No lock (or the viewer's own): no lock text, no extra title or description.
   renderEditor();
-  expect(screen.queryByText(/someone else/i)).toBeNull();
+  expect(screen.queryByText(/is editing this karaoke/i)).toBeNull();
   for (const name of ["Save", "Mark ready"]) {
     const button = screen.getByRole("button", { name });
     expect(button).not.toHaveAttribute("title");
@@ -592,17 +850,41 @@ test("someone else's edit lock is shown on open; the actions still post and expl
   }
 });
 
-test("version history lists versions, marks current, restore posts", async () => {
-  fetchMock.mockImplementation(() => json({ success: true, currentVersionId: "v1" }));
+test("version history names authors, marks the current and the open version, restore posts", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, currentVersionId: "v2" }));
   const user = userEvent.setup();
+  const { unmount } = renderEditor({}, "v1");
+  // The open version that is also current shows both marks and no Restore.
+  let history = await openSheet(user, "Versions");
+  let [open] = within(history).getAllByRole("listitem");
+  expect(within(open!).getByText("Current")).toBeInTheDocument();
+  expect(within(open!).getByText("Viewing")).toBeInTheDocument();
+  expect(within(open!).queryByRole("button", { name: /^Restore/ })).toBeNull();
+  unmount();
+
   renderEditor();
-  const history = await openSheet(user, "Versions");
-  expect(within(history).getAllByRole("listitem")).toHaveLength(2);
-  expect(within(history).getByText(/current/i)).toBeInTheDocument();
-  expect(within(history).queryByRole("button", { name: restoreName(versions[1]!) })).toBeNull();
-  await user.click(within(history).getByRole("button", { name: restoreName(versions[0]!) }));
+  history = await openSheet(user, "Versions");
+  const rows = within(history).getAllByRole("listitem");
+  expect(rows).toHaveLength(3);
+  open = rows[0];
+  const [, current, other] = rows;
+  // The open version: Viewing (the link is the current page), no Restore.
+  expect(within(open!).getByText("Viewing")).toBeInTheDocument();
+  expect(within(open!).getByRole("link")).toHaveAttribute("aria-current", "page");
+  expect(within(open!).queryByRole("button", { name: /^Restore/ })).toBeNull();
+  expect(within(open!).queryByText("Current")).toBeNull();
+  // The current version: Current, no Restore.
+  expect(within(current!).getByText("Current")).toBeInTheDocument();
+  expect(within(current!).queryByText("Viewing")).toBeNull();
+  expect(within(current!).getByRole("link")).not.toHaveAttribute("aria-current");
+  expect(within(current!).queryByRole("button", { name: /^Restore/ })).toBeNull();
+  // Every row names its author.
+  expect(open).toHaveTextContent("by You");
+  expect(current).toHaveTextContent("by Ann");
+  expect(other).toHaveTextContent("by Unknown");
+  await user.click(within(other!).getByRole("button", { name: restoreName(versions[2]!) }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-  expect(bodyOf("/resources/karaoke/restore").get("versionId")).toBe("v1");
+  expect(bodyOf("/resources/karaoke/restore").get("versionId")).toBe("v2");
   // The sheet closes so the outcome shows on the page.
   expect(await screen.findByText("Restored")).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Version history" })).toBeNull();
@@ -753,11 +1035,37 @@ test("Mark ready without a video asks first and posts only on Mark ready anyway"
   expect(bodyOf("/resources/karaoke/mark-ready").get("versionId")).toBe("v1");
 });
 
-test("mark ready is disabled while generating, and editing is replaced by a status", () => {
+test("mark ready is disabled while generating, and editing is replaced by a status that says how long the job has run", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    vi.setSystemTime(new Date("2026-06-01T12:01:05.000Z"));
+    renderEditor({
+      jobStatus: "processing",
+      lines: [],
+      jobStartedAt: "2026-06-01T12:00:00.000Z",
+    });
+    const status = screen.getByText(/generating word timings/i);
+    expect(status).toHaveAttribute("role", "status");
+    const elapsed = screen.getByTestId("generation-elapsed");
+    // The status shows the running time; the per-second tick is hidden from screen readers,
+    // which read it to the minute so the live status is not re-announced every second.
+    expect(status).toContainElement(elapsed);
+    expect(elapsed).toHaveTextContent("Running for 1 min 5 s.");
+    expect(elapsed).toHaveAttribute("aria-hidden", "true");
+    expect(within(status).getByText("Running for 1 min.")).toHaveClass("sr-only");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(elapsed).toHaveTextContent("Running for 1 min 6 s.");
+    expect(within(status).getByText("Running for 1 min.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Re-time…" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
+  } finally {
+    vi.useRealTimers();
+  }
+  cleanup();
+  // No job start known: no elapsed time.
   renderEditor({ jobStatus: "processing", lines: [] });
-  expect(screen.getByText(/generating/i)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Open Re-align…" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
+  expect(screen.getByText(/generating word timings/i)).toBeInTheDocument();
+  expect(screen.queryByTestId("generation-elapsed")).toBeNull();
 });
 
 test("mark ready is disabled with unsaved changes", async () => {
@@ -768,15 +1076,15 @@ test("mark ready is disabled with unsaved changes", async () => {
   expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
 });
 
-test("re-align posts the text; re-transcribe posts an explicit empty text", async () => {
+test("re-time posts the text; transcribe from audio posts an explicit empty text", async () => {
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v3", jobId: "j1" }));
   const user = userEvent.setup();
   renderEditor();
-  await openSheet(user, "Re-align…");
+  await openSheet(user, "Re-time…");
   const text = screen.getByLabelText("Lyrics text");
   await user.clear(text);
   await user.type(text, "new words");
-  await user.click(screen.getByRole("button", { name: "Re-align" }));
+  await user.click(screen.getByRole("button", { name: "Re-time" }));
   await waitFor(() =>
     expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v3"),
   );
@@ -786,8 +1094,8 @@ test("re-align posts the text; re-transcribe posts an explicit empty text", asyn
   expect(body.get("text")).toBe("new words");
 
   fetchMock.mockClear();
-  await openSheet(user, "Re-align…");
-  await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
+  await openSheet(user, "Re-time…");
+  await user.click(screen.getByRole("button", { name: "Transcribe from audio" }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   expect(screen.queryByRole("alertdialog")).toBeNull();
   const body2 = bodyOf("/resources/karaoke/re-align");
@@ -809,6 +1117,10 @@ test("preview audio surfaces an error when the source cannot be resolved", async
   resolveMock.mockResolvedValue(null);
   renderEditor();
   expect(await screen.findByRole("alert")).toHaveTextContent(/could not load audio/i);
+  // Nothing to play: the transport's Play and Back 2 s are disabled.
+  const transport = screen.getByRole("group", { name: "Transport" });
+  expect(within(transport).getByRole("button", { name: "Play" })).toBeDisabled();
+  expect(within(transport).getByRole("button", { name: "Back 2 s" })).toBeDisabled();
   // The timeline says it is unavailable instead of loading forever.
   const status = screen.getByTestId("timeline-status");
   expect(status).toHaveAttribute("role", "status");
@@ -817,17 +1129,17 @@ test("preview audio surfaces an error when the source cannot be resolved", async
   expect(screen.getByTestId("karaoke-waveform")).not.toHaveAttribute("aria-busy");
 });
 
-test("re-align, re-transcribe and restore are disabled while generating", async () => {
+test("re-time, transcribe from audio and restore are disabled while generating", async () => {
   const user = userEvent.setup();
   renderEditor({ jobStatus: "dispatched", lines: [] });
   expect(screen.queryByTestId("karaoke-waveform")).toBeNull();
-  const realign = await openSheet(user, "Re-align…");
-  expect(within(realign).getByRole("button", { name: "Re-align" })).toBeDisabled();
-  expect(within(realign).getByRole("button", { name: "Re-transcribe" })).toBeDisabled();
+  const realign = await openSheet(user, "Re-time…");
+  expect(within(realign).getByRole("button", { name: "Re-time" })).toBeDisabled();
+  expect(within(realign).getByRole("button", { name: "Transcribe from audio" })).toBeDisabled();
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull());
   const history = await openSheet(user, "Versions");
-  expect(within(history).getByRole("button", { name: restoreName(versions[0]!) })).toBeDisabled();
+  expect(within(history).getByRole("button", { name: restoreName(versions[2]!) })).toBeDisabled();
 });
 
 test("with no lines, Mark ready is disabled and Add first word starts a line at the playhead", async () => {
@@ -836,22 +1148,24 @@ test("with no lines, Mark ready is disabled and Add first word starts a line at 
   stubAudioTime(container.querySelector("audio")!, 7.5);
   expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
   expect(screen.getByText("No lines yet.")).toBeInTheDocument();
-  // The prompt explains how to get lines and opens the Re-align sheet.
+  // The prompt explains how to get lines and opens the Re-time sheet.
   const lines = screen.getByRole("region", { name: "Lines" });
-  expect(lines).toHaveTextContent(/Re-align/);
-  expect(lines).toHaveTextContent(/Re-transcribe/);
-  await user.click(within(lines).getByRole("button", { name: "Open Re-align…" }));
-  const realign = await screen.findByRole("region", { name: "Re-align" });
-  expect(within(realign).getByRole("button", { name: "Re-transcribe" })).toBeInTheDocument();
+  expect(lines).toHaveTextContent(/Re-time/);
+  expect(lines).toHaveTextContent(/Transcribe from audio/);
+  await user.click(within(lines).getByRole("button", { name: "Open Re-time…" }));
+  const realign = await screen.findByRole("region", { name: "Re-time" });
+  expect(
+    within(realign).getByRole("button", { name: "Transcribe from audio" }),
+  ).toBeInTheDocument();
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull());
   await user.type(screen.getByLabelText("First word text"), "hi");
   await user.click(screen.getByRole("button", { name: "Add first word" }));
   expect(screen.getAllByTestId("word-chip").map((c) => c.textContent)).toEqual(["hi"]);
   expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByLabelText("Start 1.1")).toHaveValue("00:07.50");
   expect(screen.queryByText("No lines yet.")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Open Re-align…" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open Re-time…" })).toBeNull();
 });
 
 test("time inputs show mm:ss.cc, commit typed times on blur or Enter, and revert invalid text", async () => {
@@ -946,7 +1260,9 @@ test("a waveform decoding failure ends the loading status and leaves an empty (n
   await waitFor(() => expect(screen.queryByTestId("timeline-status")).toBeNull());
   expect(screen.getByTestId("karaoke-waveform")).not.toHaveAttribute("aria-busy");
   // The failed peaks keep the placeholder "no waveform data" state: a single, bar-less peak.
-  expect(screen.getByRole("img", { name: "Waveform timeline" }).getAttribute("data-peaks")).toBe("1");
+  expect(screen.getByRole("img", { name: "Waveform timeline" }).getAttribute("data-peaks")).toBe(
+    "1",
+  );
 });
 
 test("zoomed timeline follows the playhead only while playing and reveals a selected word", async () => {
@@ -956,22 +1272,7 @@ test("zoomed timeline follows the playhead only while playing and reveals a sele
     lines: [[{ word: "intro", start: 1, end: 1.5 }], [{ word: "late", start: 80, end: 80.4 }]],
   };
   // jsdom has no layout: give the timeline a 1000 px view and a real scroll position.
-  let left = 0;
-  const isTimeline = (el: HTMLElement) => el.dataset.testid === "karaoke-waveform";
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return isTimeline(this) ? 1000 : 0;
-  });
-  vi.spyOn(Element.prototype, "scrollLeft", "get").mockImplementation(function (this: Element) {
-    return isTimeline(this as HTMLElement) ? left : 0;
-  });
-  vi.spyOn(Element.prototype, "scrollLeft", "set").mockImplementation(function (
-    this: Element,
-    v: number,
-  ) {
-    if (isTimeline(this as HTMLElement)) left = v;
-  });
+  const scroll = mockTimelineLayout();
   const { container } = renderEditor(long);
   const audio = container.querySelector("audio")!;
   Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
@@ -989,19 +1290,191 @@ test("zoomed timeline follows the playhead only while playing and reveals a sele
     },
   });
   fireEvent.timeUpdate(audio);
-  expect(left).toBe(0); // paused: the view never moves on its own
+  expect(scroll.left).toBe(0); // paused: the view never moves on its own
 
   fireEvent.play(audio);
   fireEvent.timeUpdate(audio);
-  await waitFor(() => expect(left).toBe(890)); // playhead re-anchored ~10 % from the left
+  await waitFor(() => expect(scroll.left).toBe(890)); // playhead re-anchored ~10 % from the left
 
   fireEvent.pause(audio);
   now = 50;
   fireEvent.timeUpdate(audio);
-  expect(left).toBe(890);
+  expect(scroll.left).toBe(890);
 
   await selectWord(user, "2.1");
-  await waitFor(() => expect(left).toBe(8020 - 500)); // selected word centred
+  await waitFor(() => expect(scroll.left).toBe(8020 - 500)); // selected word centred
+});
+
+/** jsdom has no layout: give the timeline a 1000 px view and a real scroll position. */
+function mockTimelineLayout() {
+  const scroll = { left: 0 };
+  const isTimeline = (el: HTMLElement) => el.dataset.testid === "karaoke-waveform";
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return isTimeline(this) ? 1000 : 0;
+  });
+  vi.spyOn(Element.prototype, "scrollLeft", "get").mockImplementation(function (this: Element) {
+    return isTimeline(this as HTMLElement) ? scroll.left : 0;
+  });
+  vi.spyOn(Element.prototype, "scrollLeft", "set").mockImplementation(function (
+    this: Element,
+    v: number,
+  ) {
+    if (isTimeline(this as HTMLElement)) scroll.left = v;
+  });
+  return scroll;
+}
+
+test("at Song zoom, clicking a line seeks to its start and zooms to 10 s centred on it; a gap only seeks", async () => {
+  const user = userEvent.setup();
+  const scroll = mockTimelineLayout();
+  const { container } = renderEditor({
+    lines: [
+      [{ word: "intro", start: 1, end: 2 }],
+      [
+        { word: "late", start: 50, end: 51 },
+        { word: "line", start: 51, end: 52 },
+      ],
+    ],
+  });
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  const seekTo = stubAudioTime(audio, 0);
+  const zoomButton = (name: string) => screen.getByRole("button", { name });
+  await user.click(zoomButton("Song"));
+  expect(zoomButton("Song")).toHaveAttribute("aria-pressed", "true");
+  const canvas = screen.getByRole("img", { name: "Waveform timeline" });
+
+  // Song zoom on 1000 px → 10 px/s. x 300 (30 s) is in the gap between the lines.
+  fireEvent.pointerDown(canvas, { clientX: 300, pointerId: 1 });
+  fireEvent.pointerUp(canvas, { clientX: 300, pointerId: 1 });
+  expect(seekTo).toHaveBeenLastCalledWith(30);
+  expect(zoomButton("Song")).toHaveAttribute("aria-pressed", "true");
+
+  // x 515 (51.5 s) is inside the second line (50..52 s): no drag, a line click.
+  fireEvent.pointerDown(canvas, { clientX: 515, pointerId: 1 });
+  fireEvent.pointerMove(canvas, { clientX: 540, pointerId: 1 });
+  fireEvent.pointerUp(canvas, { clientX: 540, pointerId: 1 });
+  expect(seekTo).toHaveBeenLastCalledWith(50);
+  expect(zoomButton("10 s")).toHaveAttribute("aria-pressed", "true");
+  // 10 s zoom → 100 px/s; the line spans x 5000..5200, centred in the 1000 px view.
+  expect(scroll.left).toBe(5100 - 500);
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled(); // nothing was dragged
+});
+
+test("Ctrl/⌘+wheel over the timeline steps the zoom; a plain wheel is left alone", () => {
+  mockTimelineLayout();
+  let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  const scroller = screen.getByTestId("karaoke-waveform");
+  const pressed = () =>
+    within(screen.getByRole("group", { name: "Timeline zoom" }))
+      .getAllByRole("button")
+      .find((b) => b.getAttribute("aria-pressed") === "true")?.textContent;
+  const reachedWindow = vi.fn();
+  window.addEventListener("wheel", reachedWindow);
+  const wheel = (init: WheelEventInit) => {
+    now += 200;
+    return fireEvent.wheel(scroller, init);
+  };
+  try {
+    expect(pressed()).toBe("10 s");
+    // A plain wheel is not intercepted (scrolls as usual, counts as hand scrolling).
+    expect(wheel({ deltaY: -100 })).toBe(true);
+    expect(pressed()).toBe("10 s");
+    expect(reachedWindow).toHaveBeenCalledTimes(1);
+
+    // Down zooms out, stopping at Song; no browser page zoom, no hand-scroll signal.
+    expect(wheel({ deltaY: 100, ctrlKey: true })).toBe(false); // default prevented
+    expect(pressed()).toBe("30 s");
+    wheel({ deltaY: 100, metaKey: true });
+    expect(pressed()).toBe("Song");
+    wheel({ deltaY: 100, ctrlKey: true });
+    expect(pressed()).toBe("Song");
+    expect(reachedWindow).toHaveBeenCalledTimes(1);
+
+    // Up zooms in; steps within 150 ms of the last are ignored.
+    wheel({ deltaY: -100, ctrlKey: true });
+    expect(pressed()).toBe("30 s");
+    now += 50 - 200; // next wheel lands 50 ms after the last step
+    wheel({ deltaY: -100, ctrlKey: true });
+    expect(pressed()).toBe("30 s");
+    wheel({ deltaY: -100, ctrlKey: true });
+    expect(pressed()).toBe("10 s");
+    wheel({ deltaY: -100, ctrlKey: true });
+    expect(pressed()).toBe("10 s");
+  } finally {
+    window.removeEventListener("wheel", reachedWindow);
+  }
+});
+
+/** A 2D context stub that records the blocks (rounded rects) and texts of the latest draw. */
+function recordCanvas() {
+  const blocks: { x: number; y: number; w: number; h: number }[] = [];
+  const texts: { text: string; y: number }[] = [];
+  const reset = () => {
+    blocks.length = 0;
+    texts.length = 0;
+  };
+  const ctx = new Proxy(
+    {
+      roundRect: (x: number, y: number, w: number, h: number) => blocks.push({ x, y, w, h }),
+      fillText: (text: string, _x: number, y: number) => texts.push({ text, y }),
+      // Every draw starts by clearing the canvas.
+      clearRect: reset,
+    } as Record<string | symbol, unknown>,
+    {
+      get: (target, key) => (key in target ? target[key] : () => {}),
+      set: (target, key, value) => {
+        target[key] = value;
+        return true;
+      },
+    },
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    () => ctx as unknown as CanvasRenderingContext2D,
+  );
+  return { blocks, texts };
+}
+
+test("the timeline draws a m:ss ruler, tall word blocks at 10 s and one block per line at Song zoom", async () => {
+  const user = userEvent.setup();
+  mockTimelineLayout();
+  const canvas = recordCanvas();
+  const { container } = renderEditor({
+    lines: [
+      [
+        { word: "hello", start: 1, end: 1.5 },
+        { word: "big", start: 1.6, end: 2 },
+      ],
+      [],
+      [{ word: "bye", start: 65, end: 66 }],
+    ],
+  });
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  // 10 s zoom: 100 px/s → a label every second; word blocks are ≥48 px tall below the ruler.
+  const labels = () => canvas.texts.filter((t) => /^\d+:\d\d$/.test(t.text)).map((t) => t.text);
+  expect(labels().slice(0, 3)).toEqual(["0:00", "0:01", "0:02"]);
+  expect(canvas.blocks).toHaveLength(2); // "bye" is off-screen
+  for (const block of canvas.blocks) {
+    expect(block.h).toBeGreaterThanOrEqual(48);
+    expect(block.y).toBeGreaterThanOrEqual(16);
+  }
+
+  await user.click(screen.getByRole("button", { name: "Song" }));
+  // Song zoom: 10 px/s → a label every 10 s; one block per non-empty line.
+  expect(labels()).toContain("1:00");
+  expect(labels()).not.toContain("0:05");
+  expect(canvas.blocks).toHaveLength(2);
+  expect(canvas.texts.map((t) => t.text)).toEqual(expect.arrayContaining(["hello big", "bye"]));
 });
 
 test("selection clears after deleting the selected word", async () => {
@@ -1064,6 +1537,7 @@ test("save drops the selection when the saved version has no such word, but keep
   const short = { ...version, id: "v2", jobStatus: null, lines: [version.lines[0]!] };
   const { container } = renderEditor({}, "v0", { v2: short });
   await selectWord(user, "2.1");
+  await user.click(screen.getByRole("button", { name: "Start later 2.1" })); // unsaved edit
   stubAudioTime(container.querySelector("audio")!, 12);
   Object.defineProperty(window, "scrollY", { configurable: true, value: 90 });
   await user.click(screen.getByRole("button", { name: "Save" }));
@@ -1142,20 +1616,20 @@ test("same-path navigations (restore) are never blocked by unsaved edits", async
   renderEditor();
   await deleteWord(user, "2.1");
   const history = await openSheet(user, "Versions");
-  await user.click(within(history).getByRole("button", { name: restoreName(versions[0]!) }));
+  await user.click(within(history).getByRole("button", { name: restoreName(versions[2]!) }));
   expect(await screen.findByText("Restored")).toBeInTheDocument();
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
 });
 
-test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps edits", async () => {
+test("re-time and transcribe from audio with unsaved edits confirm first; Cancel keeps edits", async () => {
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v3", jobId: "j1" }));
   const user = userEvent.setup();
   renderEditor();
   await deleteWord(user, "2.1");
 
-  await openSheet(user, "Re-align…");
-  await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
+  await openSheet(user, "Re-time…");
+  await user.click(screen.getByRole("button", { name: "Transcribe from audio" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
   );
@@ -1163,11 +1637,11 @@ test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps 
   expect(fetchMock).not.toHaveBeenCalled();
   expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
 
-  await openSheet(user, "Re-align…");
-  await user.click(screen.getByRole("button", { name: "Re-align" }));
+  await openSheet(user, "Re-time…");
+  await user.click(screen.getByRole("button", { name: "Re-time" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
-      name: /discard edits and re-align/i,
+      name: /discard edits and re-time/i,
     }),
   );
   await waitFor(() =>
@@ -1177,15 +1651,15 @@ test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps 
   // The editor's own navigation does not trigger the leave prompt.
   expect(screen.queryByRole("alertdialog")).toBeNull();
 
-  // Confirming re-transcribe posts an explicit empty text and navigates, also unprompted.
+  // Confirming transcribe from audio posts an explicit empty text and navigates, also unprompted.
   fetchMock.mockClear();
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v4", jobId: "j2" }));
   await deleteWord(user, "2.1");
-  await openSheet(user, "Re-align…");
-  await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
+  await openSheet(user, "Re-time…");
+  await user.click(screen.getByRole("button", { name: "Transcribe from audio" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
-      name: /discard edits and re-transcribe/i,
+      name: /discard edits and transcribe from audio/i,
     }),
   );
   await waitFor(() =>
@@ -1296,12 +1770,12 @@ test("keyboard: Space plays/pauses, arrows walk words across lines, S/E/[ ] { } 
   await user.type(word, " se[[]{{}t?");
   expect(word).toHaveValue("big se[]{}t?");
   await user.type(screen.getByLabelText("End 1.2"), "t");
-  await user.click(screen.getByRole("button", { name: "Re-align…" }));
+  await user.click(screen.getByRole("button", { name: "Re-time…" }));
   const lyrics = await screen.findByLabelText("Lyrics text");
   await user.type(lyrics, " t?");
   expect(lyrics).toHaveValue("hello big\nbye t?");
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull());
   expect(play).toHaveBeenCalledTimes(1);
   expect(start()).toBe("00:01.00");
   expect(screen.getByRole("button", { name: "Tap mode" })).toHaveAttribute("aria-pressed", "false");
@@ -1345,8 +1819,13 @@ test("tap mode re-times a 6-word line with S taps, without the mouse or seeking"
   const clock = audioClock(container.querySelector("audio")!, 0);
   press("ArrowRight");
   expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+  const tapHint = "Tap mode: press S as each word starts";
+  const player = screen.getByRole("region", { name: "Player" });
+  expect(within(player).queryByText(tapHint)).toBeNull();
   press("t");
   expect(screen.getByRole("button", { name: "Tap mode" })).toHaveAttribute("aria-pressed", "true");
+  // The player says what tap mode does in visible text, not only a tooltip.
+  expect(within(player).getByText(tapHint)).toBeInTheDocument();
   const seeks = clock.seeks.length;
   const taps = [2, 2.5, 3, 3.6, 4.1, 4.7];
   taps.forEach((t, i) => {
@@ -1680,7 +2159,7 @@ test("Play line and L play one line then pause; Shift+L loops it until the edito
   expect(calls(pause)).toBe(2);
 });
 
-test("a seek from the audio controls or a failed play ends a Play line range", async () => {
+test("a seek from outside the editor or a failed play ends a Play line range", async () => {
   const user = userEvent.setup();
   const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -1690,7 +2169,7 @@ test("a seek from the audio controls or a failed play ends a Play line range", a
     spy.mock.contexts.filter((c) => c === audio).length;
   const clock = audioClock(audio, 0);
 
-  // Shift+L on line 1, then the native scrubber jumps elsewhere: the loop is gone.
+  // Shift+L on line 1, then the audio is seeked elsewhere: the loop is gone.
   await selectWord(user, "1.1");
   press("L", { shiftKey: true });
   clock.paused = false;
@@ -1762,4 +2241,431 @@ test("↑/↓ select the first word of the previous / next line, skipping empty 
   await user.click(screen.getByLabelText("Word 1.1"));
   await user.keyboard("{ArrowDown}");
   expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+});
+
+/** Give the audio element a known duration and announce its metadata. */
+function loadDuration(audio: HTMLAudioElement, seconds: number) {
+  Object.defineProperty(audio, "duration", { configurable: true, get: () => seconds });
+  fireEvent.loadedMetadata(audio);
+}
+
+test("the transport replaces the native audio bar: play/pause, Back 2 s, progress bar, mm:ss.cc time and speed", async () => {
+  const user = userEvent.setup();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  const video = container.querySelector("video")!;
+  // The audio element stays the clock but shows no native bar.
+  expect(audio).not.toHaveAttribute("controls");
+  const transport = screen.getByRole("group", { name: "Transport" });
+  const button = (name: string) => within(transport).getByRole("button", { name });
+  const time = within(transport).getByTestId("transport-time");
+  const slider = within(transport).getByRole("slider", { name: "Seek" });
+  expect(time).toHaveTextContent("00:00.00 / --:--.--");
+  expect(slider).toHaveAttribute("aria-disabled", "true");
+  // One readout: the progress bar's own m:ss row is left out.
+  expect(within(transport).queryByTestId("player-seek-elapsed")).toBeNull();
+  await waitFor(() => expect(button("Play")).toBeEnabled());
+
+  const clock = audioClock(audio, 0);
+  loadDuration(audio, 168);
+  expect(time).toHaveTextContent("00:00.00 / 02:48.00");
+  expect(slider).not.toHaveAttribute("aria-disabled");
+  clock.now = 64.5;
+  fireEvent.timeUpdate(audio);
+  expect(time).toHaveTextContent("01:04.50 / 02:48.00");
+  expect(slider).toHaveAttribute("aria-valuetext", "1:04 of 2:48");
+
+  // Play / Pause drive the audio element and follow its state.
+  await user.click(button("Play"));
+  expect(play.mock.contexts.filter((c) => c === audio)).toHaveLength(1);
+  clock.paused = false;
+  fireEvent.play(audio);
+  await user.click(button("Pause"));
+  expect(pause.mock.contexts.filter((c) => c === audio)).toHaveLength(1);
+  clock.paused = true;
+  fireEvent.pause(audio);
+  expect(button("Play")).toBeInTheDocument();
+
+  // Back 2 s goes back two seconds, never below 0.
+  await user.click(button("Back 2 s"));
+  expect(clock.seeks.at(-1)).toBe(62.5);
+  clock.now = 1.2;
+  await user.click(button("Back 2 s"));
+  expect(clock.seeks.at(-1)).toBe(0);
+
+  // Speed chips set the audio clock's rate (kept across a metadata reload); the video follows.
+  const speed = within(transport).getByRole("group", { name: "Speed" });
+  const chipFor = (name: string) => within(speed).getByRole("button", { name });
+  expect(chipFor("1×")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.loadedMetadata(video);
+  await user.click(chipFor("0.75×"));
+  expect(chipFor("0.75×")).toHaveAttribute("aria-pressed", "true");
+  expect(chipFor("1×")).toHaveAttribute("aria-pressed", "false");
+  expect([audio.playbackRate, audio.defaultPlaybackRate]).toEqual([0.75, 0.75]);
+  expect(video.playbackRate).toBe(0.75);
+  audio.playbackRate = 1;
+  loadDuration(audio, 168);
+  expect(audio.playbackRate).toBe(0.75);
+  await user.click(chipFor("0.5×"));
+  fireEvent.timeUpdate(audio);
+  expect([audio.playbackRate, video.playbackRate]).toEqual([0.5, 0.5]);
+});
+
+test("the progress bar keeps its own keys: arrows seek without moving the word selection; only Space and Ctrl/⌘+S run", async () => {
+  const user = userEvent.setup();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  const clock = audioClock(audio, 0);
+  loadDuration(audio, 168);
+
+  await selectWord(user, "1.1");
+  await user.click(screen.getByRole("button", { name: "Start later 1.1" })); // unsaved edit
+  const start = () => (screen.getByLabelText("Start 1.1") as HTMLInputElement).value;
+  expect(start()).toBe("00:01.05");
+
+  const slider = screen.getByRole("slider", { name: "Seek" });
+  slider.focus();
+  press("ArrowRight");
+  expect(clock.seeks.at(-1)).toBe(6); // the word start (1) + 5 s
+  expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /^Select word 1.2:/ })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  clock.now = 7;
+  press("s");
+  expect(start()).toBe("00:01.05");
+  // Space still plays/pauses (and is prevented, so the page does not scroll).
+  expect(fireEvent.keyDown(slider, { key: " " })).toBe(false);
+  expect(fireEvent.keyUp(slider, { key: " " })).toBe(false);
+  expect(play).toHaveBeenCalledTimes(1);
+  press("z", { ctrlKey: true }); // undo is not run from the progress bar
+  expect(start()).toBe("00:01.05");
+  press("s", { ctrlKey: true });
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith("/resources/karaoke/save-edit", expect.anything()),
+  );
+});
+
+test("the preview always reserves three rows, so the player keeps its height on first play", async () => {
+  const { container } = renderEditor();
+  const preview = screen.getByTestId("preview-lines");
+  const rows = () => Array.from(preview.querySelectorAll("[data-preview-row]"));
+  expect(rows()).toHaveLength(3);
+  expect(rows().every((row) => row.getAttribute("aria-hidden") === "true")).toBe(true);
+
+  const audio = container.querySelector("audio")!;
+  audioClock(audio, 1.2);
+  fireEvent.play(audio);
+  fireEvent.timeUpdate(audio);
+  expect(rows()).toHaveLength(3);
+  const [first, second, third] = rows();
+  expect(first).toHaveTextContent(/hello\s*big/);
+  expect(first).not.toHaveAttribute("aria-hidden");
+  expect(second).toHaveTextContent("bye");
+  expect(third).toHaveAttribute("aria-hidden", "true");
+});
+
+test("playing the editor audio pauses the app's player when it is playing, and nothing more", async () => {
+  const appPlayer = {
+    isPlaying: true,
+    isBuffering: false,
+    pauseTrack: vi.fn(),
+  } as unknown as AudioPlayerContextType & { isPlaying: boolean };
+  const { container } = renderEditor({}, "v0", {}, { appPlayer });
+  const audio = container.querySelector("audio")!;
+  fireEvent.play(audio);
+  expect(appPlayer.pauseTrack).toHaveBeenCalledTimes(1);
+  fireEvent.pause(audio);
+  appPlayer.isPlaying = false;
+  fireEvent.play(audio);
+  expect(appPlayer.pauseTrack).toHaveBeenCalledTimes(1);
+  // Buffering counts as busy too.
+  fireEvent.pause(audio);
+  (appPlayer as { isBuffering: boolean }).isBuffering = true;
+  fireEvent.play(audio);
+  expect(appPlayer.pauseTrack).toHaveBeenCalledTimes(2);
+});
+
+test("a seek from the progress bar or Back 2 s ends a Play line range", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  const pauses = () => pause.mock.contexts.filter((c) => c === audio).length;
+  const clock = audioClock(audio, 0);
+  loadDuration(audio, 168);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Back 2 s" })).toBeEnabled());
+
+  // Play line 1 (1 s to 2 s), then seek with the progress bar: no pause at the line end.
+  await selectWord(user, "1.1");
+  press("l");
+  clock.paused = false;
+  fireEvent.play(audio);
+  const slider = screen.getByRole("slider", { name: "Seek" });
+  slider.focus();
+  press("ArrowRight");
+  expect(clock.seeks.at(-1)).toBe(6);
+  clock.now = 2.1;
+  fireEvent.timeUpdate(audio);
+  expect(pauses()).toBe(0);
+
+  // Again, ended by Back 2 s.
+  chip("1.1").focus();
+  press("l");
+  expect(clock.seeks.at(-1)).toBe(1);
+  await user.click(screen.getByRole("button", { name: "Back 2 s" }));
+  expect(clock.seeks.at(-1)).toBe(0);
+  clock.now = 2.1;
+  fireEvent.timeUpdate(audio);
+  expect(pauses()).toBe(0);
+});
+
+test("Lines: a pause of more than 2 s widens the gap; on a wide window the one selected-word editor sits beside Lines", async () => {
+  const user = userEvent.setup();
+  const lines = [
+    [{ word: "a", start: 1, end: 1.5 }],
+    [],
+    [{ word: "b", start: 4, end: 4.5 }],
+    [{ word: "c", start: 5, end: 5.5 }],
+  ];
+  const { unmount } = renderEditor({ lines });
+  const gapped = () =>
+    screen.getAllByTestId("karaoke-line").map((row) => row.hasAttribute("data-gap-before"));
+  // Measured from the previous sung line's end; empty lines never get the gap.
+  expect(gapped()).toEqual([false, false, true, false]);
+  // Narrow (and jsdom): the editor opens under the selected word's line.
+  await selectWord(user, "3.1");
+  expect(
+    within(screen.getAllByTestId("karaoke-line")[2]!).getByTestId("selected-word-editor"),
+  ).toBeInTheDocument();
+  unmount();
+
+  const matchMedia = vi.fn((query: string) => ({
+    matches: query === "(min-width: 1280px)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.stubGlobal("matchMedia", matchMedia);
+  renderEditor({ lines });
+  await selectWord(user, "3.1");
+  const editors = screen.getAllByTestId("selected-word-editor");
+  expect(editors).toHaveLength(1);
+  for (const row of screen.getAllByTestId("karaoke-line")) {
+    expect(within(row).queryByTestId("selected-word-editor")).toBeNull();
+  }
+  // It still edits the selected word, and the selected line's Join stays a tab stop.
+  expect(within(editors[0]!).getByLabelText("Word 3.1")).toHaveValue("b");
+  expect(screen.getByRole("button", { name: "Join line 3 with next" }).tabIndex).toBe(0);
+});
+
+/** A phone-width window: `(max-width: 767px)` matches, the wide-window query does not. */
+function stubPhone() {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: query === "(max-width: 767px)",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
+}
+
+test("phone: a compact pinned player (Play, Back 2 s, save state, Save, one preview row, progress), a tools row and the timeline behind Show timeline", async () => {
+  stubPhone();
+  const user = userEvent.setup();
+  const { container } = renderEditor();
+  const player = screen.getByRole("region", { name: "Player" });
+  const saveBar = within(player).getByTestId("karaoke-save-bar");
+  for (const name of ["Play", "Back 2 s", "Save"]) {
+    expect(within(saveBar).getByRole("button", { name })).toBeInTheDocument();
+  }
+  expect(within(saveBar).getByRole("status")).toHaveTextContent("Saved");
+  expect(within(player).getByRole("slider", { name: "Seek" })).toBeInTheDocument();
+  expect(within(player).getByTestId("transport-time")).toBeInTheDocument();
+  expect(screen.getByTestId("preview-lines").querySelectorAll("[data-preview-row]")).toHaveLength(
+    1,
+  );
+  // Status, editing tools, speed and Mark ready move to the tools row under the player.
+  const tools = screen.getByTestId("karaoke-tools");
+  expect(within(tools).getByText("Draft")).toBeInTheDocument();
+  for (const name of ["Undo", "Redo", "Shortcuts", "1×", "Mark ready"]) {
+    expect(within(tools).getByRole("button", { name })).toBeInTheDocument();
+  }
+  expect(within(player).queryByRole("button", { name: "Mark ready" })).toBeNull();
+  // The video starts hidden on a phone.
+  fireEvent.loadedMetadata(container.querySelector("video")!);
+  expect(within(tools).getByRole("button", { name: "Show video" })).toBeInTheDocument();
+  expect(container.querySelector("video")).toHaveClass("hidden");
+
+  // The timeline is hidden until Show timeline.
+  expect(screen.queryByTestId("karaoke-waveform")).toBeNull();
+  const toggle = within(tools).getByRole("button", { name: "Show timeline" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await user.click(toggle);
+  expect(within(player).getByTestId("karaoke-waveform")).toBeInTheDocument();
+  expect(within(player).getByRole("button", { name: "10 s" })).toBeInTheDocument();
+  const hide = within(tools).getByRole("button", { name: "Hide timeline" });
+  expect(hide).toHaveAttribute("aria-expanded", "true");
+  await user.click(hide);
+  expect(screen.queryByTestId("karaoke-waveform")).toBeNull();
+});
+
+test("phone: the selected word opens a non-modal bottom sheet with one group at a time; Set start/end to playhead act like S and E; Close deselects", async () => {
+  stubPhone();
+  const user = userEvent.setup();
+  const { container } = renderEditor();
+  const clock = audioClock(container.querySelector("audio")!, 0);
+  expect(screen.queryByTestId("word-sheet")).toBeNull();
+  await selectWord(user, "1.2");
+  const sheet = screen.getByRole("region", { name: "Edit word 1.2" });
+  expect(sheet).toHaveAttribute("data-testid", "word-sheet");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // Not under the line: the one editor lives in the sheet.
+  for (const row of screen.getAllByTestId("karaoke-line")) {
+    expect(within(row).queryByTestId("selected-word-editor")).toBeNull();
+  }
+  // Timing shows first; Word and Line wait for the switch.
+  const switchTo = (name: string) => within(sheet).getByRole("button", { name });
+  expect(switchTo("Timing")).toHaveAttribute("aria-pressed", "true");
+  expect(within(sheet).getByRole("group", { name: "Timing" })).toBeInTheDocument();
+  expect(within(sheet).queryByRole("group", { name: "Word" })).toBeNull();
+
+  const start = () => (within(sheet).getByLabelText("Start 1.2") as HTMLInputElement).value;
+  const end = () => (within(sheet).getByLabelText("End 1.2") as HTMLInputElement).value;
+  clock.now = 1.7;
+  await user.click(switchTo("Set start to playhead"));
+  clock.now = 1.9;
+  await user.click(switchTo("Set end to playhead"));
+  expect([start(), end()]).toEqual(["00:01.70", "00:01.90"]);
+  // S still advances in tap mode only; here the selection stays.
+  expect(chip("1.2")).toHaveAttribute("aria-pressed", "true");
+
+  await user.click(switchTo("Word"));
+  expect(switchTo("Word")).toHaveAttribute("aria-pressed", "true");
+  expect(within(sheet).queryByRole("group", { name: "Timing" })).toBeNull();
+  expect(within(sheet).getByLabelText("Word 1.2")).toHaveValue("big");
+  await user.click(switchTo("Line"));
+  expect(within(sheet).getByRole("button", { name: "Break line here 1.2" })).toBeInTheDocument();
+
+  await user.click(switchTo("Close"));
+  expect(screen.queryByTestId("word-sheet")).toBeNull();
+  expect(chip("1.2")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("phone: in tap mode, Tap times a 6-word line word by word without seeking", async () => {
+  stubPhone();
+  const user = userEvent.setup();
+  const draft = ["one", "two", "three", "four", "five", "six"].map((word, i) => ({
+    word,
+    start: 10 + i,
+    end: 10.4 + i,
+  }));
+  const { container } = renderEditor({ lines: [draft] });
+  const clock = audioClock(container.querySelector("audio")!, 0);
+  await selectWord(user, "1.1");
+  const sheet = () => screen.getByTestId("word-sheet");
+  expect(within(sheet()).queryByRole("button", { name: "Tap" })).toBeNull();
+  await user.click(within(sheet()).getByRole("button", { name: "Tap mode" }));
+  expect(within(sheet()).getByRole("button", { name: "Tap mode" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const seeks = clock.seeks.length;
+  const taps = [2, 2.5, 3, 3.6, 4.1, 4.7];
+  for (const [i, t] of taps.entries()) {
+    expect(chip(`1.${i + 1}`)).toHaveAttribute("aria-pressed", "true");
+    clock.now = t;
+    await user.click(within(sheet()).getByRole("button", { name: "Tap" }));
+  }
+  expect(chip("1.6")).toHaveAttribute("aria-pressed", "true"); // last word: selection stays
+  expect(clock.seeks).toHaveLength(seeks);
+  const lines = await savedLines(user);
+  expect(lines[0].map((w: { start: number }) => w.start)).toEqual(taps);
+});
+
+test("phone: header sheets open as bottom sheets and hide the word sheet; on desktop they stay right sheets", async () => {
+  const user = userEvent.setup();
+  const { unmount } = renderEditor();
+  await openSheet(user, "Versions");
+  expect(screen.queryByTestId("editor-bottom-sheet")).toBeNull();
+  unmount();
+
+  stubPhone();
+  renderEditor();
+  await selectWord(user, "1.1");
+  expect(screen.getByTestId("word-sheet")).toBeInTheDocument();
+  const region = await openSheet(user, "Versions");
+  expect(screen.getByTestId("editor-bottom-sheet")).toContainElement(region);
+  expect(screen.getAllByTestId("version-row")).toHaveLength(3);
+  // At most one sheet: the word sheet steps aside while another is open.
+  expect(screen.queryByTestId("word-sheet")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByTestId("editor-bottom-sheet")).toBeNull());
+  expect(screen.getByTestId("word-sheet")).toBeInTheDocument();
+
+  for (const [button, name] of [
+    ["Re-time…", "Re-time"],
+    ["Shortcuts", "Keyboard shortcuts"],
+  ] as const) {
+    await user.click(screen.getByRole("button", { name: button }));
+    const sheet = await screen.findByTestId("editor-bottom-sheet");
+    expect(within(sheet).getByRole("region", { name })).toBeInTheDocument();
+    expect(screen.queryByTestId("word-sheet")).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("editor-bottom-sheet")).toBeNull());
+  }
+});
+
+test("revealChipScroll centres a chip hidden under the player or the word sheet between them", () => {
+  // Player bottom 180, sheet top 500: a chip at 300–340 is in view.
+  expect(revealChipScroll(300, 340, 180, 500)).toBeNull();
+  // Under the sheet: scroll down so its centre lands at 340.
+  expect(revealChipScroll(600, 640, 180, 500)).toBe(280);
+  // Under the player: scroll up.
+  expect(revealChipScroll(100, 140, 180, 500)).toBe(-220);
+});
+
+test("a touch on the timeline seeks only when the finger lifts: a pan (pointercancel) drops it; a block still drags", async () => {
+  mockTimelineLayout();
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  const seekTo = stubAudioTime(audio, 0);
+  const canvas = screen.getByRole("img", { name: "Waveform timeline" });
+  // The browser may pan unless the touch starts on a block.
+  expect(canvas.style.touchAction).toBe("pan-x");
+  const touch = { pointerType: "touch", pointerId: 1 };
+
+  // 10 s zoom on 1000 px → 100 px/s; x 250 (2.5 s) is empty space.
+  fireEvent.pointerDown(canvas, { ...touch, clientX: 250 });
+  expect(seekTo).not.toHaveBeenCalled();
+  fireEvent.pointerCancel(canvas, touch); // the browser took it for a pan
+  fireEvent.pointerUp(canvas, { ...touch, clientX: 250 });
+  expect(seekTo).not.toHaveBeenCalled();
+  fireEvent.pointerDown(canvas, { ...touch, clientX: 250 });
+  fireEvent.pointerUp(canvas, { ...touch, clientX: 250 });
+  expect(seekTo).toHaveBeenLastCalledWith(2.5);
+
+  // A touch starting on a block (hello, x 100..150) stops the browser's pan and drags the word.
+  const start = new TouchEvent("touchstart", { cancelable: true, bubbles: true });
+  Object.defineProperty(start, "touches", { value: [{ clientX: 120, clientY: 50 }] });
+  canvas.dispatchEvent(start);
+  expect(start.defaultPrevented).toBe(true);
+  const empty = new TouchEvent("touchstart", { cancelable: true, bubbles: true });
+  Object.defineProperty(empty, "touches", { value: [{ clientX: 250, clientY: 50 }] });
+  canvas.dispatchEvent(empty);
+  expect(empty.defaultPrevented).toBe(false);
+  fireEvent.pointerDown(canvas, { ...touch, clientX: 120 });
+  fireEvent.pointerMove(canvas, { ...touch, clientX: 140 });
+  fireEvent.pointerUp(canvas, { ...touch, clientX: 140 });
+  const lines = await savedLines(userEvent.setup());
+  // Moved right by 0.2 s, clamped so the 0.5 s word ends at the next word's start (1.6).
+  expect(lines[0][0].start).toBeCloseTo(1.1);
 });

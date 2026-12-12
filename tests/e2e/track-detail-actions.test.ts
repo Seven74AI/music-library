@@ -50,7 +50,7 @@ async function openSheet(page: Page, opener: Locator, sheetName: string) {
 }
 
 test.describe("Track detail actions", () => {
-  test("mobile row fits Play, Add to playlist and More actions on one row", async ({
+  test("mobile header puts Play on its own row above Add to playlist and More actions", async ({
     page,
     login,
     insertNewTrack,
@@ -81,18 +81,25 @@ test.describe("Track detail actions", () => {
       row.getByRole("button", { name: "Add to playlist" }),
       row.getByRole("button", { name: "More actions" }),
     ];
-    const boxes = [];
-    for (const control of controls) {
-      await expect(control).toBeVisible();
-      const box = await control.boundingBox();
-      expect(box).not.toBeNull();
-      boxes.push(box!);
-    }
-    for (const box of boxes) {
+    const [playBox, playlistBox, moreBox] = await Promise.all(
+      controls.map(async (control) => {
+        await expect(control).toBeVisible();
+        const box = await control.boundingBox();
+        expect(box).not.toBeNull();
+        return box!;
+      }),
+    );
+    // Tier 1: Play alone on its row, full width and taller than the secondary controls.
+    const rowBox = (await row.boundingBox())!;
+    expect(playBox!.height).toBeGreaterThan(playlistBox!.height);
+    expect(Math.abs(playBox!.width - rowBox.width)).toBeLessThan(1);
+    // Tier 2: Add to playlist and More actions share a row below Play.
+    for (const box of [playlistBox!, moreBox!]) {
       expect(box.height).toBeGreaterThanOrEqual(44);
       expect(box.width).toBeGreaterThanOrEqual(44);
-      expect(Math.abs(box.y - boxes[0]!.y)).toBeLessThan(1);
+      expect(box.y).toBeGreaterThanOrEqual(playBox!.y + playBox!.height);
     }
+    expect(Math.abs(playlistBox!.y - moreBox!.y)).toBeLessThan(1);
     await expect(row.getByRole("button", { name: /download/i, includeHidden: true })).toHaveCount(
       1,
     );
@@ -101,13 +108,19 @@ test.describe("Track detail actions", () => {
 
     await page.setViewportSize({ width: 320, height: 640 });
     await expect(row.locator("button:visible")).toHaveCount(3);
+    const narrow = [];
     for (const control of controls) {
       const box = await control.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(320);
-      expect(Math.abs(box!.y - (await controls[0]!.boundingBox())!.y)).toBeLessThan(1);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      narrow.push(box!);
     }
+    const [narrowPlay, narrowPlaylist, narrowMore] = narrow;
+    expect(Math.abs(narrowPlay!.width - (await row.boundingBox())!.width)).toBeLessThan(1);
+    expect(narrowPlaylist!.y).toBeGreaterThanOrEqual(narrowPlay!.y + narrowPlay!.height);
+    expect(Math.abs(narrowPlaylist!.y - narrowMore!.y)).toBeLessThan(1);
   });
 
   test("mobile More actions opens a modal sheet and Escape returns focus", async ({

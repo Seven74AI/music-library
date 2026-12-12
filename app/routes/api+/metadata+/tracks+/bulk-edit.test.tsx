@@ -652,16 +652,19 @@ describe("POST /api/metadata/tracks/bulk-edit", () => {
     });
   });
 
-  test("rejects invalid releaseDate in changes before the transaction", async () => {
-    const body = {
-      trackIds: ["track-1"],
-      changes: { releaseDate: "not-a-date" },
-      comment: "bad date",
-    };
+  test.each(["not-a-date", "1", "2021-02-31"])(
+    "rejects invalid releaseDate %j in changes before the transaction",
+    async (releaseDate) => {
+      const body = {
+        trackIds: ["track-1"],
+        changes: { releaseDate },
+        comment: "bad date",
+      };
 
-    await expectReturnedError(body, 400, "Validation failed");
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-  });
+      await expectReturnedError(body, 400, "Validation failed");
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
 
   test("handles date parsing correctly", async () => {
     const mockTracks = [

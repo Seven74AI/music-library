@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   casRepointCurrentVersion,
   isKaraokeLockedByOther,
+  karaokeLockHolderName,
 } from "#app/features/karaoke-generation/versions.server.ts";
 import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
@@ -25,7 +26,7 @@ afterEach(() => {
 
 async function createCookie() {
   const user = await prisma.user.create({
-    select: { id: true },
+    select: { id: true, name: true, username: true },
     data: createUser(),
   });
   const session = await prisma.session.create({
@@ -38,6 +39,8 @@ async function createCookie() {
   return {
     cookie: new URLSearchParams({ [parsed.name]: parsed.value }).toString(),
     user,
+    /** What lock messages call this user (same rule as the lock info). */
+    displayName: user.name || user.username,
   };
 }
 
@@ -194,6 +197,8 @@ describe("save-edit", () => {
     expect((await unwrap(await post(saveEdit, a.cookie, fields))).status).toBe(200);
     const blocked = await unwrap(await post(saveEdit, b.cookie, fields));
     expect(blocked.status).toBe(409);
+    // The refusal names the holder.
+    expect(blocked.body.error).toContain(a.displayName);
     expect(
       await prisma.editLock.count({
         where: { entityType: "karaoke_version", entityId: track.id },
@@ -202,7 +207,7 @@ describe("save-edit", () => {
     expect(await prisma.trackKaraokeVersion.count({ where: { trackId: track.id } })).toBe(3); // source + 2 saves by A only
   });
 
-  test("isKaraokeLockedByOther: read-only check, false for the holder, true for anyone else", async () => {
+  test("isKaraokeLockedByOther / karaokeLockHolderName: read-only checks, nothing for the holder, the holder's name for anyone else", async () => {
     const a = await createCookie();
     const b = await createCookie();
     const track = await createTrack("T");
@@ -215,6 +220,7 @@ describe("save-edit", () => {
     // No lock yet: nobody is blocked, and checking never creates one.
     expect(await isKaraokeLockedByOther(track.id, a.user.id)).toBe(false);
     expect(await isKaraokeLockedByOther(track.id, b.user.id)).toBe(false);
+    expect(await karaokeLockHolderName(track.id, b.user.id)).toBeNull();
     expect(await lockCount()).toBe(0);
 
     // A takes the lock by saving.
@@ -228,6 +234,8 @@ describe("save-edit", () => {
     });
     expect(await isKaraokeLockedByOther(track.id, a.user.id)).toBe(false);
     expect(await isKaraokeLockedByOther(track.id, b.user.id)).toBe(true);
+    expect(await karaokeLockHolderName(track.id, a.user.id)).toBeNull();
+    expect(await karaokeLockHolderName(track.id, b.user.id)).toBe(a.displayName);
     // Still A's single lock, not extended or taken over by the checks.
     const after = await prisma.editLock.findFirstOrThrow({
       where: { entityType: "karaoke_version", entityId: track.id },
@@ -277,6 +285,13 @@ describe("mark-ready", () => {
     await post(saveEdit, a.cookie, { versionId: v.id, text: "x", lines: "[]" });
     const res = await unwrap(await post(markReady, b.cookie, { versionId: v.id }));
     expect(res.status).toBe(409);
+    expect(res.body.error).toContain(a.displayName);
+    // The in-transaction re-check reports the holder too.
+    expect(await casRepointCurrentVersion(track.id, v.id, b.user.id)).toEqual({
+      ok: false,
+      reason: "locked",
+      lockedByName: a.displayName,
+    });
   });
 
   test("400 on missing versionId, 404 on unknown", async () => {
@@ -344,6 +359,22 @@ describe("restore", () => {
     expect((await prisma.trackKaraokeVersion.findUnique({ where: { id: old.id } }))!.status).toBe(
       "ready",
     );
+  });
+});
+
+describe("restore and re-align while another user holds the edit lock", () => {
+  test("both refuse with 409 naming the holder", async () => {
+    const a = await createCookie();
+    const b = await createCookie();
+    const track = await createTrack("T");
+    const v = await seedVersion(track.id);
+    await post(saveEdit, a.cookie, { versionId: v.id, text: "x", lines: "[]" });
+    const restored = await unwrap(await post(restore, b.cookie, { versionId: v.id }));
+    expect(restored.status).toBe(409);
+    expect(restored.body.error).toBe(`${a.displayName} is editing this karaoke`);
+    const realigned = await unwrap(await post(reAlign, b.cookie, { versionId: v.id, text: "y" }));
+    expect(realigned.status).toBe(409);
+    expect(realigned.body.error).toBe(`${a.displayName} is editing this karaoke`);
   });
 });
 

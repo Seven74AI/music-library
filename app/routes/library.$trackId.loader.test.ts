@@ -150,7 +150,6 @@ async function loadHistory(userId: string, trackId: string) {
         playCount: number;
         lastPlayedAt: Date | null;
         addedAt: Date | null;
-        playlistCount: number;
       };
     }
   ).history;
@@ -159,6 +158,59 @@ async function loadHistory(userId: string, trackId: string) {
 function playEvents(type: string, userId: string, trackId: string, dates: string[]) {
   return dates.map((createdAt) => ({ type, userId, trackId, createdAt: new Date(createdAt) }));
 }
+
+describe("library.$trackId loader containing playlists", () => {
+  test("returns the listener's own playlists in the card shape: count and up to four covers", async () => {
+    const { listener, other, createTrack } = await createHistoryFixture();
+    const track = await createTrack("In playlists");
+    const extras = await Promise.all(
+      ["Extra 1", "Extra 2", "Extra 3", "Extra 4"].map((title) => createTrack(title)),
+    );
+    await prisma.userPlaylist.create({
+      data: {
+        ownerId: listener.id,
+        title: "Road Trip",
+        description: "Long drives",
+        tracks: {
+          create: [track, ...extras].map((t, position) => ({ trackId: t.id, position })),
+        },
+      },
+    });
+    await prisma.userPlaylist.create({
+      data: {
+        ownerId: other.id,
+        title: "Theirs",
+        tracks: { create: { trackId: track.id, position: 0 } },
+      },
+    });
+
+    vi.mocked(requireUserId).mockResolvedValue(listener.id);
+    const response = await loader({
+      request: new Request(`http://localhost/library/${track.id}`),
+      params: { trackId: track.id },
+    } as never);
+    const { containingPlaylists, canDownload } = (response as { data: unknown }).data as {
+      canDownload: boolean;
+      containingPlaylists: Array<{
+        title: string;
+        description: string | null;
+        _count: { tracks: number };
+        tracks: Array<{ track: { id: string; coverImage: { objectKey: string } | null } }>;
+      }>;
+    };
+
+    expect(containingPlaylists).toHaveLength(1);
+    const [playlist] = containingPlaylists;
+    expect(playlist).toMatchObject({ title: "Road Trip", description: "Long drives" });
+    expect(playlist!._count.tracks).toBe(5);
+    expect(playlist!.tracks.map((row) => row.track.id)).toEqual(
+      [track, ...extras.slice(0, 3)].map((t) => t.id),
+    );
+    expect(playlist!.tracks[0]!.track.coverImage).toBeNull();
+    // Being in one of the listener's playlists still grants audio access.
+    expect(canDownload).toBe(true);
+  });
+});
 
 describe("library.$trackId loader history", () => {
   test("counts only the signed-in listener's completed plays, entry date and playlists", async () => {
@@ -200,12 +252,12 @@ describe("library.$trackId loader history", () => {
     expect(history.playCount).toBe(3);
     expect(history.lastPlayedAt).toEqual(new Date("2024-03-05T18:30:00.000Z"));
     expect(history.addedAt).toEqual(entry.createdAt);
-    expect(history.playlistCount).toBe(2);
+    // The playlist count is not part of the history: "In your playlists" lists them.
+    expect(history).not.toHaveProperty("playlistCount");
 
     const otherHistory = await loadHistory(other.id, track.id);
     expect(otherHistory.playCount).toBe(5);
     expect(otherHistory.addedAt).toBeNull();
-    expect(otherHistory.playlistCount).toBe(1);
   });
 
   test("reports no plays from starts alone and no added date outside the library", async () => {
@@ -227,7 +279,6 @@ describe("library.$trackId loader history", () => {
       playCount: 0,
       lastPlayedAt: null,
       addedAt: null,
-      playlistCount: 0,
     });
     expect((await loadHistory(listener.id, removed.id)).addedAt).toBeNull();
   });

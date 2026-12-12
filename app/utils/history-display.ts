@@ -91,13 +91,34 @@ export function displayLabels(
   return Object.keys(labels).length > 0 ? labels : undefined;
 }
 
+/**
+ * Fields whose history values are ISO date strings (the track history loader
+ * normalizes its DateTime columns). Albums and artists have no date fields.
+ * Date formatting is decided by field name, never by sniffing string content.
+ */
+const DATE_FIELDS = ["releaseDate", "originalDate"] as const;
+
+export function isDateField(field: string): boolean {
+  return (DATE_FIELDS as readonly string[]).includes(field);
+}
+
+export function formatHistoryValue(field: string, value: HistoryValue | undefined): string {
+  if (value === null || value === undefined || value === "") return "(empty)";
+  if (typeof value === "string" && isDateField(field)) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+  }
+  return String(value);
+}
+
 export function displayedChange(
+  field: string,
   change: HistoryChange,
   label: HistoryLabel | undefined,
-  formatFallback: (value: HistoryValue) => string,
+  formatFallback: (field: string, value: HistoryValue) => string = formatHistoryValue,
 ): HistoryLabel {
   return {
-    from: label?.from ?? formatFallback(change.from),
-    to: label?.to ?? formatFallback(change.to),
+    from: label?.from ?? formatFallback(field, change.from),
+    to: label?.to ?? formatFallback(field, change.to),
   };
 }

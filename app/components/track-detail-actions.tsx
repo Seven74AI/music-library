@@ -81,9 +81,10 @@ type ActionGroup = { key: string; heading: string; items: ActionItem[] };
 const SHEET_ROW = "h-[52px] w-full justify-start text-base";
 
 /**
- * The action row in the track page header (#619). Mobile: wide Play, an "Add to playlist" icon
- * button and "More actions", each opening a bottom sheet. Desktop: Play, Add to playlist and
- * ⋯ dropdowns, Download. ⋯ groups its actions as Queue / Save / Karaoke / Help on both sizes.
+ * The action area in the track page header (#619, #732), in two tiers: a prominent Play, then a
+ * lighter outline row beneath it. Mobile: full-width Play; Add to playlist and "More actions"
+ * below, each opening a bottom sheet. Desktop: a wide Play; Add to playlist and ⋯ dropdowns and
+ * Download below. ⋯ groups its actions as Queue / Save / Karaoke / Help on both sizes.
  */
 export function TrackDetailActions(props: TrackDetailActionsProps) {
   const {
@@ -124,12 +125,11 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
       ref={playlistsOpenerRef}
       type="button"
       variant="outline"
-      aria-label="Add to playlist"
-      className="h-11 w-11 shrink-0 p-0 md:h-10 md:w-auto md:px-4"
+      className="h-11 min-w-0 flex-1 px-4 md:h-9 md:flex-none"
       onClick={isMobile ? openPlaylists : undefined}
     >
-      <Icon name="plus" className="h-4 w-4 md:mr-2" />
-      <span className="hidden md:inline">Add to playlist</span>
+      <Icon name="plus" className="mr-2 h-4 w-4" />
+      Add to playlist
     </Button>
   );
 
@@ -139,7 +139,7 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
       type="button"
       variant="outline"
       aria-label="More actions"
-      className="h-11 w-11 shrink-0 p-0 md:h-10 md:w-10"
+      className="h-11 w-11 shrink-0 p-0 md:h-9 md:w-9"
       onClick={isMobile ? openActions : undefined}
     >
       <Icon name="dots-horizontal" className="h-4 w-4" />
@@ -148,71 +148,78 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
 
   return (
     <>
-      <div className="flex flex-nowrap items-center gap-2" data-testid="track-detail-actions">
+      <div className="flex w-full flex-col gap-3" data-testid="track-detail-actions">
+        {/* Tier 1: Play is the primary action. */}
         <Button
           type="button"
           onClick={onPlay}
           disabled={!hasAudio || isLoadingNext}
           aria-describedby={playBlocked ? reasonId : undefined}
-          className="h-11 min-w-0 flex-1 md:h-10 md:flex-none"
+          className="h-12 w-full text-base md:w-auto md:min-w-44 md:self-start md:px-8"
         >
           <Icon
             name={isLoadingNext ? "update" : "play"}
-            className={`mr-2 h-4 w-4 ${isLoadingNext ? "animate-spin" : ""}`}
+            className={`mr-2 h-5 w-5 ${isLoadingNext ? "animate-spin" : ""}`}
           />
           {isLoadingNext ? "Preparing…" : "Play"}
         </Button>
-        {isMobile ? (
-          playlistButton
-        ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>{playlistButton}</DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-72">
-              <AddToPlaylistMenu
-                trackId={track.id}
-                trackTitle={track.title}
-                playlists={playlists}
+        {/* Tier 2: the lighter secondary row. */}
+        <div
+          className="flex flex-nowrap items-center gap-2"
+          data-testid="track-detail-secondary-actions"
+        >
+          {isMobile ? (
+            playlistButton
+          ) : (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>{playlistButton}</DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-72">
+                <AddToPlaylistMenu
+                  trackId={track.id}
+                  trackTitle={track.title}
+                  playlists={playlists}
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          {showDownload ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="hidden md:inline-flex md:h-9"
+              onClick={() => void onDownload()}
+              disabled={isDownloading}
+            >
+              <Icon
+                name={isDownloading ? "update" : "download"}
+                className={`mr-2 h-4 w-4 ${isDownloading ? "animate-spin" : ""}`}
               />
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        {showDownload ? (
-          <Button
-            type="button"
-            variant="outline"
-            className="hidden md:inline-flex"
-            onClick={() => void onDownload()}
-            disabled={isDownloading}
-          >
-            <Icon
-              name={isDownloading ? "update" : "download"}
-              className={`mr-2 h-4 w-4 ${isDownloading ? "animate-spin" : ""}`}
-            />
-            {downloadLabel}
-          </Button>
-        ) : null}
-        {groups.length === 0 ? null : isMobile ? (
-          moreButton
-        ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>{moreButton}</DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {groups.map((group, index) => (
-                <Fragment key={group.key}>
-                  {index > 0 ? <DropdownMenuSeparator /> : null}
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel className="text-xs text-muted-foreground">
-                      {group.heading}
-                    </DropdownMenuLabel>
-                    {group.items.map((item) => (
-                      <DropdownItem key={item.key} item={item} trackId={track.id} />
-                    ))}
-                  </DropdownMenuGroup>
-                </Fragment>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+              {downloadLabel}
+            </Button>
+          ) : null}
+          {groups.length === 0 ? null : isMobile ? (
+            moreButton
+          ) : (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>{moreButton}</DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {groups.map((group, index) => (
+                  <Fragment key={group.key}>
+                    {index > 0 ? <DropdownMenuSeparator /> : null}
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel className="text-xs text-muted-foreground">
+                        {group.heading}
+                      </DropdownMenuLabel>
+                      {group.items.map((item) => (
+                        <DropdownItem key={item.key} item={item} trackId={track.id} />
+                      ))}
+                    </DropdownMenuGroup>
+                  </Fragment>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
       </div>
 
       {playBlocked ? (

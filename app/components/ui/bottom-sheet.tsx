@@ -122,7 +122,7 @@ export function BottomSheet({
                 // A drag that ends on the handle fires a click; only a real tap closes.
                 if (didDrag.current) event.preventDefault();
               }}
-              className="flex h-6 w-full items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-11 w-full items-center sm:h-6 pointer-coarse:h-11 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span aria-hidden="true" className="h-1 w-10 rounded-full bg-muted-foreground/40" />
             </DialogPrimitive.Close>

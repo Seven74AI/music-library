@@ -33,6 +33,7 @@ const player = vi.hoisted(() => ({
   playNextTrack: vi.fn(),
   addToUpNext: vi.fn(),
   addToQueue: vi.fn(),
+  playUserPlaylist: vi.fn(),
   isLoadingNext: false,
 }));
 
@@ -163,12 +164,19 @@ type LoaderData = {
     description: string | null;
     _count: { tracks: number };
   }>;
-  containingPlaylists: Array<{ id: string; title: string }>;
+  containingPlaylists: Array<{
+    id: string;
+    title: string;
+    description: string | null;
+    createdAt: string;
+    updatedAt: string;
+    _count: { tracks: number };
+    tracks: Array<{ track: { id: string; coverImage: { objectKey: string } | null } }>;
+  }>;
   history?: {
     playCount: number;
     lastPlayedAt: string | null;
     addedAt: string | null;
-    playlistCount: number;
   } | null;
   related: {
     source: "album" | "artist";
@@ -251,7 +259,15 @@ function makeData(overrides: Partial<LoaderData> = {}): LoaderData {
   };
 
   const containingPlaylists = overrides.containingPlaylists ?? [
-    { id: "pl-1", title: "Night Drive" },
+    {
+      id: "pl-1",
+      title: "Night Drive",
+      description: null,
+      createdAt: "2024-01-01T00:00:00.000Z",
+      updatedAt: "2024-02-01T00:00:00.000Z",
+      _count: { tracks: 12 },
+      tracks: [{ track: { id: "track-1", coverImage: { objectKey: "covers/track-1.jpg" } } }],
+    },
   ];
   return {
     isInUserLibrary: false,
@@ -260,7 +276,6 @@ function makeData(overrides: Partial<LoaderData> = {}): LoaderData {
       playCount: 0,
       lastPlayedAt: null,
       addedAt: null,
-      playlistCount: containingPlaylists.length,
     },
     playlists: [
       {
@@ -332,6 +347,7 @@ beforeEach(() => {
   player.playNextTrack.mockReset();
   player.addToUpNext.mockReset();
   player.addToQueue.mockReset();
+  player.playUserPlaylist.mockReset();
   player.isLoadingNext = false;
   download.downloadAudioFile.mockReset();
   download.isDownloading = false;
@@ -709,10 +725,10 @@ test("shows audio quality, details, lyrics, playlists, and album neighbors", asy
   expect(screen.getByText(/Waiting in the car/)).toBeInTheDocument();
   expect(screen.getByText(/The city is my church/)).toBeInTheDocument();
 
-  expect(rail.getByRole("link", { name: "Night Drive" })).toHaveAttribute(
-    "href",
-    "/playlists/pl-1",
-  );
+  const playlistCard = rail.getByTestId("playlist-card");
+  expect(within(playlistCard).getByRole("heading", { name: "Night Drive" })).toBeInTheDocument();
+  expect(playlistCard).toHaveAttribute("href", "/playlists/pl-1");
+  expect(playlistCard).toHaveTextContent(/12 tracks · Updated/);
   expect(
     screen.getByRole("heading", { name: "More from Hurry Up, We're Dreaming" }),
   ).toBeInTheDocument();
@@ -730,6 +746,32 @@ test("shows audio quality, details, lyrics, playlists, and album neighbors", asy
   expect(screen.queryByRole("menuitem", { name: /Open on/ })).not.toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Play next" }));
   expect(player.playNextTrack).toHaveBeenCalledWith(expect.objectContaining({ id: "track-1" }));
+});
+
+test("In your playlists shows each playlist as a card with cover, count and play", async () => {
+  const user = userEvent.setup();
+  renderTrack();
+
+  // Both copies render in jsdom: the mobile column one and the rail one.
+  const sections = screen
+    .getAllByRole("heading", { name: "In your playlists" })
+    .map((heading) => heading.closest("section")!);
+  expect(sections).toHaveLength(2);
+  expect(sections[0]).toHaveClass("md:hidden");
+  for (const section of sections) {
+    const card = within(section).getByTestId("playlist-card");
+    expect(card).toHaveAttribute("data-variant", "list");
+    expect(card).toHaveAttribute("href", "/playlists/pl-1");
+    expect(within(card).getByRole("heading", { name: "Night Drive" })).toBeInTheDocument();
+    expect(card).toHaveTextContent(/12 tracks · Updated/);
+    expect(within(card).getByRole("button", { name: "Play Night Drive" })).toBeInTheDocument();
+  }
+  expect(screen.queryByRole("link", { name: "Night Drive" })).not.toBeInTheDocument();
+
+  const rail = within(screen.getByRole("complementary", { name: "Track facts" }));
+  await user.click(rail.getByRole("button", { name: "Play Night Drive" }));
+  expect(player.playUserPlaylist).toHaveBeenCalledWith("pl-1");
+  expect(player.playTrack).not.toHaveBeenCalled();
 });
 
 /** Section order inside a column: h2 headings and the File info summary, in DOM order. */
@@ -829,20 +871,18 @@ test("a track with a video but no playable audio shows its Video section with Pl
   expect(screen.queryByRole("heading", { name: "Video" })).not.toBeInTheDocument();
 });
 
-/** Term → description pairs of the Your history card inside `container`. */
-function historyFacts(container: HTMLElement) {
+/** The one-sentence summary of the Your history card inside `container`. */
+function historySentence(container: HTMLElement) {
   const section = within(container)
     .getByRole("heading", { name: "Your history" })
     .closest("section")!;
-  const list = section.querySelector("dl");
-  expect(list).not.toBeNull();
-  return Array.from(list!.querySelectorAll("dt")).map((term) => [
-    term.textContent,
-    term.nextElementSibling?.textContent,
-  ]);
+  // A sentence, not a facts grid: no `<dl>` and no "In {n} playlists" row.
+  expect(section.querySelector("dl")).toBeNull();
+  expect(section).not.toHaveTextContent(/In \d+ playlists?/);
+  return section.querySelector("p")?.textContent;
 }
 
-test("Your history leads the rail and the mobile column with the listener's facts", () => {
+test("Your history leads the rail and the mobile column as one sentence", () => {
   vi.useFakeTimers({ now: new Date("2024-06-10T12:00:00.000Z"), toFake: ["Date"] });
   onTestFinished(() => {
     vi.useRealTimers();
@@ -854,29 +894,26 @@ test("Your history leads the rail and the mobile column with the listener's fact
         playCount: 3,
         lastPlayedAt: "2024-06-10T09:00:00.000Z",
         addedAt: "2024-01-02T00:00:00.000Z",
-        playlistCount: 2,
       },
     }),
   );
 
   const rail = screen.getByRole("complementary", { name: "Track facts" });
   expect(sectionNames(rail)[0]).toBe("Your history");
-  expect(historyFacts(rail)).toEqual([
-    ["Added", "Jan 2, 2024"],
-    ["Plays", "3 plays"],
-    ["Last played", "3h ago"],
-    ["Playlists", "In 2 playlists"],
-  ]);
+  expect(historySentence(rail)).toBe(
+    "Added to your library Jan 2, 2024 · Played 3 times · Last played 3h ago",
+  );
+  // The playlists stay listed once, in their own section below.
+  expect(sectionNames(rail)).toContain("In your playlists");
 
-  // Mobile: first section under the header, facts in two columns.
+  // Mobile: first section under the header, the same sentence.
   const main = rail.previousElementSibling as HTMLElement;
   expect(sectionNames(main)[0]).toBe("Your history (mobile)");
-  expect(historyFacts(main)).toEqual(historyFacts(rail));
-  expect(main.querySelector("section dl")).toHaveClass("grid-cols-2");
+  expect(historySentence(main)).toBe(historySentence(rail));
 });
 
-test("Your history uses singular forms and leaves out rows without data", () => {
-  const history = { playCount: 1, lastPlayedAt: null, addedAt: null, playlistCount: 1 };
+test("Your history reads 'Played once' and leaves out facts without data", () => {
+  const history = { playCount: 1, lastPlayedAt: null, addedAt: null };
   const one = renderTrack(
     makeData({
       history: {
@@ -888,23 +925,37 @@ test("Your history uses singular forms and leaves out rows without data", () => 
   );
   const rail = () => screen.getByRole("complementary", { name: "Track facts" });
   // A play older than a week reads as a date in the same format as Added.
-  expect(historyFacts(rail())).toEqual([
-    ["Added", "Jan 2, 2024"],
-    ["Plays", "1 play"],
-    ["Last played", "Mar 5, 2024"],
-    ["Playlists", "In 1 playlist"],
-  ]);
+  expect(historySentence(rail())).toBe(
+    "Added to your library Jan 2, 2024 · Played once · Last played Mar 5, 2024",
+  );
   one.unmount();
 
-  // Never played, not in the library and in no playlist.
-  renderTrack(
-    makeData({ containingPlaylists: [], history: { ...history, playCount: 0, playlistCount: 0 } }),
+  // Played but not in the library: no Added, no "Not in your library yet".
+  const played = renderTrack(makeData({ history: { ...history, playCount: 2 } }));
+  expect(historySentence(rail())).toBe("Played 2 times");
+  played.unmount();
+
+  // In the library, never played.
+  const added = renderTrack(
+    makeData({ history: { ...history, playCount: 0, addedAt: "2024-01-02T00:00:00.000Z" } }),
   );
-  expect(historyFacts(rail())).toEqual([["Plays", "Not played yet"]]);
+  expect(historySentence(rail())).toBe("Added to your library Jan 2, 2024 · Not played yet");
+  added.unmount();
+});
+
+test("Your history keeps a friendly line for a track never added and never played", () => {
+  renderTrack(
+    makeData({
+      containingPlaylists: [],
+      history: { playCount: 0, lastPlayedAt: null, addedAt: null },
+    }),
+  );
+  const rail = screen.getByRole("complementary", { name: "Track facts" });
+  expect(sectionNames(rail)[0]).toBe("Your history");
+  expect(historySentence(rail)).toBe("Not in your library yet · Not played yet");
   expect(screen.queryByText(/0 plays/)).not.toBeInTheDocument();
-  expect(screen.queryByText("Last played")).not.toBeInTheDocument();
-  expect(screen.queryByText("Added")).not.toBeInTheDocument();
-  expect(screen.queryByText("Playlists")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Added/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Last played/)).not.toBeInTheDocument();
 });
 
 test("leaves out empty sections and the rail on a sparse track without audio", () => {
@@ -1149,16 +1200,26 @@ test("hides curator tools from listeners", () => {
   expect(screen.queryByLabelText("Add a note")).not.toBeInTheDocument();
 });
 
-test("desktop row holds Play, Add to playlist, Download and More actions in order", async () => {
+test("desktop header shows a prominent Play above Add to playlist, Download and More actions", async () => {
   const user = userEvent.setup();
   renderTrack(makeData({ isInUserLibrary: false, canDownload: true }));
 
   const row = screen.getByTestId("track-detail-actions");
+  const play = within(row).getByRole("button", { name: "Play" });
+  const secondary = within(row).getByTestId("track-detail-secondary-actions");
+  // Tier 1: Play stands alone as the primary (indigo) action, taller than the rest.
+  expect(secondary).not.toContainElement(play);
+  expect(play.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(play).toHaveClass("bg-primary", "h-12");
+  // Tier 2: the lighter outline row beneath it, in order.
+  const secondaryButtons = within(secondary).getAllByRole("button");
   expect(
-    within(row)
-      .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label") ?? button.textContent),
-  ).toEqual(["Play", "Add to playlist", "Download", "More actions"]);
+    secondaryButtons.map((button) => button.getAttribute("aria-label") ?? button.textContent),
+  ).toEqual(["Add to playlist", "Download", "More actions"]);
+  for (const button of secondaryButtons) {
+    expect(button.className).not.toMatch(/bg-primary/);
+    expect(button).toHaveClass("border");
+  }
 
   await user.click(screen.getByRole("button", { name: "More actions" }));
   const menu = screen.getByRole("menu");

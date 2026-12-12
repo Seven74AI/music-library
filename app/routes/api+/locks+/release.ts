@@ -9,7 +9,7 @@ const ReleaseLockSchema = z.object({
   entityType: z.enum(["track", "artist", "album", "karaoke_version"]),
   entityId: z.string().min(1),
   lockId: z.string().min(1).optional(),
-  acquiredAt: z.string().min(1).optional(),
+  acquiredAt: z.iso.datetime().optional(),
 });
 
 export async function action({ request }: ActionFunctionArgs) {

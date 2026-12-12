@@ -176,6 +176,55 @@ export function nudgeWordClamped(
   return v === word[field] ? lines : updateWord(lines, l, w, { [field]: v });
 }
 
+/**
+ * Shift the reading-order span of words from `from` to `to` (inclusive) by `delta`
+ * seconds, each word keeping its length. The shift is reduced so that no start goes
+ * below 0 or before the previous unmoved word's start, and (when a word follows the
+ * span) the span's last start does not pass the next unmoved word's start. Returns
+ * the same `lines` when nothing fits.
+ */
+function shiftSpan(lines: KaraokeLines, from: WordSlot, to: WordSlot, delta: number) {
+  const first = wordAt(lines, from.l, from.w);
+  const last = wordAt(lines, to.l, to.w);
+  if (!first || !last) return lines;
+  const before = flatSlotBefore(lines, from.l, from.w);
+  const lo = before ? lines[before.l]![before.w]!.start : 0;
+  const hi = flatNeighbours(lines, to.l, to.w).next?.start ?? Infinity;
+  let d = delta;
+  if (d < 0) d = Math.min(0, Math.max(d, lo - first.start));
+  else d = Math.max(0, Math.min(d, hi - last.start));
+  // Round toward zero so the shift never grows past a bound.
+  d = (Math.sign(d) * Math.floor(Math.abs(d) * 1000 + 1e-9)) / 1000;
+  if (d === 0) return lines;
+  const out = cloneLines(lines);
+  for (let i = from.l; i <= to.l; i++) {
+    const line = out[i]!;
+    const end = i === to.l ? to.w : line.length - 1;
+    for (let j = i === from.l ? from.w : 0; j <= end; j++) {
+      const x = line[j]!;
+      x.start = round(x.start + d);
+      x.end = round(x.end + d);
+    }
+  }
+  // Sub-millisecond times can still round across a bound: then nothing fits.
+  if (out[from.l]![from.w]!.start < lo || out[to.l]![to.w]!.start > hi) return lines;
+  return out;
+}
+
+/** Move every word of line l by `delta` seconds, clamped between its neighbours (no-op on an empty line). */
+export function shiftLine(lines: KaraokeLines, l: number, delta: number): KaraokeLines {
+  const line = lines[l];
+  if (!line?.length) return lines;
+  return shiftSpan(lines, { l, w: 0 }, { l, w: line.length - 1 }, delta);
+}
+
+/** Move word (l, w) and every later word in the song by `delta` seconds, clamped at the previous word's start and 0. */
+export function shiftToEnd(lines: KaraokeLines, l: number, w: number, delta: number): KaraokeLines {
+  if (!wordAt(lines, l, w)) return lines;
+  const slots = wordSlots(lines);
+  return shiftSpan(lines, { l, w }, slots[slots.length - 1]!, delta);
+}
+
 function flatSlotBefore(lines: KaraokeLines, l: number, w: number): WordSlot | null {
   for (let i = l; i >= 0; i--) {
     const line = lines[i];

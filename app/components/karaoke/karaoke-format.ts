@@ -69,3 +69,12 @@ export function formatVersionDate(date: string | number | Date): string {
   if (Number.isNaN(d.getTime())) return String(date);
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" }).format(d);
 }
+
+/** Elapsed whole seconds as "42 s" or "1 min 5 s" ("2 min" on the minute). */
+export function formatElapsed(seconds: number): string {
+  const total = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  if (m === 0) return `${s} s`;
+  return s === 0 ? `${m} min` : `${m} min ${s} s`;
+}

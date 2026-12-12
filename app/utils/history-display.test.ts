@@ -3,6 +3,7 @@ import {
   collectRelationIds,
   coverLabel,
   displayedChange,
+  formatHistoryValue,
   displayLabels,
 } from "./history-display.ts";
 
@@ -63,15 +64,46 @@ test("cover label uses dimensions when they exist", () => {
 test("displayed change prefers the entity name over the stored id", () => {
   expect(
     displayedChange(
+      "artistId",
       { from: "artist-1", to: "artist-2" },
       { from: "Bill Evans", to: "Miles Davis" },
-      (value) => String(value),
+      (_field, value) => String(value),
     ),
   ).toEqual({ from: "Bill Evans", to: "Miles Davis" });
 
   expect(
-    displayedChange({ from: "Rock", to: null }, undefined, (value) =>
+    displayedChange("genre", { from: "Rock", to: null }, undefined, (_field, value) =>
       value == null ? "(empty)" : String(value),
     ),
   ).toEqual({ from: "Rock", to: "(empty)" });
+});
+
+test("only date fields are formatted as dates, never strings that merely contain a capital T", () => {
+  const title = "TrueMendous - That Don't Mean (OFFICIAL VIDEO) (Prod. Pitch 92)";
+  expect(displayedChange("title", { from: title, to: "T.N.T." }, undefined)).toEqual({
+    from: title,
+    to: "T.N.T.",
+  });
+  expect(displayedChange("genre", { from: "Trap", to: null }, undefined)).toEqual({
+    from: "Trap",
+    to: "(empty)",
+  });
+  expect(
+    displayedChange("releaseDate", { from: "2021-01-01T00:00:00.000Z", to: null }, undefined),
+  ).toEqual({ from: new Date("2021-01-01T00:00:00.000Z").toLocaleDateString(), to: "(empty)" });
+});
+
+test("formatHistoryValue formats date fields as dates and leaves every other field literal", () => {
+  const iso = "2021-06-15T00:00:00.000Z";
+  const expected = new Date(iso).toLocaleDateString();
+  expect(formatHistoryValue("releaseDate", iso)).toBe(expected);
+  expect(formatHistoryValue("originalDate", iso)).toBe(expected);
+  expect(formatHistoryValue("releaseDate", null)).toBe("(empty)");
+  expect(formatHistoryValue("releaseDate", "")).toBe("(empty)");
+  expect(formatHistoryValue("releaseDate", "not-a-date")).toBe("not-a-date");
+  // A non-date field is never parsed, even when the value looks like an ISO date.
+  expect(formatHistoryValue("title", iso)).toBe(iso);
+  expect(formatHistoryValue("name", "The Temptations")).toBe("The Temptations");
+  expect(formatHistoryValue("genre", "Trap")).toBe("Trap");
+  expect(formatHistoryValue("year", 1999)).toBe("1999");
 });

@@ -107,3 +107,31 @@ test("reloads history when the album id changes and hides the previous album", a
     "/api/metadata/albums/album-2/history",
   ]);
 });
+
+test("album history renders values containing a capital T literally", async () => {
+  const router = createMemoryRouter(
+    [
+      { path: "/", element: <AlbumHistoryTab albumId="album-1" onRestore={vi.fn()} /> },
+      {
+        path: "/api/metadata/albums/:albumId/history",
+        loader: () => ({
+          history: [
+            {
+              id: "edit-1",
+              editedAt: "2026-01-01T00:00:00.000Z",
+              editedBy: { id: "user-1", username: "kody", name: "Kody" },
+              comment: null,
+              changes: { name: { from: "The Temptations", to: "Temptations" } },
+            },
+          ],
+        }),
+      },
+    ],
+    { initialEntries: ["/"] },
+  );
+
+  render(<RouterProvider router={router} />);
+
+  expect(await screen.findByText(/The Temptations/)).toBeInTheDocument();
+  expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+});

@@ -7,11 +7,9 @@ import { cn } from "#app/utils/misc.tsx";
 import { useIsMobile } from "#app/utils/use-mobile.ts";
 import { PlaylistCover } from "./playlist-cover";
 
+/** Only what the cover mosaic reads; callers may pass richer track rows. */
 interface PlaylistCardTrack {
   id: string;
-  title: string;
-  artist: { id: string; name: string };
-  duration: number | null;
   coverImage: { objectKey: string } | null;
 }
 

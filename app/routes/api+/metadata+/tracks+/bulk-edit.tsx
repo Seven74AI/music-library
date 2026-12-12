@@ -21,6 +21,7 @@ import {
   snapshotGenreIds,
   type GenreRef,
 } from "#app/utils/track-genres.server.ts";
+import { isStrictDateString } from "#app/utils/strict-date.ts";
 import { type Route } from "./+types/bulk-edit.ts";
 
 const optionalIsoDateField = (label: string) =>
@@ -29,7 +30,7 @@ const optionalIsoDateField = (label: string) =>
     .nullable()
     .optional()
     .refine(
-      (v) => v === undefined || v === null || !Number.isNaN(Date.parse(v)),
+      (v) => v === undefined || v === null || isStrictDateString(v),
       `${label} must be a valid date`,
     );
 

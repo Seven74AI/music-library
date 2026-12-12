@@ -11,10 +11,11 @@ import {
   snapshotGenreIds,
   type GenreRef,
 } from "#app/utils/track-genres.server.ts";
+import { isStrictDateString } from "#app/utils/strict-date.ts";
 import { type Route } from "./+types/$trackId.edit.ts";
 
 const dateString = (label: string) =>
-  z.string().refine((v) => !Number.isNaN(Date.parse(v)), `${label} must be a valid date`);
+  z.string().refine((v) => isStrictDateString(v), `${label} must be a valid date`);
 
 const optionalNullableDate = (label: string) => z.union([dateString(label), z.null()]).optional();
 

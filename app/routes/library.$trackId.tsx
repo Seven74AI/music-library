@@ -17,6 +17,7 @@ import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
 import { OfflineRouteBlocker } from "#app/components/offline/offline-route-blocker.tsx";
 import { TrackVideoSection } from "#app/components/track-video/track-video-section.tsx";
 import { PageErrorBoundary } from "#app/components/page-error.tsx";
+import { PlaylistCard } from "#app/components/playlist-card.tsx";
 import { ReportIssueDialog } from "#app/components/report-issue-dialog.tsx";
 import { TrackDetailsDialog } from "#app/components/track-details-dialog.tsx";
 import { TrackListItem } from "#app/components/track-list-item.tsx";
@@ -304,7 +305,22 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           deletedAt: null,
           tracks: { some: { trackId: trackRaw.id } },
         },
-        select: { id: true, title: true },
+        // The playlists-index card shape: count label and a four-cover mosaic.
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          createdAt: true,
+          updatedAt: true,
+          _count: { select: { tracks: true } },
+          tracks: {
+            take: 4,
+            orderBy: { position: "asc" },
+            select: {
+              track: { select: { id: true, coverImage: { select: { objectKey: true } } } },
+            },
+          },
+        },
         orderBy: { title: "asc" },
       }),
       trackRaw.albumId
@@ -354,7 +370,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       playCount: plays.playCount,
       lastPlayedAt: plays.lastPlayedAt,
       addedAt: userTracks[0]?.createdAt ?? null,
-      playlistCount: containingPlaylists.length,
     },
     related: chooseRelatedTracks({
       album: track.albumRecord ? { id: track.albumRecord.id, name: track.albumRecord.name } : null,
@@ -485,23 +500,43 @@ function CreditsCard({ facts, className }: { facts: CreditFacts; className?: str
   );
 }
 
+type ContainingPlaylist = {
+  id: string;
+  title: string;
+  description: string | null;
+  createdAt: string | Date;
+  updatedAt: string | Date;
+  _count: { tracks: number };
+  tracks: Array<{ track: { id: string; coverImage: { objectKey: string } | null } }>;
+};
+
 function PlaylistsSection({
   playlists,
   className,
 }: {
-  playlists: Array<{ id: string; title: string }>;
+  playlists: ContainingPlaylist[];
   className?: string;
 }) {
   if (playlists.length === 0) return null;
   return (
     <section className={className}>
       <h2 className="heading-section mb-4">In your playlists</h2>
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-1">
         {playlists.map((playlist) => (
           <li key={playlist.id}>
-            <Link to={`/playlists/${playlist.id}`} className="font-medium hover:underline">
-              {playlist.title}
-            </Link>
+            {/* Absolute `to`: the card's default (a bare id) would resolve under /library. */}
+            <PlaylistCard
+              id={playlist.id}
+              variant="list"
+              showPlayButton
+              to={`/playlists/${playlist.id}`}
+              title={playlist.title}
+              description={playlist.description}
+              tracks={playlist.tracks.map((playlistTrack) => playlistTrack.track)}
+              trackCount={playlist._count.tracks}
+              createdAt={new Date(playlist.createdAt).toISOString()}
+              updatedAt={new Date(playlist.updatedAt).toISOString()}
+            />
           </li>
         ))}
       </ul>
@@ -515,7 +550,6 @@ type TrackHistory = {
   playCount: number;
   lastPlayedAt: string | Date | null;
   addedAt: string | Date | null;
-  playlistCount: number;
 };
 
 function YourHistory({ history, className }: { history: TrackHistory; className?: string }) {
@@ -523,7 +557,9 @@ function YourHistory({ history, className }: { history: TrackHistory; className?
   const plays =
     history.playCount === 0
       ? "Not played yet"
-      : `${history.playCount} ${history.playCount === 1 ? "play" : "plays"}`;
+      : history.playCount === 1
+        ? "Played once"
+        : `Played ${history.playCount} times`;
   const lastPlayedAt =
     history.playCount > 0 && history.lastPlayedAt ? new Date(history.lastPlayedAt) : null;
   // Within a week: relative time. Older: the same en-US UTC date format as Added.
@@ -533,37 +569,27 @@ function YourHistory({ history, className }: { history: TrackHistory; className?
       ? formatRelativeTime(lastPlayedAt)
       : formatTrackDate(lastPlayedAt)
     : null;
+  // One sentence of the facts that exist; never added and never played reads as two gentle facts.
+  const facts = [
+    added
+      ? `Added to your library ${added}`
+      : history.playCount === 0
+        ? "Not in your library yet"
+        : null,
+    plays,
+  ].filter((fact): fact is string => fact !== null);
   return (
     <section className={className}>
       <h2 className="heading-section mb-4">Your history</h2>
-      <dl className="grid grid-cols-2 gap-4">
-        {added ? (
-          <div>
-            <dt className={factLabel}>Added</dt>
-            <dd className="text-base">{added}</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt className={factLabel}>Plays</dt>
-          <dd className="text-base">{plays}</dd>
-        </div>
+      <p className="text-base">
+        {facts.join(" · ")}
         {lastPlayed ? (
-          <div>
-            <dt className={factLabel}>Last played</dt>
-            <dd className="text-base" suppressHydrationWarning={lastPlayedIsRecent}>
-              {lastPlayed}
-            </dd>
-          </div>
+          <>
+            {" · Last played "}
+            <span suppressHydrationWarning={lastPlayedIsRecent}>{lastPlayed}</span>
+          </>
         ) : null}
-        {history.playlistCount > 0 ? (
-          <div>
-            <dt className={factLabel}>Playlists</dt>
-            <dd className="text-base">
-              In {history.playlistCount} {history.playlistCount === 1 ? "playlist" : "playlists"}
-            </dd>
-          </div>
-        ) : null}
-      </dl>
+      </p>
     </section>
   );
 }

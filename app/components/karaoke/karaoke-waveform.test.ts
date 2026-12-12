@@ -7,10 +7,17 @@ import {
   clampWordMove,
   clampWordTime,
   followScroll,
+  formatRulerTime,
+  hitTestLine,
   hitTestWord,
+  lineSpans,
+  lineZoomScroll,
   pxPerSecond,
   revealScroll,
+  rulerStep,
+  stepZoom,
   timeToX,
+  touchHoldsBlock,
   wordBlockStyle,
   xToTime,
   type FlatWord,
@@ -171,6 +178,7 @@ test("word blocks: selected is solid primary, playing is brand tint with an unde
     wordB: "b",
     foreground: "fg",
     playhead: "ph",
+    mutedForeground: "muted",
     primary: "primary",
     primaryForeground: "primary-fg",
     brandTint: "tint",
@@ -190,4 +198,70 @@ test("word blocks: selected is solid primary, playing is brand tint with an unde
   expect(wordBlockStyle(0, false, false, colors)).toMatchObject({ fill: "a", underline: null });
   expect(wordBlockStyle(1, false, false, colors)).toMatchObject({ fill: "b", underline: null });
   expect(wordBlockStyle(1, false, false, colors).alpha).toBeLessThan(1);
+});
+
+test("timeline layout helpers: ruler steps and labels, line spans and hits, zoom steps, line centring", () => {
+  // ruler step keeps labels at least ~56 px apart for each zoom
+  expect(rulerStep(99)).toBe(1); // 10 s on 990 px
+  expect(rulerStep(33)).toBe(2); // 30 s on 990 px
+  expect(rulerStep(990 / 149)).toBe(10); // a 149 s song fitted to 990 px
+  expect(rulerStep(0.05)).toBe(600); // never coarser than 10 min
+  expect(rulerStep(0)).toBe(0); // unknown: no ruler
+  expect(rulerStep(Number.NaN)).toBe(0);
+  // ruler labels are m:ss
+  expect(formatRulerTime(0)).toBe("0:00");
+  expect(formatRulerTime(65)).toBe("1:05");
+  expect(formatRulerTime(600)).toBe("10:00");
+  // lineSpans: one span per non-empty line, first start to last end, keeping the line index
+  // Line 1 is empty, so no word carries l = 1.
+  const flat: FlatWord[] = [
+    { l: 0, w: 0, word: "hello", start: 1, end: 1.5 },
+    { l: 0, w: 1, word: "big", start: 1.6, end: 2 },
+    { l: 2, w: 0, word: "bye", start: 3, end: 3.5 },
+  ];
+  expect(lineSpans(flat)).toEqual([
+    { l: 0, start: 1, end: 2, text: "hello big" },
+    { l: 2, start: 3, end: 3.5, text: "bye" },
+  ]);
+  expect(lineSpans([])).toEqual([]);
+  // hitTestLine finds the line block under x, and nothing in a gap
+  const spans = lineSpans([
+    { l: 0, w: 0, word: "a", start: 10, end: 20 },
+    { l: 1, w: 0, word: "b", start: 40, end: 50 },
+  ]);
+  // width 1000, duration 100 → 10 px per second
+  expect(hitTestLine(150, 1000, 100, spans)?.l).toBe(0);
+  expect(hitTestLine(450, 1000, 100, spans)?.l).toBe(1);
+  // Touching lines: a click just inside the second block picks the second line.
+  const touching = lineSpans([
+    { l: 0, w: 0, word: "a", start: 10, end: 20 },
+    { l: 1, w: 0, word: "b", start: 20, end: 30 },
+  ]);
+  expect(hitTestLine(201, 1000, 100, touching)?.l).toBe(1);
+  expect(hitTestLine(199, 1000, 100, touching)?.l).toBe(0);
+  expect(hitTestLine(300, 1000, 100, spans)).toBeNull();
+  expect(hitTestLine(150, 1000, 100, [])).toBeNull();
+  // stepZoom: in goes Song → 30 s → 10 s, out goes back, and it stops at the ends
+  expect(stepZoom("song", 1)).toBe(30);
+  expect(stepZoom(30, 1)).toBe(10);
+  expect(stepZoom(10, 1)).toBe(10);
+  expect(stepZoom(10, -1)).toBe(30);
+  expect(stepZoom(30, -1)).toBe("song");
+  expect(stepZoom("song", -1)).toBe("song");
+  // lineZoomScroll centres the line, keeps a long line's start visible, never below 0
+  // 100 px/s, 1000 px view: line 50..52 s → centre at x 5100.
+  expect(lineZoomScroll(50, 52, 100, 1000)).toBe(4600);
+  // A 14 s line is wider than the view: its start sits at the left edge.
+  expect(lineZoomScroll(50, 64, 100, 1000)).toBe(5000);
+  expect(lineZoomScroll(1, 2, 100, 1000)).toBe(0);
+});
+
+test("touchHoldsBlock: only a touch on a word block at 10 s / 30 s zoom holds the page for a drag", () => {
+  // 1000 px for 100 s: word a spans x 100..200, b x 300..400.
+  expect(touchHoldsBlock(10, 150, 1000, 100, words)).toBe(true);
+  expect(touchHoldsBlock(30, 101, 1000, 100, words)).toBe(true); // start edge
+  expect(touchHoldsBlock(10, 250, 1000, 100, words)).toBe(false); // empty space pans
+  expect(touchHoldsBlock("song", 150, 1000, 100, words)).toBe(false); // line blocks are tap-only
+  expect(touchHoldsBlock(10, 150, 1000, 0, words)).toBe(false); // no duration: no dragging yet
+  expect(touchHoldsBlock(10, 150, 0, 100, words)).toBe(false);
 });
