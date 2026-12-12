@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useBlocker, useNavigate } from "react-router";
 import {
   AlertDialog,
@@ -10,8 +10,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "#app/components/ui/alert-dialog.tsx";
+import { AudioPlayerContext } from "#app/components/audio-player-context.tsx";
+import { PlayerSeekSlider } from "#app/components/player-seek-slider.tsx";
 import { Badge } from "#app/components/ui/badge.tsx";
 import { Button, buttonVariants } from "#app/components/ui/button.tsx";
+import { Icon } from "#app/components/ui/icon";
 import { Input } from "#app/components/ui/input.tsx";
 import { Label } from "#app/components/ui/label.tsx";
 import {
@@ -38,7 +41,13 @@ import {
   type KaraokeLines,
 } from "#app/features/track-video/karaoke-lines.ts";
 import { errorMessage, postBody, postForm } from "./karaoke-api.ts";
-import { formatVersionDate, languageName, sourceName, statusLabel } from "./karaoke-format.ts";
+import {
+  formatTime,
+  formatVersionDate,
+  languageName,
+  sourceName,
+  statusLabel,
+} from "./karaoke-format.ts";
 import { KaraokeLineList } from "./karaoke-line-list.tsx";
 import { KaraokeWaveform, type FlatWord, type TimelineStatus } from "./karaoke-waveform.tsx";
 
@@ -68,6 +77,12 @@ const VIDEO_DRIFT_SECONDS = 0.3;
 /** Most undo steps kept; older ones are dropped. */
 const HISTORY_CAP = 200;
 const NUDGE = 0.05;
+/** Back 2 s jumps this far (seconds). */
+const BACK_STEP = 2;
+/** The preview always reserves this many rows (current line plus the next two). */
+const PREVIEW_ROWS = 3;
+/** Playback speeds offered in the transport. */
+const SPEEDS = [0.5, 0.75, 1] as const;
 
 /** Every editor shortcut, as listed in the Keyboard shortcuts sheet. */
 const SHORTCUTS: { keys: string; effect: string }[] = [
@@ -99,9 +114,12 @@ const SHORTCUTS: { keys: string; effect: string }[] = [
   { keys: "?", effect: "Show this list" },
 ];
 
-/** Shortcuts never run while focus is in one of these (typing, media controls, dialogs). */
+/**
+ * Shortcuts never run while focus is in one of these (typing, media controls, the progress bar,
+ * dialogs). A focused slider keeps its own arrow keys.
+ */
 const NO_SHORTCUT_TARGETS =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), audio, video, [role="dialog"], [role="alertdialog"]';
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), audio, video, [role="slider"], [role="dialog"], [role="alertdialog"]';
 
 type Selection = { l: number; w: number };
 
@@ -147,6 +165,9 @@ let pendingResume: {
 /** Keep the muted preview video within drift of the audio clock; never touches audio. */
 function syncVideo(video: HTMLVideoElement | null, audio: HTMLAudioElement, t: number) {
   if (!video) return;
+  // The preview plays at the audio's speed.
+  const rate = audio.playbackRate;
+  if (Number.isFinite(rate) && rate > 0 && video.playbackRate !== rate) video.playbackRate = rate;
   // Video shorter than the audio: hold the last frame.
   if (video.ended || (Number.isFinite(video.duration) && t >= video.duration)) {
     if (!video.paused) video.pause();
@@ -217,6 +238,10 @@ export function KaraokeEditor({
   const [video, setVideo] = useState<"loading" | "ready" | "error">("loading");
   const [videoHidden, setVideoHidden] = useState(false);
   const [playing, setPlaying] = useState(false);
+  /** Playback speed (editor-local; resets on remount). */
+  const [speed, setSpeed] = useState<number>(1);
+  /** The app's player, when the editor renders inside its provider (never controlled beyond pause). */
+  const appPlayer = useContext(AudioPlayerContext);
   const [sheet, setSheet] = useState<"realign" | "versions" | "shortcuts" | "video" | null>(null);
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
@@ -447,6 +472,26 @@ export function KaraokeEditor({
   /** Current playback time, preferring a seek still waiting for metadata. */
   function audioTime() {
     return pendingSeekRef.current ?? audioRef.current?.currentTime ?? playhead ?? 0;
+  }
+
+  /** Apply the chosen speed to the audio clock (and the preview video following it). */
+  function applySpeed(audio: HTMLAudioElement) {
+    audio.defaultPlaybackRate = speed;
+    audio.playbackRate = speed;
+    syncVideo(videoRef.current, audio, audio.currentTime);
+  }
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio) applySpeed(audio);
+    // applySpeed reads only `speed`; the source change resets the element's rate.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speed, audioSrc]);
+
+  /** Back 2 s: seek back, never before 0; ends a Play line range like any seek. */
+  function back() {
+    if (!audioRef.current || !audioSrc || audioError) return;
+    seek(Math.max(0, audioTime() - BACK_STEP));
   }
 
   function togglePlay() {
@@ -1149,18 +1194,33 @@ export function KaraokeEditor({
             />
           ) : null}
           <div className="min-w-0 flex-1 space-y-2">
-            {view && view.visible.length > 0 ? (
-              <div data-testid="preview-lines" className="space-y-0.5">
-                {view.visible.map(({ index, state }) => (
-                  <p key={index} className={state === "current" ? "font-semibold" : "opacity-60"}>
-                    {lines[index]!.map((w, wi) => (
+            {/* Always three rows, so the pinned player keeps its height on first play. */}
+            <div data-testid="preview-lines" className="space-y-0.5">
+              {Array.from({ length: PREVIEW_ROWS }, (_, row) => {
+                const entry = view?.visible[row];
+                const words = entry ? lines[entry.index]! : [];
+                if (!entry || words.length === 0) {
+                  return (
+                    <p key={`empty-${row}`} data-preview-row="" aria-hidden="true">
+                      {"\u00a0"}
+                    </p>
+                  );
+                }
+                const { index, state } = entry;
+                return (
+                  <p
+                    key={index}
+                    data-preview-row=""
+                    className={state === "current" ? "font-semibold" : "opacity-60"}
+                  >
+                    {words.map((w, wi) => (
                       <span
                         key={wi}
                         data-playing={
-                          state === "current" && wi === view.activeWordIndex ? "" : undefined
+                          state === "current" && wi === view!.activeWordIndex ? "" : undefined
                         }
                         className={
-                          state === "current" && wi === view.activeWordIndex
+                          state === "current" && wi === view!.activeWordIndex
                             ? "bg-brand-tint text-brand-ink mr-1 rounded px-0.5 underline decoration-2 underline-offset-2"
                             : "mr-1"
                         }
@@ -1169,55 +1229,105 @@ export function KaraokeEditor({
                       </span>
                     ))}
                   </p>
+                );
+              })}
+            </div>
+            {/* The audio element is the clock (no native controls); the transport drives it. */}
+            <audio
+              ref={audioRef}
+              src={audioSrc ?? undefined}
+              onPlay={() => {
+                // A new play resumes Lines follow after a hand scroll.
+                followPausedRef.current = false;
+                setPlaying(true);
+                // One sound at a time: pause the app's player (never anything more).
+                if (appPlayer && (appPlayer.isPlaying || appPlayer.isBuffering)) {
+                  appPlayer.pauseTrack();
+                }
+              }}
+              onSeeking={(e) => {
+                // A seek that does not land on the range's start ends a Play line range; the
+                // range's own seeks land on its start and keep it.
+                const range = rangeRef.current;
+                if (range && Math.abs(e.currentTarget.currentTime - range.start) > 0.01) {
+                  rangeRef.current = null;
+                }
+              }}
+              onPause={() => {
+                rangeRef.current = null;
+                setPlaying(false);
+              }}
+              onEnded={() => {
+                rangeRef.current = null;
+                setPlaying(false);
+              }}
+              onTimeUpdate={(e) => {
+                const t = e.currentTarget.currentTime;
+                setPlayhead(t);
+                syncVideo(videoRef.current, e.currentTarget, t);
+                checkRange(e.currentTarget);
+              }}
+              onLoadedMetadata={(e) => {
+                setDuration(e.currentTarget.duration || 0);
+                // A new source resets the rate; keep the chosen speed.
+                applySpeed(e.currentTarget);
+                applyPendingSeek(e.currentTarget);
+              }}
+              onDurationChange={(e) => {
+                const d = e.currentTarget.duration;
+                setDuration(Number.isFinite(d) ? d : 0);
+              }}
+              onError={() => {
+                if (audioSrc) setAudioError("Audio failed to load. You may not have access to it.");
+              }}
+            />
+            <div role="group" aria-label="Transport" className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                className="w-9 px-0"
+                aria-label={playing ? "Pause" : "Play"}
+                disabled={!audioSrc || audioError !== null}
+                onClick={togglePlay}
+              >
+                <Icon name={playing ? "pause" : "play"} className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                title="Jump back 2 seconds"
+                disabled={!audioSrc || audioError !== null}
+                onClick={back}
+              >
+                Back 2 s
+              </Button>
+              <PlayerSeekSlider
+                currentTime={playhead ?? 0}
+                duration={duration}
+                onSeekTo={seek}
+                hideTimes
+                label="Seek"
+                className="min-w-32 flex-1"
+              />
+              <span data-testid="transport-time" className="text-sm tabular-nums">
+                {formatTime(playhead ?? 0)} / {duration > 0 ? formatTime(duration) : "--:--.--"}
+              </span>
+              <div role="group" aria-label="Speed" className="flex items-center gap-1">
+                {SPEEDS.map((rate) => (
+                  <Button
+                    key={rate}
+                    type="button"
+                    size="sm"
+                    variant={speed === rate ? "secondary" : "outline"}
+                    className="h-8 px-2 text-xs"
+                    aria-pressed={speed === rate}
+                    onClick={() => setSpeed(rate)}
+                  >
+                    {rate}×
+                  </Button>
                 ))}
               </div>
-            ) : null}
-            <div className="flex items-center gap-2">
-              <audio
-                ref={audioRef}
-                controls
-                src={audioSrc ?? undefined}
-                className="min-w-0 flex-1"
-                onPlay={() => {
-                  // A new play resumes Lines follow after a hand scroll.
-                  followPausedRef.current = false;
-                  setPlaying(true);
-                }}
-                onSeeking={(e) => {
-                  // A seek from the native controls ends a Play line range; the range's
-                  // own seeks land on its start and keep it.
-                  const range = rangeRef.current;
-                  if (range && Math.abs(e.currentTarget.currentTime - range.start) > 0.01) {
-                    rangeRef.current = null;
-                  }
-                }}
-                onPause={() => {
-                  rangeRef.current = null;
-                  setPlaying(false);
-                }}
-                onEnded={() => {
-                  rangeRef.current = null;
-                  setPlaying(false);
-                }}
-                onTimeUpdate={(e) => {
-                  const t = e.currentTarget.currentTime;
-                  setPlayhead(t);
-                  syncVideo(videoRef.current, e.currentTarget, t);
-                  checkRange(e.currentTarget);
-                }}
-                onLoadedMetadata={(e) => {
-                  setDuration(e.currentTarget.duration || 0);
-                  applyPendingSeek(e.currentTarget);
-                }}
-                onDurationChange={(e) => {
-                  const d = e.currentTarget.duration;
-                  setDuration(Number.isFinite(d) ? d : 0);
-                }}
-                onError={() => {
-                  if (audioSrc)
-                    setAudioError("Audio failed to load. You may not have access to it.");
-                }}
-              />
               {video === "ready" ? (
                 <Button
                   type="button"
@@ -1273,6 +1383,9 @@ export function KaraokeEditor({
             >
               Shortcuts
             </Button>
+            {tapMode ? (
+              <span className="text-sm font-medium">Tap mode: press S as each word starts</span>
+            ) : null}
           </div>
         ) : null}
         {!generating ? (
@@ -1515,7 +1628,7 @@ export function KaraokeEditor({
             <SheetHeader>
               <SheetTitle>Keyboard shortcuts</SheetTitle>
               <SheetDescription>
-                Work when focus is not in a text or time field, the audio controls or a dialog.
+                Work when focus is not in a text or time field, the progress bar or a dialog.
               </SheetDescription>
             </SheetHeader>
             <dl className="space-y-2 text-sm">
