@@ -2640,7 +2640,7 @@ test("a touch on the timeline seeks only when the finger lifts: a pan (pointerca
   const seekTo = stubAudioTime(audio, 0);
   const canvas = screen.getByRole("img", { name: "Waveform timeline" });
   // The browser may pan unless the touch starts on a block.
-  expect(canvas.style.touchAction).toBe("pan-x pan-y");
+  expect(canvas.style.touchAction).toBe("pan-x");
   const touch = { pointerType: "touch", pointerId: 1 };
 
   // 10 s zoom on 1000 px → 100 px/s; x 250 (2.5 s) is empty space.

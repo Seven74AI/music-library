@@ -94,7 +94,18 @@ test.describe("karaoke editor: selected-word controls", () => {
       // The timeline waits behind Show timeline.
       await expect(page.getByTestId("karaoke-waveform")).toHaveCount(0);
       await expect(player.getByRole("button", { name: "Save" })).toBeVisible();
-      expect((await player.boundingBox())!.height).toBeLessThanOrEqual(180);
+      // At most 180 px without its messages (alerts and statuses such as the audio error, which
+      // may or may not have arrived yet); each message adds its height plus the 6 px row gap.
+      const playerHeight = await player.evaluate((el) => {
+        let height = el.getBoundingClientRect().height;
+        for (const message of el.querySelectorAll(
+          ':scope > p[role="alert"], :scope > p[role="status"]',
+        )) {
+          height -= message.getBoundingClientRect().height + 6;
+        }
+        return height;
+      });
+      expect(playerHeight).toBeLessThanOrEqual(180);
 
       // Selecting a word opens the word sheet, and the chip sits between the player and it.
       const chip = page.getByRole("button", { name: /^Select word 2\.1:/ });
@@ -141,6 +152,24 @@ test.describe("karaoke editor: selected-word controls", () => {
       await page.getByRole("button", { name: "Show timeline" }).click();
       await expect(page.getByTestId("karaoke-waveform")).toBeVisible();
       await measure("Timeline");
+
+      // A header sheet opens as a bottom sheet (portalled), with 44 px controls too.
+      await page.getByRole("button", { name: "Re-time…" }).click();
+      const bottomSheet = page.getByTestId("editor-bottom-sheet");
+      await expect(bottomSheet.getByLabel("Lyrics text")).toBeVisible();
+      await expect(sheet).toHaveCount(0); // the word sheet steps aside
+      const sheetControls = bottomSheet.locator("button, input, textarea");
+      const sheetCount = await sheetControls.count();
+      expect(sheetCount).toBeGreaterThan(2);
+      for (let i = 0; i < sheetCount; i++) {
+        const control = sheetControls.nth(i);
+        if (!(await control.isVisible())) continue;
+        const box = await control.boundingBox();
+        if (!box || box.height >= 44) continue;
+        const name =
+          (await control.getAttribute("aria-label")) ?? (await control.textContent()) ?? `#${i}`;
+        tooSmall.push({ name: `Re-time sheet: ${name}`, height: box.height });
+      }
       expect(tooSmall).toEqual([]);
     });
   });

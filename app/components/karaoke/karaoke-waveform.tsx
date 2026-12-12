@@ -538,7 +538,7 @@ export function KaraokeWaveform({
 
   // A touch on a word block (10 s / 30 s zoom) drags the word: native and
   // non-passive so preventDefault stops the browser's pan. Anywhere else the
-  // canvas lets the browser pan (`touch-action: pan-x pan-y`).
+  // canvas lets the browser pan (`touch-action: pan-x`, sideways only).
   const touchRef = useRef({ zoom, words, contentWidth, duration });
   touchRef.current = { zoom, words, contentWidth, duration };
   useEffect(() => {
@@ -683,9 +683,10 @@ export function KaraokeWaveform({
               aria-label="Waveform timeline"
               role="img"
               className="sticky left-0 block"
-              // A finger pans the timeline (and the page) unless it starts on a word block,
-              // where the native touchstart listener above holds the page still.
-              style={{ height: HEIGHT, touchAction: "pan-x pan-y" }}
+              // A finger pans the timeline sideways unless it starts on a word block, where
+              // the native touchstart listener above holds it still. No vertical page pan, so a
+              // touch on the pinned player never scrolls Lines.
+              style={{ height: HEIGHT, touchAction: "pan-x" }}
               onPointerDown={(e) => {
                 tapRef.current = null;
                 if (!(duration > 0) || !(contentWidth > 0)) return;

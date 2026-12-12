@@ -90,6 +90,8 @@ const PREVIEW_ROWS = 3;
 const TOUCH_H = "h-11 sm:h-8 pointer-coarse:h-11";
 /** The same for `size="sm"` buttons, which stay 36 px on desktop. */
 const TOUCH_H_SM = "h-11 sm:h-9 pointer-coarse:h-11";
+/** Confirm-dialog buttons: 40 px on desktop, 44 px on phones and touch screens. */
+const DIALOG_H = "h-11 sm:h-10 pointer-coarse:h-11";
 /** Square icon buttons (Play / Pause) at the same sizes. */
 const TOUCH_SQUARE = "h-11 w-11 sm:h-9 sm:w-9 pointer-coarse:h-11 pointer-coarse:w-11";
 /** Playback speeds offered in the transport. */
@@ -423,10 +425,15 @@ export function KaraokeEditor({
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
     const query = window.matchMedia(PHONE_QUERY);
+    let hiddenOnce = false;
     const apply = (matches: boolean) => {
       setPhone(matches);
-      // The video starts hidden on a phone, so the pinned player stays compact.
-      if (matches) setVideoHidden(true);
+      // The video starts hidden on a phone, so the pinned player stays compact; a video the
+      // user showed is not hidden again by a later switch into the phone layout.
+      if (matches && !hiddenOnce) {
+        hiddenOnce = true;
+        setVideoHidden(true);
+      }
     };
     apply(query.matches);
     const onChange = (e: MediaQueryListEvent) => apply(e.matches);
@@ -970,7 +977,22 @@ export function KaraokeEditor({
       }
     };
     revealChip();
+    // The word sheet grows (group switch, tap mode, new-word form): keep the chip above it.
+    const node = document.querySelector(WORD_SHEET_SELECTOR);
+    let lastHeight = node?.getBoundingClientRect().height ?? 0;
+    const ro =
+      node && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            const height = node.getBoundingClientRect().height;
+            if (height === lastHeight) return;
+            lastHeight = height;
+            passes = 0;
+            revealChip();
+          })
+        : null;
+    ro?.observe(node!);
     return () => {
+      ro?.disconnect();
       if (frame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
     };
   }, [phone, selected, sheet]);
@@ -2007,9 +2029,9 @@ export function KaraokeEditor({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel className={DIALOG_H}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className={buttonVariants({ variant: "destructive" })}
+              className={`${buttonVariants({ variant: "destructive" })} ${DIALOG_H}`}
               onClick={() => {
                 if (confirmRegen) regenerate(confirmRegen);
               }}
@@ -2031,12 +2053,15 @@ export function KaraokeEditor({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className={buttonVariants({ variant: "outline" })} onClick={save}>
+            <AlertDialogCancel className={DIALOG_H}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className={`${buttonVariants({ variant: "outline" })} ${DIALOG_H}`}
+              onClick={save}
+            >
               Save
             </AlertDialogAction>
             <AlertDialogAction
-              className={buttonVariants({ variant: "destructive" })}
+              className={`${buttonVariants({ variant: "destructive" })} ${DIALOG_H}`}
               // Edits are dropped only when the new version opens; closing the sheet keeps them.
               onClick={openVideoSheet}
             >
@@ -2053,14 +2078,16 @@ export function KaraokeEditor({
             <AlertDialogDescription>It cannot be sung until it has one.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel className={DIALOG_H}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className={buttonVariants({ variant: "outline" })}
+              className={`${buttonVariants({ variant: "outline" })} ${DIALOG_H}`}
               onClick={openVideoSheet}
             >
               Add video
             </AlertDialogAction>
-            <AlertDialogAction onClick={markReady}>Mark ready anyway</AlertDialogAction>
+            <AlertDialogAction className={DIALOG_H} onClick={markReady}>
+              Mark ready anyway
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -2075,9 +2102,11 @@ export function KaraokeEditor({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => blocker.reset?.()}>Stay</AlertDialogCancel>
+            <AlertDialogCancel className={DIALOG_H} onClick={() => blocker.reset?.()}>
+              Stay
+            </AlertDialogCancel>
             <AlertDialogAction
-              className={buttonVariants({ variant: "destructive" })}
+              className={`${buttonVariants({ variant: "destructive" })} ${DIALOG_H}`}
               onClick={() => blocker.proceed?.()}
             >
               Leave
