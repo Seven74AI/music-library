@@ -42,7 +42,7 @@ Scope: video presence and the heard-source seam. `AD-1` to `AD-9` are settled. Q
 ## Table of Contents
 
 - [Context and inherited spine](#context-and-inherited-spine): epic, rules taken as settled, ADRs that bind
-- [Codebase grounding](#codebase-grounding): what the live code does today, with the facts that decide both questions
+- [Codebase grounding](#codebase-grounding): what the live code does, with the facts that decide both questions
 - [Story seam contracts](#story-seam-contracts): names and signatures (presence, watch session, external master)
 - [Component and state flows](#component-and-state-flows): who owns what on track sound and on video sound
 - [Invariants and decisions](#invariants-and-decisions): `AD-1` to `AD-9`, test invariants `I-1` to `I-12`
@@ -68,7 +68,7 @@ Read on `main` at `a9695fe9`.
 
 - `FullTrack` (`app/types/frontend/shared.ts`) is `id, title, artist, duration, coverImage, audioFiles`. It is not only the `/api/tracks/playback` payload: some twenty list loaders (library, playlists, albums, artist, home, search, discover, recently played, on-repeat, room queue) select the same shape, and `playPlaylist` and `rememberTrack` in `audio-player-provider.tsx` write those rows straight into the hydration cache. `PlaybackHydrationCache.hydrateMissing` skips any id already cached. The build notes' "four places" is therefore incomplete: a flag added only to `PLAYBACK_TRACK_SELECT` would be missing for most tracks actually played.
 - The cache has no invalidation. A flag cached at play time stays wrong after a curator attaches or removes a video (story 3), and `MV-21` already needs a live "does this track still have a video" check.
-- Persisted queue state (`PlayerStateData`) holds ids only; offline summaries (`OfflineTrackSummary`) hold title, artist, duration, cover key, audio format. Neither carries per-track extras today.
+- Persisted queue state (`PlayerStateData`) holds ids only; offline summaries (`OfflineTrackSummary`) hold title, artist, duration, cover key, audio format. Neither carries per-track extras.
 - `GET /resources/video/:trackId` serves any signed-in user and returns 404 when the track has no video, so "has a video" is already observable to any signed-in user.
 
 **Question 2 facts**
@@ -188,7 +188,7 @@ Who owns what:
 | Sleep timer expiry                                                                | pauses `<audio>`                   | pauses the handle                                      |
 | Volume, mute                                                                      | `<audio>`                          | `handle.setVolume`                                     |
 | Video element                                                                     | follows the audio read-only, muted | is the handle                                          |
-| Room speaker                                                                      | as today                           | never (claim refused)                                  |
+| Room speaker                                                                      | unchanged                          | never (claim refused)                                  |
 
 The player stays the single owner in both columns; only its source changes. The video code never decides that a track ended.
 
@@ -219,14 +219,14 @@ The player stays the single owner in both columns; only its source changes. The 
 
 - **Binds:** story 2; `audio-player.tsx`, its media-session and sleep-timer hooks, the provider's context value.
 - **Prevents:** two owners of end-of-track; a paused `<audio>` being driven as a clock.
-- **Rule:** the video becomes master only through `claimExternalMaster`. While a claim is active, `heardSource` is `"video"`, the player pauses the audio first, then drives the handle for every transport command and reads position, duration, playing and buffering from it. The logic lives in the player as one extracted hook beside the existing ones (`useAudioPlayerExternalMaster`), and the media-session and sleep-timer hooks act on the heard source instead of `audioRef`. The provider gains only the ref bridge and the two context members, as `pauseTrack` and `resumeTrack` have today. The watch session does not store the sound choice; `heardSource` is the one source of truth, so the choice survives surface changes because the claim and the element do (R13).
+- **Rule:** the video becomes master only through `claimExternalMaster`. While a claim is active, `heardSource` is `"video"`, the player pauses the audio first, then drives the handle for every transport command and reads position, duration, playing and buffering from it. The logic lives in the player as one extracted hook beside the existing ones (`useAudioPlayerExternalMaster`), and the media-session and sleep-timer hooks act on the heard source instead of `audioRef`. The provider gains only the ref bridge and the two context members, as `pauseTrack` and `resumeTrack` have. The watch session does not store the sound choice; `heardSource` is the one source of truth, so the choice survives surface changes because the claim and the element do (R13).
 - **Why:** play events, Media Session, loop, sleep timer and queue advance already have exactly one owner. Changing that owner's source keeps one implementation of each; mirroring them in the video would create a second.
 
 ### AD-5 — One completion path, one play per pass
 
 - **Binds:** story 2; R14.
 - **Prevents:** a double or missing `play_completed`, a queue advance from the silent side.
-- **Rule:** the end of a track runs through one function in the player, reached from audio `ended` on track sound and from `notify("ended")` on video sound. It records `play_completed` if this play id has none, then calls `onNext` once or stops at the end of the queue. The 50% rule reads the heard position over the heard duration. Switching sound never starts a new play id and never emits `play_started`; a repeat-one restart does, as the audio wrap does today. While a claim is active the audio element's `timeupdate`, `play`, `pause` and `ended` listeners change nothing.
+- **Rule:** the end of a track runs through one function in the player, reached from audio `ended` on track sound and from `notify("ended")` on video sound. It records `play_completed` if this play id has none, then calls `onNext` once or stops at the end of the queue. The 50% rule reads the heard position over the heard duration. Switching sound never starts a new play id and never emits `play_started`; a repeat-one restart does, as the audio wrap does. While a claim is active the audio element's `timeupdate`, `play`, `pause` and `ended` listeners change nothing.
 
 ### AD-6 — The audio is untouched while the video is master; hand-back is one seek
 

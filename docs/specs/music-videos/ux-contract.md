@@ -43,7 +43,7 @@ Decisions carry ids (`MV-n`) so stories can cite them. Owner calls O-1 to O-8 we
 | **Sound switch**                 | Under the video on Track detail and in the full player sheet; in the video view's controls | Track / Video                                                         | R11–R15 |
 | Track editor › **Video** tab     | Track editor dialog, curators and admins only                                              | Video state, attach, replace, remove                                  | R1–R6   |
 
-A track with no video looks exactly as today on every surface: no section, no button, no placeholder.
+A track with no video looks exactly as before on every surface: no section, no button, no placeholder.
 
 ## Watching and loading
 
@@ -119,7 +119,7 @@ _Reason: with track sound the track's audio is the only clock (C1); a silent pic
 
 | State                          | Track detail › Video                                                                                                                                                                                                                 | Full player sheet                  | Video view                                                | Desktop bar                              |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- | --------------------------------------------------------- | ---------------------------------------- |
-| No video                       | No section                                                                                                                                                                                                                           | Cover and disc as today, no button | Poster, no play button (only reachable by a track change) | No button                                |
+| No video                       | No section                                                                                                                                                                                                                           | Cover and disc as before, no button | Poster, no play button (only reachable by a track change) | No button                                |
 | Has video, not watching        | Poster + play button                                                                                                                                                                                                                 | Cover + Watch video pill           | —                                                         | Watch video button                       |
 | Loading                        | Poster stays; the play button becomes the small ring spinner; hidden text "Loading video…" (`role="status"`)                                                                                                                         | Same, in the frame                 | Same; controls stay visible                               | —                                        |
 | Stalled mid-play (track sound) | The picture holds its frame under the ring spinner and catches up; the song never stops                                                                                                                                              | Same                               | Same                                                      | —                                        |
@@ -194,7 +194,7 @@ A fifth tab, **Video**, in the curator tabs, in the order Basic, Extended, Video
 
 ## Removed or replaced while watching
 
-- **MV-21 — Removed.** There is no live push. The watcher's picture carries on with what it has buffered; when the video next fails to load, the player checks once whether the track still has a video. It does not: the frame returns to the cover (Track detail: the Video section goes away; sheet: cover and disc as today; video view: stays open on the poster with no play button), the Watch video entries disappear, and a toast reads "This track's video was removed." On video sound, track sound resumes at the position reached (R15). The song never stops.
+- **MV-21 — Removed.** There is no live push. The watcher's picture carries on with what it has buffered; when the video next fails to load, the player checks once whether the track still has a video. It does not: the frame returns to the cover (Track detail: the Video section goes away; sheet: cover and disc as before; video view: stays open on the poster with no play button), the Watch video entries disappear, and a toast reads "This track's video was removed." On video sound, track sound resumes at the position reached (R15). The song never stops.
 - **MV-22 — Replaced.** The watcher keeps the old picture until it next has to load. If that load fails, the normal failed state shows ("Couldn't load the video." with Try again); Try again plays the new video at the current position. No "a new video is available" notice. _Reason: honest and quiet; a personal app does not need a realtime channel for a rare event._
 
 ## Key flows
