@@ -199,22 +199,19 @@ test("word blocks: selected is solid primary, playing is brand tint with an unde
   expect(wordBlockStyle(1, false, false, colors).alpha).toBeLessThan(1);
 });
 
-test("ruler step keeps labels at least ~56 px apart for each zoom", () => {
+test("timeline layout helpers: ruler steps and labels, line spans and hits, zoom steps, line centring", () => {
+  // ruler step keeps labels at least ~56 px apart for each zoom
   expect(rulerStep(99)).toBe(1); // 10 s on 990 px
   expect(rulerStep(33)).toBe(2); // 30 s on 990 px
   expect(rulerStep(990 / 149)).toBe(10); // a 149 s song fitted to 990 px
   expect(rulerStep(0.05)).toBe(600); // never coarser than 10 min
   expect(rulerStep(0)).toBe(0); // unknown: no ruler
   expect(rulerStep(Number.NaN)).toBe(0);
-});
-
-test("ruler labels are m:ss", () => {
+  // ruler labels are m:ss
   expect(formatRulerTime(0)).toBe("0:00");
   expect(formatRulerTime(65)).toBe("1:05");
   expect(formatRulerTime(600)).toBe("10:00");
-});
-
-test("lineSpans: one span per non-empty line, first start to last end, keeping the line index", () => {
+  // lineSpans: one span per non-empty line, first start to last end, keeping the line index
   // Line 1 is empty, so no word carries l = 1.
   const flat: FlatWord[] = [
     { l: 0, w: 0, word: "hello", start: 1, end: 1.5 },
@@ -226,9 +223,7 @@ test("lineSpans: one span per non-empty line, first start to last end, keeping t
     { l: 2, start: 3, end: 3.5, text: "bye" },
   ]);
   expect(lineSpans([])).toEqual([]);
-});
-
-test("hitTestLine finds the line block under x, and nothing in a gap", () => {
+  // hitTestLine finds the line block under x, and nothing in a gap
   const spans = lineSpans([
     { l: 0, w: 0, word: "a", start: 10, end: 20 },
     { l: 1, w: 0, word: "b", start: 40, end: 50 },
@@ -236,20 +231,23 @@ test("hitTestLine finds the line block under x, and nothing in a gap", () => {
   // width 1000, duration 100 → 10 px per second
   expect(hitTestLine(150, 1000, 100, spans)?.l).toBe(0);
   expect(hitTestLine(450, 1000, 100, spans)?.l).toBe(1);
+  // Touching lines: a click just inside the second block picks the second line.
+  const touching = lineSpans([
+    { l: 0, w: 0, word: "a", start: 10, end: 20 },
+    { l: 1, w: 0, word: "b", start: 20, end: 30 },
+  ]);
+  expect(hitTestLine(201, 1000, 100, touching)?.l).toBe(1);
+  expect(hitTestLine(199, 1000, 100, touching)?.l).toBe(0);
   expect(hitTestLine(300, 1000, 100, spans)).toBeNull();
   expect(hitTestLine(150, 1000, 100, [])).toBeNull();
-});
-
-test("stepZoom: in goes Song → 30 s → 10 s, out goes back, and it stops at the ends", () => {
+  // stepZoom: in goes Song → 30 s → 10 s, out goes back, and it stops at the ends
   expect(stepZoom("song", 1)).toBe(30);
   expect(stepZoom(30, 1)).toBe(10);
   expect(stepZoom(10, 1)).toBe(10);
   expect(stepZoom(10, -1)).toBe(30);
   expect(stepZoom(30, -1)).toBe("song");
   expect(stepZoom("song", -1)).toBe("song");
-});
-
-test("lineZoomScroll centres the line, keeps a long line's start visible, never below 0", () => {
+  // lineZoomScroll centres the line, keeps a long line's start visible, never below 0
   // 100 px/s, 1000 px view: line 50..52 s → centre at x 5100.
   expect(lineZoomScroll(50, 52, 100, 1000)).toBe(4600);
   // A 14 s line is wider than the view: its start sits at the left edge.

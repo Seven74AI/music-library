@@ -163,12 +163,15 @@ export function hitTestLine(
   duration: number,
   spans: LineSpan[],
 ): LineSpan | null {
+  // The nearest block within the tolerance, so touching lines resolve to the one under x.
+  let best: { span: LineSpan; dist: number } | null = null;
   for (const span of spans) {
     const x0 = timeToX(span.start, width, duration);
     const x1 = Math.max(x0 + 2, timeToX(span.end, width, duration));
-    if (x >= x0 - TOLERANCE_PX && x <= x1 + TOLERANCE_PX) return span;
+    const dist = x < x0 ? x0 - x : x > x1 ? x - x1 : 0;
+    if (dist <= TOLERANCE_PX && (!best || dist < best.dist)) best = { span, dist };
   }
-  return null;
+  return best?.span ?? null;
 }
 
 /**

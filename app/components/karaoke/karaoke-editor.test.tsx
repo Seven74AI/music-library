@@ -1214,22 +1214,7 @@ test("zoomed timeline follows the playhead only while playing and reveals a sele
     lines: [[{ word: "intro", start: 1, end: 1.5 }], [{ word: "late", start: 80, end: 80.4 }]],
   };
   // jsdom has no layout: give the timeline a 1000 px view and a real scroll position.
-  let left = 0;
-  const isTimeline = (el: HTMLElement) => el.dataset.testid === "karaoke-waveform";
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return isTimeline(this) ? 1000 : 0;
-  });
-  vi.spyOn(Element.prototype, "scrollLeft", "get").mockImplementation(function (this: Element) {
-    return isTimeline(this as HTMLElement) ? left : 0;
-  });
-  vi.spyOn(Element.prototype, "scrollLeft", "set").mockImplementation(function (
-    this: Element,
-    v: number,
-  ) {
-    if (isTimeline(this as HTMLElement)) left = v;
-  });
+  const scroll = mockTimelineLayout();
   const { container } = renderEditor(long);
   const audio = container.querySelector("audio")!;
   Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
@@ -1247,19 +1232,19 @@ test("zoomed timeline follows the playhead only while playing and reveals a sele
     },
   });
   fireEvent.timeUpdate(audio);
-  expect(left).toBe(0); // paused: the view never moves on its own
+  expect(scroll.left).toBe(0); // paused: the view never moves on its own
 
   fireEvent.play(audio);
   fireEvent.timeUpdate(audio);
-  await waitFor(() => expect(left).toBe(890)); // playhead re-anchored ~10 % from the left
+  await waitFor(() => expect(scroll.left).toBe(890)); // playhead re-anchored ~10 % from the left
 
   fireEvent.pause(audio);
   now = 50;
   fireEvent.timeUpdate(audio);
-  expect(left).toBe(890);
+  expect(scroll.left).toBe(890);
 
   await selectWord(user, "2.1");
-  await waitFor(() => expect(left).toBe(8020 - 500)); // selected word centred
+  await waitFor(() => expect(scroll.left).toBe(8020 - 500)); // selected word centred
 });
 
 /** jsdom has no layout: give the timeline a 1000 px view and a real scroll position. */
