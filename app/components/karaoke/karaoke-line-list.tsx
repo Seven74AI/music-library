@@ -11,6 +11,8 @@ import {
   nudgeWordClamped,
   removeLine,
   setWordTime,
+  shiftLine,
+  shiftToEnd,
   splitLine,
 } from "#app/features/track-video/karaoke-edit.ts";
 import {
@@ -393,6 +395,44 @@ export function KaraokeLineList({
               <Icon>↓</Icon> To next line
             </EditorButton>
           </div>
+          {(
+            [
+              {
+                key: "line",
+                text: "Shift line",
+                name: "Shift line",
+                what: "every word of this line",
+                shift: (d: number) => shiftLine(lines, l, d),
+              },
+              {
+                key: "end",
+                text: "Shift from here to the end",
+                name: "Shift to end",
+                what: "this word and every later word",
+                shift: (d: number) => shiftToEnd(lines, l, w, d),
+              },
+            ] as const
+          ).map((row) => (
+            <div key={row.key} className="flex flex-wrap items-center gap-1">
+              <span className="text-xs">{row.text}</span>
+              <EditorButton
+                label={`${row.name} earlier ${id}`}
+                title={`Move ${row.what} 50 ms earlier`}
+                disabled={disabled}
+                onClick={() => onEdit(row.shift(-NUDGE), undefined, { l, w })}
+              >
+                − 50 ms
+              </EditorButton>
+              <EditorButton
+                label={`${row.name} later ${id}`}
+                title={`Move ${row.what} 50 ms later`}
+                disabled={disabled}
+                onClick={() => onEdit(row.shift(NUDGE), undefined, { l, w })}
+              >
+                + 50 ms
+              </EditorButton>
+            </div>
+          ))}
         </EditorGroup>
         {adding ? (
           <NewWordForm
