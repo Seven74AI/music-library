@@ -62,7 +62,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       sessions: {
         orderBy: { updatedAt: "desc" },
         take: 5,
-        select: { createdAt: true, updatedAt: true, expirationDate: true },
+        select: { id: true, createdAt: true, updatedAt: true, expirationDate: true },
       },
       _count: {
         select: {
@@ -408,11 +408,8 @@ export default function AdminUserDetailRoute({ loaderData, actionData }: Route.C
                 </TableCell>
               </TableRow>
             ) : (
-              // Session ids stay on the server; the three timestamps together identify a row.
               user.sessions.map((session) => (
-                <TableRow
-                  key={`${session.createdAt}|${session.updatedAt}|${session.expirationDate}`}
-                >
+                <TableRow key={session.id}>
                   <TableCell>{new Date(session.createdAt).toLocaleString()}</TableCell>
                   <TableCell>{new Date(session.updatedAt).toLocaleString()}</TableCell>
                   <TableCell>{new Date(session.expirationDate).toLocaleString()}</TableCell>
