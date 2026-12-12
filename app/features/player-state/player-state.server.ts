@@ -4,7 +4,7 @@ import { prisma } from "#app/utils/db.server.ts";
 import { PLAYLIST_TRACK_SORT_OPTIONS } from "#app/utils/playlist-track-sort.ts";
 import { LIBRARY_SORT_OPTIONS } from "#app/features/listening-insights/heavy-rotation.ts";
 import { DISCOVER_SORT_OPTIONS } from "#app/utils/discover.ts";
-import { type PlayContextJson, type PlayerStateData } from "./player-state.ts";
+import { type PlayerStateData } from "./player-state.ts";
 
 const playlistSortSchema = z.enum(PLAYLIST_TRACK_SORT_OPTIONS);
 const librarySortSchema = z.enum(LIBRARY_SORT_OPTIONS);

@@ -72,20 +72,22 @@ export async function loader({ request, url }: Route.LoaderArgs) {
     totalPages = Math.max(1, Math.ceil(albumsCount / PAGE_SIZE));
   }
 
-  const albumsWithUrls = albums.map((album) => ({
-    ...album,
-    tracksWithCoverUrls: album.tracksWithCovers
-      .map((track) => {
-        if (!track.coverImage) return null;
-        return {
-          trackId: track.id,
-          trackTitle: track.title,
-          coverImageId: track.coverImageId,
-          coverUrl: coverImageUrl(track.coverImage.objectKey, 80),
-        };
-      })
-      .filter((t): t is NonNullable<typeof t> => t !== null),
-  }));
+  // `albums` is this request's own query result, so each row takes the extra field in place.
+  const albumsWithUrls = albums.map((album) =>
+    Object.assign(album, {
+      tracksWithCoverUrls: album.tracksWithCovers
+        .map((track) => {
+          if (!track.coverImage) return null;
+          return {
+            trackId: track.id,
+            trackTitle: track.title,
+            coverImageId: track.coverImageId,
+            coverUrl: coverImageUrl(track.coverImage.objectKey, 80),
+          };
+        })
+        .filter((t): t is NonNullable<typeof t> => t !== null),
+    }),
+  );
 
   return {
     statistics,

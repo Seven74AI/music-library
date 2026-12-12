@@ -5,6 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { data, Link, NavLink, Outlet, useLoaderData, useNavigate, useParams } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
 import { formatRoomRole } from "#app/components/party-room/guest-room-live-panel.tsx";
@@ -215,9 +216,11 @@ function LoggedInRoomByCode() {
   const navigate = useNavigate();
   const code = rawCode ? normalizeRoomCode(rawCode) : "";
   const joinAttemptedForCode = useRef<string | null>(null);
+  const joinRoom = party.join;
 
   // Reset attempt when the route code changes
   useEffect(() => {
+    rerunOn(code);
     joinAttemptedForCode.current = null;
   }, [code]);
 
@@ -229,8 +232,7 @@ function LoggedInRoomByCode() {
     if (joinAttemptedForCode.current === code) return;
 
     joinAttemptedForCode.current = code;
-    void party
-      .join(code)
+    void joinRoom(code)
       .then((room) => {
         if (room.code !== code) {
           void navigate(`/rooms/${room.code}`, { replace: true });
@@ -239,7 +241,7 @@ function LoggedInRoomByCode() {
       .catch(() => {
         // Error surfaced via party.error on hub; do not retry-loop.
       });
-  }, [code, party.loading, party.room?.code, party.apiUnavailable, party.join, navigate]);
+  }, [code, party.loading, party.room?.code, party.apiUnavailable, joinRoom, navigate]);
 
   if (rawCode && isInvalidRoomCode(rawCode)) {
     return <InvalidRoomCode />;

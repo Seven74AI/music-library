@@ -1,7 +1,6 @@
 /// <reference lib="webworker" />
 
 import { deleteOfflineAudioEntry } from "./opfs-delete.ts";
-import { offlineAudioOpfsPath } from "./offline-audio-path.ts";
 import { commitStagingOpfsFile, opfsAudioLeafName } from "./opfs-commit-staging.ts";
 import { isOpfsSupportedInWorkerScope } from "./opfs-worker-support.ts";
 import { createSerialQueue } from "./serial-queue.ts";

@@ -86,12 +86,12 @@ export async function action({ request, params }: Route.ActionArgs) {
     validationErrorStyle: "fieldErrors",
     verify: async (editData) => {
       // Verify track exists
-      const track = await prisma.track.findUnique({
+      const existingTrack = await prisma.track.findUnique({
         where: { id: trackId },
         select: trackSnapshotSelect,
       });
 
-      if (!track) {
+      if (!existingTrack) {
         throw data({ error: "Track not found" }, { status: 404 });
       }
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { data, redirect, Link, useFetcher, useParams, useSubmit } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider.tsx";
 import { type BreadcrumbHandle } from "#app/components/breadcrumbs.tsx";
@@ -833,10 +833,12 @@ function OnlinePlaylistRoute({ loaderData }: { loaderData: OnlinePlaylistLoaderD
   );
 
   // Update optimistic state when loader data changes
-  useEffect(() => {
+  const [syncedPlaylist, setSyncedPlaylist] = useState(playlist);
+  if (syncedPlaylist !== playlist) {
+    setSyncedPlaylist(playlist);
     setOptimisticTracks(playlist.tracks);
     setOptimisticPlaylist(playlist);
-  }, [playlist]);
+  }
 
   // Handle success messages from fetchers
   // Fetcher data changes are handled by toast notifications, no need for console logs

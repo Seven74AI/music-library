@@ -158,7 +158,7 @@ function decodeMostPlayedCursor(raw: string): MostPlayedCursor {
     if (error instanceof Error && error.message === INVALID_CURSOR_FORMAT_MESSAGE) {
       throw error;
     }
-    throw new Error(INVALID_CURSOR_FORMAT_MESSAGE);
+    throw new Error(INVALID_CURSOR_FORMAT_MESSAGE, { cause: error });
   }
 }
 

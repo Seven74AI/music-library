@@ -54,7 +54,7 @@ const ChangesSchema = z
     totalDiscs: z.number().int().nullable().optional(),
     lyrics: z.string().nullable().optional(),
   })
-  .refine((data) => Object.keys(data).length > 0, {
+  .refine((changes) => Object.keys(changes).length > 0, {
     message: "At least one field must be provided in changes",
   });
 

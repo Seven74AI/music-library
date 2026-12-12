@@ -50,6 +50,14 @@ export function googleClientErrorCauseMessage(error: unknown): string {
   return getSafeGoogleClientLogMessage(error);
 }
 
+/**
+ * The error to throw for a failed Google client call. Its `cause` is the redacted message, never
+ * the caught Gaxios error: that object carries the request config and tokens.
+ */
+export function googleClientFailure(message: string, error: unknown): Error {
+  return new Error(message, { cause: googleClientErrorCauseMessage(error) });
+}
+
 function resolveDetailSource(error: unknown): unknown {
   if (error instanceof Error && error.cause !== undefined && error.cause !== null) {
     if (typeof error.cause === "string") return error.cause;

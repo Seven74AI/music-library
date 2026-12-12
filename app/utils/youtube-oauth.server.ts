@@ -4,9 +4,8 @@ import { createCookie } from "react-router";
 import { z } from "zod";
 import { getSessionSecret } from "./env.server.ts";
 import {
-  googleClientErrorCauseMessage,
+  googleClientFailure,
   logGoogleOAuthClientError,
-  redactGoogleClientErrorMessage,
 } from "./google-api-error-logger.server.ts";
 import { shouldMockYouTube } from "./youtube-mock-utils";
 
@@ -101,9 +100,7 @@ export class YouTubeOAuthService {
       };
     } catch (error) {
       logGoogleOAuthClientError("Error exchanging code for tokens", error);
-      throw new Error("Failed to exchange authorization code for tokens", {
-        cause: googleClientErrorCauseMessage(error),
-      });
+      throw googleClientFailure("Failed to exchange authorization code for tokens", error);
     }
   }
 
@@ -137,9 +134,7 @@ export class YouTubeOAuthService {
       };
     } catch (error) {
       logGoogleOAuthClientError("Error refreshing access token", error);
-      throw new Error("Failed to refresh access token", {
-        cause: googleClientErrorCauseMessage(error),
-      });
+      throw googleClientFailure("Failed to refresh access token", error);
     }
   }
 

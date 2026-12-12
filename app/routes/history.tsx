@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { data, Link } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider";
 import { PageErrorBoundary } from "#app/components/page-error.tsx";
@@ -178,6 +179,8 @@ export default function HistoryPage({ loaderData }: Route.ComponentProps) {
   const visibleItems = collapseTracks ? collapsePlayHistoryByTrack(items) : items;
 
   useEffect(() => {
+    // A loaded page observes again, so a sentinel still in view asks for the next one.
+    rerunOn(items.length);
     const el = loadMoreRef.current;
     if (!el || !hasNextPage || isFetchingNextPage) return;
 

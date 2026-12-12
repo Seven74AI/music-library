@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import {
   data,
   isRouteErrorResponse,
@@ -834,6 +835,8 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const handledLibraryResult = useRef<unknown>(null);
 
   useEffect(() => {
+    // Another track starts from its own loader value, even when the flag is the same.
+    rerunOn(track.id);
     setInLibrary(isInUserLibrary);
   }, [isInUserLibrary, track.id]);
 

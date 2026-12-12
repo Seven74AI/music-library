@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { cn } from "#app/utils/misc";
 
 interface MarqueeTextProps {
@@ -17,6 +18,8 @@ export function MarqueeText({ children, className }: MarqueeTextProps) {
   const [distance, setDistance] = useState(0);
 
   useEffect(() => {
+    // New text is measured again.
+    rerunOn(children);
     const container = containerRef.current;
     const text = textRef.current;
     if (!container || !text) return;

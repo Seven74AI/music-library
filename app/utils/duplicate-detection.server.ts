@@ -166,11 +166,10 @@ export async function findFuzzyArtistDuplicates(): Promise<ArtistDuplicateGroup[
     },
   });
 
-  // Normalize and create lookup
-  const artistsWithNormalized = artists.map((a) => ({
-    ...a,
-    normalized: normalizeArtistName(a.name),
-  }));
+  // Normalize and create lookup (in place: `artists` is this call's own query result)
+  const artistsWithNormalized = artists.map((a) =>
+    Object.assign(a, { normalized: normalizeArtistName(a.name) }),
+  );
 
   // Block by first 2 characters for efficiency
   const blocks = new Map<string, typeof artistsWithNormalized>();
@@ -439,12 +438,13 @@ export async function findFuzzyAlbumDuplicates(): Promise<AlbumDuplicateGroup[]>
     },
   });
 
-  // Normalize album + artist names once
-  const albumsWithNormalized: NormalizedAlbum[] = albums.map((a) => ({
-    ...a,
-    normalized: normalizeAlbumName(a.name),
-    artistNormalized: normalizeArtistName(a.artist.name),
-  }));
+  // Normalize album + artist names once (in place: `albums` is this call's own query result)
+  const albumsWithNormalized: NormalizedAlbum[] = albums.map((a) =>
+    Object.assign(a, {
+      normalized: normalizeAlbumName(a.name),
+      artistNormalized: normalizeArtistName(a.artist.name),
+    }),
+  );
 
   const duplicateGroups: AlbumDuplicateGroup[] = [];
 

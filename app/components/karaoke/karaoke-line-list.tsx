@@ -21,6 +21,16 @@ import { formatTime, parseTime } from "./karaoke-format.ts";
 
 const NUDGE = 0.05;
 
+/**
+ * Karaoke lines and words carry no id: each is addressed by its place (`{ l, w }` in the
+ * selection, focus, undo and the saved lines). Pairs every item with that place, so rows are
+ * keyed by it. A key made from a word's text or times would remount its row on every edit, and
+ * the selected-word editor's inputs live inside the row.
+ */
+export function withPlace<T>(items: readonly T[]): Array<{ item: T; place: number }> {
+  return items.map((item, place) => ({ item, place }));
+}
+
 /** Height for every selected-word editor control: roomy on phones and touch, compact on desktop. */
 const CONTROL_H = "h-11 sm:h-8 pointer-coarse:h-11";
 const INPUT = `border-input bg-background rounded border px-2 text-sm ${CONTROL_H}`;
@@ -40,9 +50,12 @@ function TimeInput({
   onCommit: (n: number) => void;
 }) {
   const [text, setText] = useState(formatTime(value));
-  useEffect(() => {
+  // A new time from props replaces the text being typed.
+  const [syncedValue, setSyncedValue] = useState(value);
+  if (!Object.is(syncedValue, value)) {
+    setSyncedValue(value);
     setText(formatTime(value));
-  }, [value]);
+  }
   const commit = () => {
     // The displayed (rounded) text is not an edit: committing it would round the time.
     if (text === formatTime(value)) return;
@@ -431,7 +444,7 @@ export function KaraokeLineList({
           }
         />
       ) : null}
-      {lines.map((line, l) => {
+      {withPlace(lines).map(({ item: line, place: l }) => {
         const n = l + 1;
         const lineSelected = sel?.l === l;
         return (
@@ -492,7 +505,7 @@ export function KaraokeLineList({
                 ) : null}
               </div>
               <div className="flex flex-wrap gap-1">
-                {line.map((word, w) => {
+                {withPlace(line).map(({ item: word, place: w }) => {
                   const isSel = sel?.l === l && sel.w === w;
                   // Selected wins; playing differs from selected by its underline, not only colour.
                   const isPlaying = !isSel && playingWord?.l === l && playingWord.w === w;

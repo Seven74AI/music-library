@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { Button } from "#app/components/ui/button.tsx";
 import { clampWordMove, clampWordTime } from "#app/features/track-video/karaoke-edit.ts";
 
@@ -308,6 +309,8 @@ export function KaraokeWaveform({
   };
 
   useEffect(() => {
+    // `drawRef` holds the latest draw; these are what it paints.
+    rerunOn(peaks, duration, currentTime, words, selected, playingWord, zoom, viewWidth);
     drawRef.current();
   }, [peaks, duration, currentTime, words, selected, playingWord, zoom, viewWidth]);
 
@@ -333,12 +336,12 @@ export function KaraokeWaveform({
     return () => window.removeEventListener("resize", measure);
   }, []);
 
-  const scrollTo = (left: number) => {
+  const scrollTo = useCallback((left: number) => {
     const scroller = scrollRef.current;
     if (!scroller) return;
     scroller.scrollLeft = left;
     drawRef.current();
-  };
+  }, []);
 
   // Zoom change: keep the playhead in view by centring it in the new window.
   const lastZoomRef = useRef(zoom);
@@ -346,9 +349,8 @@ export function KaraokeWaveform({
     if (lastZoomRef.current === zoom) return;
     lastZoomRef.current = zoom;
     if (pps > 0) scrollTo(Math.max(0, currentTime * pps - viewWidth / 2));
-    // Only on zoom change; the other values are read as they are then.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zoom]);
+    // Only a zoom change gets past the guard above; the other values are read as they are then.
+  }, [zoom, pps, currentTime, viewWidth, scrollTo]);
 
   // Follow the playhead while playing; a paused editor scrolls freely.
   useEffect(() => {
@@ -357,25 +359,30 @@ export function KaraokeWaveform({
     if (!scroller) return;
     const left = followScroll(currentTime * pps, scroller.scrollLeft, viewWidth);
     if (left !== null) scrollTo(left);
-  }, [playing, currentTime, pps, viewWidth]);
+  }, [playing, currentTime, pps, viewWidth, scrollTo]);
 
   // Reveal a newly selected word (not on every drag frame or zoom step).
   const ready = pps > 0;
+  const selectedLine = selected?.l;
+  const selectedWord = selected?.w;
+  // Read as they are when the selection changes; neither one runs the effect.
+  const revealInputsRef = useRef({ words, pps });
+  revealInputsRef.current = { words, pps };
   useEffect(() => {
-    if (!selected || !ready) return;
+    if (selectedLine === undefined || selectedWord === undefined || !ready) return;
     const scroller = scrollRef.current;
-    const word = words.find((k) => k.l === selected.l && k.w === selected.w);
+    const inputs = revealInputsRef.current;
+    const word = inputs.words.find((k) => k.l === selectedLine && k.w === selectedWord);
     if (!scroller || !word) return;
     const left = revealScroll(
-      word.start * pps,
-      word.end * pps,
+      word.start * inputs.pps,
+      word.end * inputs.pps,
       scroller.scrollLeft,
       scroller.clientWidth,
     );
     if (left !== null) scrollTo(left);
     // Selection changes and first readiness only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.l, selected?.w, ready]);
+  }, [selectedLine, selectedWord, ready, scrollTo]);
 
   /** Pointer x in content coordinates (from the start of the song). */
   const pointerX = (e: React.PointerEvent) =>

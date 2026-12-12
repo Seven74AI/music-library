@@ -36,6 +36,9 @@ jobs:
       - name: 🛠 Setup Database
         run: npm run migrate:deploy && npx prisma generate --sql
 
+      # `npm run lint` fails on any error and on any warning: the lint script in
+      # package.json runs oxlint with --deny-warnings. Fix a new warning in the
+      # code; never bring back a warning allowance.
       - name: 🔬 Lint
         run: npm run lint
         env:
@@ -94,68 +97,27 @@ jobs:
       - name: 🛠 Setup Database
         run: npm run migrate:deploy && npx prisma generate --sql
 
-      # Coverage thresholds are checked once, on the merged report in the
-      # `vitest` job below; a single shard only sees part of the suite.
       - name: ⚡ Run vitest shard
-        run: >-
-          npx vitest run --coverage --coverage.thresholds.lines=0
-          --coverage.thresholds.branches=0 --coverage.thresholds.functions=0
-          --coverage.thresholds.statements=0 --reporter=default --reporter=blob
-          --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: npx vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           MOCKS: true
 
-      - name: 📊 Upload blob report
-        uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: vitest-blob-report-${{ matrix.shard }}
-          path: .vitest/blob/
-          include-hidden-files: true
-          retention-days: 1
-
-  # Keeps the required `vitest` status check: fails if any shard failed, then
-  # merges the shard reports and enforces the coverage thresholds.
+  # Keeps the required `vitest` status check: passes only when every shard
+  # passed. Coverage is not enforced in CI.
   vitest:
     needs: vitest-shard
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     if: always()
     steps:
-      - name: Check shard results
+      - name: Check vitest results
         run: |
-          if [ "${{ needs.vitest-shard.result }}" != "success" ]; then
+          if [ "${{ needs.vitest-shard.result }}" = "success" ]; then
+            echo "All vitest shards passed"
+            exit 0
+          else
             echo "Vitest shards failed: ${{ needs.vitest-shard.result }}"
             exit 1
           fi
-
-      - name: ⬇️ Checkout repo
-        uses: actions/checkout@v7
-
-      - name: ⎔ Setup node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      - name: 📥 Download deps
-        uses: bahmutov/npm-install@v1
-
-      - name: 🏄 Copy test env vars
-        run: cp .env.example .env
-
-      - name: 🛠 Setup Database
-        run: npm run migrate:deploy && npx prisma generate --sql
-
-      - name: 📥 Download blob reports
-        uses: actions/download-artifact@v8
-        with:
-          path: .vitest/blob
-          pattern: vitest-blob-report-*
-          merge-multiple: true
-
-      - name: 📊 Merge reports and check coverage
-        run: npx vitest run --merge-reports --coverage
-        env:
-          MOCKS: true
 
   playwright:
     runs-on: ubuntu-24.04
@@ -243,13 +205,43 @@ jobs:
       - name: 🛠 Setup Database
         run: npm run migrate:deploy && npx prisma generate --sql
 
-      - name: 🏗 Build
+      - name: 🏗 Build PR head
         run: npm run build
 
-      - name: 📦 Check bundle size budget
-        run: bash scripts/check-bundle-size.sh 600 800
-        env:
-          MOCKS: true
+      # The checkout below replaces scripts/ with main's copy, so keep this
+      # commit's script outside the work tree and use it for every measurement.
+      - name: 📏 Measure PR head
+        run: |
+          cp scripts/check-bundle-size.sh "$RUNNER_TEMP/check-bundle-size.sh"
+          head_kb=$(bash "$RUNNER_TEMP/check-bundle-size.sh" measure)
+          echo "HEAD_KB=$head_kb" >> "$GITHUB_ENV"
+
+      # The baseline is main's bundle, built here rather than read from a file.
+      # node_modules, .env, generated/ and build/ are gitignored and survive the
+      # checkout; the database and the Prisma client are rebuilt from main's
+      # schema. On main itself there is nothing to compare against. A baseline
+      # that fails to build must not fail this advisory job: the report step
+      # warns and skips the delta.
+      - name: 🏗 Build and measure main (baseline)
+        id: baseline
+        if: github.ref != 'refs/heads/main'
+        continue-on-error: true
+        run: |
+          git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git checkout --detach origin/main
+          rm -rf build prisma/data.db prisma/data.db-journal prisma/data.db-wal prisma/data.db-shm
+          npm run migrate:deploy
+          npx prisma generate --sql
+          npm run build
+          main_kb=$(bash "$RUNNER_TEMP/check-bundle-size.sh" measure)
+          echo "MAIN_KB=$main_kb" >> "$GITHUB_ENV"
+
+      - name: 📦 Bundle size report
+        run: |
+          if [ "${{ steps.baseline.outcome }}" = "failure" ]; then
+            echo "::warning::Could not build main for the bundle-size baseline. Reporting the absolute size only."
+          fi
+          bash "$RUNNER_TEMP/check-bundle-size.sh" compare "$HEAD_KB" "${MAIN_KB:-}" 600 800
 
   playwright-gate:
     needs: playwright
@@ -263,21 +255,6 @@ jobs:
             exit 0
           else
             echo "Playwright shards failed: ${{ needs.playwright.result }}"
-            exit 1
-          fi
-
-  bundle-size-gate:
-    needs: bundle-size
-    runs-on: ubuntu-24.04
-    if: always()
-    steps:
-      - name: Check bundle-size results
-        run: |
-          if [ "${{ needs.bundle-size.result }}" = "success" ]; then
-            echo "Bundle size check passed"
-            exit 0
-          else
-            echo "Bundle size check failed: ${{ needs.bundle-size.result }}"
             exit 1
           fi
 

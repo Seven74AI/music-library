@@ -5,11 +5,12 @@ import { type DashboardCharts } from "#app/features/curator/dashboard.ts";
 
 export function ReportsTab() {
   const fetcher = useFetcher<DashboardCharts>();
+  // The fetcher is a new object after each load; `load` itself keeps its identity.
+  const { load } = fetcher;
 
   useEffect(() => {
-    void fetcher.load("/api/curator/dashboard/charts");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void load("/api/curator/dashboard/charts");
+  }, [load]);
 
   return (
     <section>

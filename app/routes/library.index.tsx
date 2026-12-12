@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useWindowVirtualizer, defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { data, Link, useSearchParams } from "react-router";
 import { useCuratorFilterSession } from "#app/features/curator/use-curator-session.ts";
 import { BulkEditDialog } from "#app/components/bulk-edit-dialog";
@@ -392,7 +392,10 @@ export default function LibraryIndexRoute({
   });
 
   // Flatten all pages into a single array
-  const allItems = queryData?.pages.flatMap((page) => page.userTracks) || [];
+  const allItems = useMemo(
+    () => queryData?.pages.flatMap((page) => page.userTracks) || [],
+    [queryData],
+  );
 
   // Selection handlers for bulk editing
   const handleSelectAll = useCallback(() => {

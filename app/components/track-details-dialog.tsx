@@ -1,5 +1,6 @@
 import { useFetcher } from "react-router";
 import { useEffect, useRef, useState } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
 import {
   AlertDialog,
@@ -31,7 +32,7 @@ import { CommentDialog } from "./track-details-dialog/comment-dialog";
 import { CuratorNotes } from "./curator-notes";
 import { LockBanner } from "./lock-banner";
 import { useLock } from "#app/hooks/use-lock";
-import { broadcastCuratorMessage, useCuratorSync } from "#app/features/curator/sync.client";
+import { broadcastCuratorMessage, listenToCuratorSync } from "#app/features/curator/sync.client";
 import {
   clearSessionState,
   saveSessionState,
@@ -150,6 +151,8 @@ export function TrackDetailsDialog({
   });
 
   useEffect(() => {
+    // Another track opens on the tab asked for, not the one last looked at.
+    rerunOn(trackId);
     if (open) {
       setActiveTab(initialTab);
     }
@@ -221,7 +224,7 @@ export function TrackDetailsDialog({
   useEffect(() => {
     if (!open) return;
 
-    const cleanup = useCuratorSync((message) => {
+    const cleanup = listenToCuratorSync((message) => {
       if (
         message.type === "LOCK_RELEASED" &&
         message.entityType === "track" &&

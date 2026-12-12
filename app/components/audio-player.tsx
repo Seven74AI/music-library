@@ -54,6 +54,7 @@ import {
   PlayerNowPlayingSheet,
   type PlayerChromeProps,
 } from "./player-chrome";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { QueueOnlyPlayerBar } from "./queue-only-player-bar";
 import { getPlaybackSource } from "./player-playback-source";
 import { TrackVideoView } from "./track-video/track-video-view";
@@ -133,6 +134,8 @@ function usePublishToastBottomOffset(
   layoutKey: string,
 ) {
   useLayoutEffect(() => {
+    // A new layout key (another track) measures again.
+    rerunOn(layoutKey);
     const node = chromeRef.current;
     if (!active || !node) {
       document.body.style.removeProperty("--toast-bottom-offset");
@@ -173,6 +176,8 @@ function usePublishPlayerHeight(
   layoutKey: string,
 ) {
   useLayoutEffect(() => {
+    // A new layout key (another track) measures again.
+    rerunOn(layoutKey);
     const node = chromeRef.current;
     const targets = [document.body, document.documentElement];
     const clear = () => {
@@ -539,6 +544,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     if (isPlaying) setAutoplayBlocked(false);
   }, [isPlaying]);
   useEffect(() => {
+    rerunOn(track?.id);
     setAutoplayBlocked(false);
     setIsBuffering(false);
   }, [track?.id]);
@@ -546,6 +552,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
   // The fixed player grows when autoplay is blocked. Publish that extra height
   // so page padding can scroll the last rows clear of the bar.
   useLayoutEffect(() => {
+    // The banner mounts and unmounts with these two, which moves the ref read below.
+    rerunOn(playbackError, autoplayBlocked);
     const node = playbackErrorRef.current;
     if (!node) {
       document.body.style.removeProperty("--player-error-height");
@@ -571,6 +579,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
   const trackId = track?.id;
 
   useEffect(() => {
+    // Another track starts with a clean slate.
+    rerunOn(trackId);
     prevCurrentTimeRef.current = 0;
     userSeekRef.current = false;
     playCompletedForPlayIdRef.current = null;
@@ -701,7 +711,6 @@ export function AudioPlayer(props: AudioPlayerProps) {
       isManualPlayRef.current = false;
     }
   }, [
-    trackId,
     track,
     audioSrc,
     playbackToken,
@@ -919,6 +928,10 @@ export function AudioPlayer(props: AudioPlayerProps) {
   }, [loopMode]);
 
   useEffect(() => {
+    // Binds to the `<audio>` mounted when this runs; the element remounts when the layout
+    // switches (hidden, queue-only bar, full player). The handlers read neither value: a new
+    // source or a queue change (`onNext`) is what binds again.
+    rerunOn(audioSrc, onNext);
     const audio = audioRef.current;
     if (!audio) return;
 
@@ -931,26 +944,26 @@ export function AudioPlayer(props: AudioPlayerProps) {
         updateMediaSessionPositionState(audio);
       }
       runRoomSpeakerProgressHeartbeat({ roomSpeaker, audio, speakerProgressRef, trackId });
-      const currentTime = audio.currentTime;
+      const audioTime = audio.currentTime;
       if (loopMode === "one" && trackId) {
         if (userSeekRef.current) {
-          prevCurrentTimeRef.current = currentTime;
+          prevCurrentTimeRef.current = audioTime;
           userSeekRef.current = false;
         } else {
           const prevTime = prevCurrentTimeRef.current;
           const trackDuration = audio.duration;
           if (trackDuration > 0 && isFinite(trackDuration)) {
             const head = Math.min(1, trackDuration * 0.3);
-            const delta = prevTime - currentTime;
+            const delta = prevTime - audioTime;
             const minJump = Math.min(0.5, head);
-            if (currentTime < head && delta > minJump) {
+            if (audioTime < head && delta > minJump) {
               playIdRef.current = generatePlayId();
               playCompletedForPlayIdRef.current = null;
               playStartedForTrackRef.current = trackId;
               emitPlayEvent("play_started", trackId, playIdRef.current);
             }
           }
-          prevCurrentTimeRef.current = currentTime;
+          prevCurrentTimeRef.current = audioTime;
         }
       }
       const playCompletionKey = playIdRef.current ?? (trackId ? `track:${trackId}` : null);
@@ -959,7 +972,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
         playCompletionKey &&
         playCompletedForPlayIdRef.current !== playCompletionKey &&
         audio.duration > 0 &&
-        currentTime / audio.duration >= 0.5
+        audioTime / audio.duration >= 0.5
       ) {
         playCompletedForPlayIdRef.current = playCompletionKey;
         emitPlayEvent("play_completed", trackId, playIdRef.current);
@@ -1098,7 +1111,6 @@ export function AudioPlayer(props: AudioPlayerProps) {
     loopMode,
     trackId,
     audioSrc,
-    hasNext,
     emitPlayEvent,
     roomSpeaker,
     audioSrcOverride,

@@ -5,6 +5,7 @@
  * again). Offline there is no request and the answer is "no video".
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { useOnlineStatus } from "#app/hooks/use-online-status.ts";
 
 const memo = new Map<string, boolean>();
@@ -111,6 +112,8 @@ export function useTrackVideoPresence(trackId: string | null): {
   const [settled, setSettled] = useState<Settled | null>(null);
 
   useEffect(() => {
+    // `memo` is the store behind `storeVersion`: a forgotten answer is asked for again.
+    rerunOn(storeVersion);
     if (!trackId || !online) return;
     if (memo.has(trackId)) return;
     let cancelled = false;

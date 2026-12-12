@@ -107,7 +107,7 @@ export async function action({ request }: Route.ActionArgs) {
 
   try {
     // Perform merge in transaction
-    const result = await prisma.$transaction(async (tx) =>
+    const merge = await prisma.$transaction(async (tx) =>
       executeCatalogEntityMerge(tx, {
         entityType: "artist",
         sourceId,
@@ -129,8 +129,8 @@ export async function action({ request }: Route.ActionArgs) {
 
     return data({
       success: true,
-      tracksUpdated: result.tracksUpdated,
-      albumsUpdated: result.albumsUpdated,
+      tracksUpdated: merge.tracksUpdated,
+      albumsUpdated: merge.albumsUpdated,
       targetArtist: {
         id: targetArtist.id,
         name: targetArtist.name,

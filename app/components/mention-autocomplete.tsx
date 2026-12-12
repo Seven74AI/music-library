@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useFetcher } from "react-router";
 
 interface Curator {
@@ -61,31 +61,34 @@ export function MentionAutocomplete({ value, onChange, textareaRef }: MentionAut
     setShowDropdown(false);
   }, [value, textareaRef, fetcher]);
 
-  const curators = fetcher.data?.curators || [];
+  const curators = useMemo(() => fetcher.data?.curators || [], [fetcher.data]);
 
-  const handleSelectCurator = (curator: Curator) => {
-    if (mentionStart === -1) return;
+  const handleSelectCurator = useCallback(
+    (curator: Curator) => {
+      if (mentionStart === -1) return;
 
-    const beforeMention = value.substring(0, mentionStart);
-    const afterMention = value.substring(mentionStart + mentionQuery.length + 1);
+      const beforeMention = value.substring(0, mentionStart);
+      const afterMention = value.substring(mentionStart + mentionQuery.length + 1);
 
-    // Insert mention with username
-    const newValue = `${beforeMention}@${curator.username} ${afterMention}`;
-    onChange(newValue);
+      // Insert mention with username
+      const newValue = `${beforeMention}@${curator.username} ${afterMention}`;
+      onChange(newValue);
 
-    // Set cursor position after the mention
-    setTimeout(() => {
-      if (textareaRef.current) {
-        const newPos = mentionStart + curator.username.length + 2;
-        textareaRef.current.setSelectionRange(newPos, newPos);
-        textareaRef.current.focus();
-      }
-    }, 0);
+      // Set cursor position after the mention
+      setTimeout(() => {
+        if (textareaRef.current) {
+          const newPos = mentionStart + curator.username.length + 2;
+          textareaRef.current.setSelectionRange(newPos, newPos);
+          textareaRef.current.focus();
+        }
+      }, 0);
 
-    setShowDropdown(false);
-    setMentionStart(-1);
-    setMentionQuery("");
-  };
+      setShowDropdown(false);
+      setMentionStart(-1);
+      setMentionQuery("");
+    },
+    [mentionQuery, mentionStart, onChange, textareaRef, value],
+  );
 
   // Keyboard navigation
   useEffect(() => {
@@ -111,7 +114,7 @@ export function MentionAutocomplete({ value, onChange, textareaRef }: MentionAut
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [showDropdown, curators, selectedIndex]);
+  }, [showDropdown, curators, selectedIndex, handleSelectCurator]);
 
   // Calculate dropdown position
   const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0 });

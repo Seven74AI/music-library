@@ -147,12 +147,14 @@ export async function listDiscoverTracks({
   // Fetch popularity stats for all tracks
   const popularityStatsMap = await getTrackPopularityStats(trackIds, userId);
 
-  const tracks: DiscoverTrack[] = pageTracks.map((track) => ({
-    ...track,
-    isInUserLibrary: userTrackMap.has(track.id),
-    userTrackCreatedAt: userTrackMap.get(track.id) ?? null,
-    popularityStats: popularityStatsMap.get(track.id),
-  }));
+  // `pageTracks` is this call's own query result, so each row takes the extra fields in place.
+  const tracks: DiscoverTrack[] = pageTracks.map((track) =>
+    Object.assign(track, {
+      isInUserLibrary: userTrackMap.has(track.id),
+      userTrackCreatedAt: userTrackMap.get(track.id) ?? null,
+      popularityStats: popularityStatsMap.get(track.id),
+    }),
+  );
 
   return {
     tracks,

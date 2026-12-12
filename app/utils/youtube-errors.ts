@@ -130,7 +130,6 @@ export function throwFromYouTubeGoogleApiError(
 ): never {
   const errorCode = errorData.code;
   const upstreamMessage = errorData.message ?? "";
-  const firstError = errorData.errors?.[0];
   const genericMessage =
     context === "playlists"
       ? YOUTUBE_PLAYLISTS_CLIENT_ERROR_MESSAGE

@@ -49,13 +49,16 @@ export function GenreSelector({
   const allGenres = genresFetcher.data?.genres ?? [];
   const isLoading = genresFetcher.state !== "idle";
 
-  // Load all genres on mount (only once)
+  // Load all genres on mount (only once). The fetcher is a new object after every load, so the
+  // effect reads it through a ref instead of depending on it.
+  const genresFetcherRef = useRef(genresFetcher);
+  genresFetcherRef.current = genresFetcher;
   useEffect(() => {
-    if (genresFetcher.state === "idle" && !genresFetcher.data) {
-      genresFetcher.load("/api/genres");
+    const fetcher = genresFetcherRef.current;
+    if (fetcher.state === "idle" && !fetcher.data) {
+      fetcher.load("/api/genres");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Empty deps array - only load once on mount
+  }, []);
 
   // Close dropdown when clicking outside
   useEffect(() => {

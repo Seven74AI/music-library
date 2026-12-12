@@ -8,6 +8,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { Link, useFetcher } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider";
 import { NowPlayingBars } from "#app/components/now-playing-bars";
@@ -341,6 +342,8 @@ export const TrackListItem = memo(function TrackListItem({
   const canDownloadAudio = showAudioFileDownload || addedToLibrary;
 
   useEffect(() => {
+    // The optimistic "added" belongs to one track, and ends when its real flag arrives.
+    rerunOn(track.id, track.isInUserLibrary);
     setAddedToLibrary(false);
   }, [track.id, track.isInUserLibrary]);
 
@@ -525,7 +528,7 @@ export const TrackListItem = memo(function TrackListItem({
           <div className="w-8 flex items-center justify-center min-w-8">
             <Checkbox
               checked={isSelected}
-              onCheckedChange={(checked) => {
+              onCheckedChange={() => {
                 if (onToggleSelection) {
                   onToggleSelection(track.id);
                 }

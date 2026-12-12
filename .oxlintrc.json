@@ -16,10 +16,12 @@
     "react/preserve-manual-memoization": "off",
     "react/globals": "off",
     "react/incompatible-library": "off",
-    "react-hooks/exhaustive-deps": "warn",
+    "react/hooks": "error",
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "error",
     "eslint/no-await-in-loop": "off",
     "eslint/no-unused-vars": [
-      "warn",
+      "error",
       {
         "argsIgnorePattern": "^_",
         "varsIgnorePattern": "^_",
@@ -35,6 +37,7 @@
         "allow": [
           "_count",
           "_max",
+          "_sum",
           "_all",
           "_actionTypes",
           "_counter",
@@ -45,7 +48,12 @@
           "__dirname",
           "__filename",
           "__SW_MANIFEST",
-          "__reactRouterHdrActive"
+          "__reactRouterHdrActive",
+          "_replay",
+          "__inProcessJobStoppers",
+          "__drainInProcessJobStoppers",
+          "__resetSuspendedPersonalPlayerForTests",
+          "__blockedOnce"
         ],
         "allowFunctionParams": true
       }
@@ -76,6 +84,12 @@
       "rules": {
         "eslint/no-empty-pattern": "off",
         "import/no-unassigned-import": "off"
+      }
+    },
+    {
+      "files": ["tests/e2e/**", "tests/playwright-utils.ts"],
+      "rules": {
+        "react-hooks/rules-of-hooks": "off"
       }
     },
     {

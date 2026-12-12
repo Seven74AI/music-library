@@ -694,11 +694,11 @@ describe("Search Utilities", () => {
         },
       });
 
-      const timestamp = Date.now();
+      const softDeleteTimestamp = Date.now();
       const user = await prisma.user.create({
         data: {
-          email: `soft-del-search-${timestamp}@test.com`,
-          username: `soft-del-search-${timestamp}`,
+          email: `soft-del-search-${softDeleteTimestamp}@test.com`,
+          username: `soft-del-search-${softDeleteTimestamp}`,
         },
       });
 
@@ -714,7 +714,7 @@ describe("Search Utilities", () => {
           title: "Soft Deleted Library Track",
           artistId: artist.id,
           serviceId: localService.id,
-          externalId: `soft-del-track-${timestamp}`,
+          externalId: `soft-del-track-${softDeleteTimestamp}`,
         },
       });
 

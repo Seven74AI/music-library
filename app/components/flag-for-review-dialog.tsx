@@ -79,17 +79,7 @@ export function FlagForReviewDialog({
     setFlagType("");
     setComment("");
     onOpenChange(false);
-  }, [
-    comment,
-    entityId,
-    entityName,
-    entityType,
-    fetcher.data,
-    fetcher.state,
-    flagType,
-    identity,
-    onOpenChange,
-  ]);
+  }, [comment, entityName, fetcher.data, fetcher.state, flagType, identity, onOpenChange]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

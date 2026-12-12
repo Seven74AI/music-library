@@ -1,5 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { PlayPauseMorphButton } from "#app/components/play-pause-morph-button";
 import type { PlayerChromeProps } from "#app/components/player-chrome";
 import { PlayerSeekSlider } from "#app/components/player-seek-slider";
@@ -74,6 +75,8 @@ export function TrackVideoView({
   const shown = controlsShown || !canHide;
 
   useEffect(() => {
+    // Each input bumps `activity`, which starts the idle timer over.
+    rerunOn(activity);
     if (!open || !canHide || !controlsShown) return;
     const timer = window.setTimeout(() => setControlsShown(false), CONTROLS_IDLE_MS);
     return () => window.clearTimeout(timer);

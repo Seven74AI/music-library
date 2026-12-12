@@ -36,9 +36,12 @@ export function EditableText({
     }
   }, [isEditing]);
 
-  useEffect(() => {
+  // A new value from props replaces the draft.
+  const [syncedValue, setSyncedValue] = useState(value);
+  if (syncedValue !== value) {
+    setSyncedValue(value);
     setEditValue(value);
-  }, [value]);
+  }
 
   const handleSave = () => {
     const trimmedValue = editValue.trim();

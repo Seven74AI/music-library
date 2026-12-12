@@ -77,7 +77,7 @@ describe("POST /api/metadata/artists/:id/edit", () => {
       create: { name: "user", description: "User" },
     });
 
-    const user = await prisma.user.create({
+    await prisma.user.create({
       data: {
         id: mockUserId,
         email: "user@test.com",
@@ -114,7 +114,7 @@ describe("POST /api/metadata/artists/:id/edit", () => {
       create: { name: "curator", description: "Curator" },
     });
 
-    const curator = await prisma.user.create({
+    await prisma.user.create({
       data: {
         id: mockUserId,
         email: "curator@test.com",
@@ -150,7 +150,7 @@ describe("POST /api/metadata/artists/:id/edit", () => {
       create: { name: "curator", description: "Curator" },
     });
 
-    const curator = await prisma.user.create({
+    await prisma.user.create({
       data: {
         id: mockUserId,
         email: "curator@test.com",
@@ -265,7 +265,7 @@ describe("POST /api/metadata/artists/:id/edit", () => {
       create: { name: "curator", description: "Curator" },
     });
 
-    const curator = await prisma.user.create({
+    await prisma.user.create({
       data: {
         id: mockUserId,
         email: "curator@test.com",

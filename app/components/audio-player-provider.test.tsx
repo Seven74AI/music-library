@@ -1464,7 +1464,7 @@ test("playNext advances to a queue-cached track while offline", async () => {
     (id: string) => `https://cdn.example/${id}.mp3`,
   );
 
-  const spineTrack = { ...playableTrack, id: "track-1" };
+  const firstTrack = { ...playableTrack, id: "track-1" };
   const track2: FullTrack = {
     ...playableTrack,
     id: "track-2",
@@ -1479,7 +1479,7 @@ test("playNext advances to a queue-cached track while offline", async () => {
       return Promise.resolve({
         ok: true,
         json: async () => ({
-          tracks: [spineTrack, { ...spineTrack, id: "track-2", title: "Second Track" }],
+          tracks: [firstTrack, { ...firstTrack, id: "track-2", title: "Second Track" }],
           total: 2,
         }),
       } as Response);
@@ -1490,7 +1490,7 @@ test("playNext advances to a queue-cached track while offline", async () => {
         return Promise.reject(new Error("offline"));
       }
       const ids = new URL(url, "http://test").searchParams.get("ids")?.split(",") ?? [];
-      const tracks = [spineTrack, track2].filter((track) => ids.includes(track.id));
+      const tracks = [firstTrack, track2].filter((track) => ids.includes(track.id));
       return Promise.resolve({
         ok: true,
         json: async () => ({ tracks }),
@@ -1938,11 +1938,7 @@ test("online restore preserves Up Next longer than a single playback batch", asy
     }
     if (url.includes("/api/tracks/playback")) {
       const ids = new URL(url, "https://example.com").searchParams.get("ids")!.split(",");
-      const tracks = ids.map((id) => ({
-        ...playableTrack,
-        id,
-        title: `Song ${id}`,
-      }));
+      const tracks = ids.map((id) => Object.assign({}, playableTrack, { id, title: `Song ${id}` }));
       return Promise.resolve({
         status: 200,
         ok: true,
@@ -5802,7 +5798,6 @@ test("currentIndex stays on the spine row when the same id is queued in Up Next"
 
 test("restore resumes spine position and zone while an Up Next track is audible", async () => {
   const fetchMock = vi.mocked(fetch);
-  const track2 = { ...playableTrack, id: "track-2", title: "Spine Two" };
   const upNextCurrent = { ...playableTrack, id: "track-up", title: "Up Next Current" };
 
   fetchMock.mockImplementation((input, init) => {
