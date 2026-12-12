@@ -95,11 +95,12 @@ export function RoomSpeakerBridge() {
   // local media element.
   useEffect(() => {
     if (!isSpeaker || !party) return;
-    audio.roomTransportRef.current = (action) => {
+    const transportRef = audio.roomTransportRef;
+    transportRef.current = (action) => {
       void party.transport(action);
     };
     return () => {
-      audio.roomTransportRef.current = null;
+      transportRef.current = null;
     };
   }, [isSpeaker, party, audio]);
 

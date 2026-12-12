@@ -804,7 +804,7 @@ describe("POST /api/metadata/tracks/bulk-edit", () => {
       { id: "genre-jazz", name: "Jazz" },
     ] as never);
 
-    const { mockTrackEditCreateMany, mockTrackUpdateMany, mockExecuteRaw } = makeTxMock();
+    const { mockTrackEditCreateMany, mockExecuteRaw } = makeTxMock();
 
     const response: any = await action(
       makeRequest({
@@ -863,7 +863,7 @@ describe("POST /api/metadata/tracks/bulk-edit", () => {
       },
     ] as never);
 
-    const { mockTrackUpdateMany, mockExecuteRaw } = makeTxMock();
+    const { mockExecuteRaw } = makeTxMock();
 
     await action(
       makeRequest({

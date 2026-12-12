@@ -5802,7 +5802,6 @@ test("currentIndex stays on the spine row when the same id is queued in Up Next"
 
 test("restore resumes spine position and zone while an Up Next track is audible", async () => {
   const fetchMock = vi.mocked(fetch);
-  const track2 = { ...playableTrack, id: "track-2", title: "Spine Two" };
   const upNextCurrent = { ...playableTrack, id: "track-up", title: "Up Next Current" };
 
   fetchMock.mockImplementation((input, init) => {

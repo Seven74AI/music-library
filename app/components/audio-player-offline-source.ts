@@ -154,7 +154,21 @@ export function useAudioPlayerTrackSource({
       cancelled = true;
       revokePlaybackAudioUrl(trackId);
     };
-  }, [audioFile, trackId, audioSrcOverride]);
+  }, [
+    audioFile,
+    trackId,
+    audioSrcOverride,
+    audioRef,
+    audioSrcRef,
+    loadedTrackIdRef,
+    pendingAudioSrcRef,
+    suppressStaleDurationRef,
+    setAudioSrc,
+    setPlaybackError,
+    setIsPlaying,
+    setCurrentTime,
+    setDuration,
+  ]);
 }
 
 type UseAudioPlayerOfflineSourceSwapOptions = {
@@ -210,7 +224,17 @@ export function useAudioPlayerOfflineSourceSwap({
       setAudioSrc(offlineUrl);
       setPlaybackError(null);
     });
-  }, [isOnline, trackId, audioSrc]);
+  }, [
+    isOnline,
+    trackId,
+    audioSrc,
+    audioRef,
+    loadedTrackIdRef,
+    keepPlayingRef,
+    userSeekRef,
+    setAudioSrc,
+    setPlaybackError,
+  ]);
 }
 
 /** Re-resolve remote URL or offline blob after MEDIA_ERR_NETWORK / MEDIA_ERR_SRC_NOT_SUPPORTED. */

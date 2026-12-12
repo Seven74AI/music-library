@@ -525,7 +525,7 @@ export const TrackListItem = memo(function TrackListItem({
           <div className="w-8 flex items-center justify-center min-w-8">
             <Checkbox
               checked={isSelected}
-              onCheckedChange={(checked) => {
+              onCheckedChange={() => {
                 if (onToggleSelection) {
                   onToggleSelection(track.id);
                 }

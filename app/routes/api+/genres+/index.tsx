@@ -41,7 +41,7 @@ export async function clientAction(args: Route.ClientActionArgs) {
  * GET /api/genres
  * List all genres with track counts
  */
-export async function loader({ request }: Route.LoaderArgs) {
+export async function loader(_args: Route.LoaderArgs) {
   // Genres are public, no auth required for viewing
 
   // Get all genres with track counts

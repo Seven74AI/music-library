@@ -123,9 +123,10 @@ export function subscribeToCuratorSync(
 }
 
 /**
- * React hook for curator sync
+ * Starts the channel if needed and subscribes to curator sync messages.
+ * Not a React hook: call it from an effect and return the result as cleanup.
  */
-export function useCuratorSync(handler: (message: CuratorSyncMessage) => void) {
+export function listenToCuratorSync(handler: (message: CuratorSyncMessage) => void) {
   if (typeof window === "undefined") {
     return;
   }
@@ -138,6 +139,5 @@ export function useCuratorSync(handler: (message: CuratorSyncMessage) => void) {
   // Subscribe to messages
   const unsubscribe = subscribeToCuratorSync(handler);
 
-  // Cleanup on unmount
   return unsubscribe;
 }

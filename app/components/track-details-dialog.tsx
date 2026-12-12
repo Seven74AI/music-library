@@ -31,7 +31,7 @@ import { CommentDialog } from "./track-details-dialog/comment-dialog";
 import { CuratorNotes } from "./curator-notes";
 import { LockBanner } from "./lock-banner";
 import { useLock } from "#app/hooks/use-lock";
-import { broadcastCuratorMessage, useCuratorSync } from "#app/features/curator/sync.client";
+import { broadcastCuratorMessage, listenToCuratorSync } from "#app/features/curator/sync.client";
 import {
   clearSessionState,
   saveSessionState,
@@ -221,7 +221,7 @@ export function TrackDetailsDialog({
   useEffect(() => {
     if (!open) return;
 
-    const cleanup = useCuratorSync((message) => {
+    const cleanup = listenToCuratorSync((message) => {
       if (
         message.type === "LOCK_RELEASED" &&
         message.entityType === "track" &&

@@ -232,7 +232,27 @@ export function useAudioPlayerRoomSpeakerPlayback({
     return () => {
       cancelled = true;
     };
-  }, [roomSpeaker, roomPlaying, roomPlaybackTick, track, audioSrc, emitPlayEvent]);
+  }, [
+    roomSpeaker,
+    roomPlaying,
+    roomPlaybackTick,
+    track,
+    audioSrc,
+    emitPlayEvent,
+    audioRef,
+    loadedTrackIdRef,
+    pendingAudioSrcRef,
+    roomPlayKeyRef,
+    keepPlayingRef,
+    userSeekRef,
+    playStartedForTrackRef,
+    playCompletedForPlayIdRef,
+    playIdRef,
+    onRoomAutoplayOutcomeRef,
+    setIsPlaying,
+    setPlaybackError,
+    setAutoplayBlocked,
+  ]);
 }
 
 export function useRoomAutoplayOutcomeRef(

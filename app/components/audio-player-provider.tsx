@@ -900,7 +900,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
           : commitEffects({ armAutoplay: true, bumpPlaybackToken: true }),
       );
     },
-    [commitNavigation, hydrateAround, navigationState, resolvePlayableTrack],
+    [commitNavigation, hydrateAround, resolvePlayableTrack],
   );
 
   const playTrack = useCallback(

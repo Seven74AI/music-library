@@ -2,7 +2,6 @@ import crypto from "node:crypto";
 import { compare, hash } from "bcryptjs";
 import { redirect } from "react-router";
 import { Authenticator } from "remix-auth";
-import { type Strategy } from "remix-auth/strategy";
 import { safeRedirect } from "remix-utils/safe-redirect";
 import { type Connection, type Password, type User } from "#prisma/client.js";
 import {

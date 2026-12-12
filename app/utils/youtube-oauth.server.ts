@@ -6,7 +6,6 @@ import { getSessionSecret } from "./env.server.ts";
 import {
   googleClientErrorCauseMessage,
   logGoogleOAuthClientError,
-  redactGoogleClientErrorMessage,
 } from "./google-api-error-logger.server.ts";
 import { shouldMockYouTube } from "./youtube-mock-utils";
 

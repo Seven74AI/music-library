@@ -207,5 +207,13 @@ export function useAudioPlayerMediaSession({
     emitPlayEvent,
     heard,
     heardSource,
+    audioRef,
+    keepPlayingRef,
+    playStartedForTrackRef,
+    playCompletedForPlayIdRef,
+    playIdRef,
+    userSeekRef,
+    setIsPlaying,
+    setPlaybackError,
   ]);
 }

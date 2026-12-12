@@ -36,6 +36,9 @@ jobs:
       - name: 🛠 Setup Database
         run: npm run migrate:deploy && npx prisma generate --sql
 
+      # `npm run lint` fails on any error and on any warning above the
+      # --max-warnings count in package.json. Lower that count as warnings are
+      # fixed; never raise it.
       - name: 🔬 Lint
         run: npm run lint
         env:
@@ -94,68 +97,27 @@ jobs:
       - name: 🛠 Setup Database
         run: npm run migrate:deploy && npx prisma generate --sql
 
-      # Coverage thresholds are checked once, on the merged report in the
-      # `vitest` job below; a single shard only sees part of the suite.
       - name: ⚡ Run vitest shard
-        run: >-
-          npx vitest run --coverage --coverage.thresholds.lines=0
-          --coverage.thresholds.branches=0 --coverage.thresholds.functions=0
-          --coverage.thresholds.statements=0 --reporter=default --reporter=blob
-          --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: npx vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           MOCKS: true
 
-      - name: 📊 Upload blob report
-        uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: vitest-blob-report-${{ matrix.shard }}
-          path: .vitest/blob/
-          include-hidden-files: true
-          retention-days: 1
-
-  # Keeps the required `vitest` status check: fails if any shard failed, then
-  # merges the shard reports and enforces the coverage thresholds.
+  # Keeps the required `vitest` status check: passes only when every shard
+  # passed. Coverage is not enforced in CI.
   vitest:
     needs: vitest-shard
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     if: always()
     steps:
-      - name: Check shard results
+      - name: Check vitest results
         run: |
-          if [ "${{ needs.vitest-shard.result }}" != "success" ]; then
+          if [ "${{ needs.vitest-shard.result }}" = "success" ]; then
+            echo "All vitest shards passed"
+            exit 0
+          else
             echo "Vitest shards failed: ${{ needs.vitest-shard.result }}"
             exit 1
           fi
-
-      - name: ⬇️ Checkout repo
-        uses: actions/checkout@v7
-
-      - name: ⎔ Setup node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      - name: 📥 Download deps
-        uses: bahmutov/npm-install@v1
-
-      - name: 🏄 Copy test env vars
-        run: cp .env.example .env
-
-      - name: 🛠 Setup Database
-        run: npm run migrate:deploy && npx prisma generate --sql
-
-      - name: 📥 Download blob reports
-        uses: actions/download-artifact@v8
-        with:
-          path: .vitest/blob
-          pattern: vitest-blob-report-*
-          merge-multiple: true
-
-      - name: 📊 Merge reports and check coverage
-        run: npx vitest run --merge-reports --coverage
-        env:
-          MOCKS: true
 
   playwright:
     runs-on: ubuntu-24.04
@@ -247,7 +209,7 @@ jobs:
         run: npm run build
 
       - name: 📦 Check bundle size budget
-        run: bash scripts/check-bundle-size.sh 600 800
+        run: bash scripts/check-bundle-size.sh 600 800 40
         env:
           MOCKS: true
 

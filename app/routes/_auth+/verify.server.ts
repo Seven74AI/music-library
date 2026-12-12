@@ -4,13 +4,7 @@ import { z } from "zod";
 import { prisma } from "#app/utils/db.server.ts";
 import { dispatchVerification } from "./verify-dispatch.server.ts";
 import { isCodeValid } from "./verify-guards.server.ts";
-import {
-  codeQueryParam,
-  targetQueryParam,
-  typeQueryParam,
-  VerifySchema,
-  type VerifyFunctionArgs,
-} from "./verify.shared.ts";
+import { codeQueryParam, targetQueryParam, typeQueryParam, VerifySchema } from "./verify.shared.ts";
 
 export type { VerifyFunctionArgs } from "./verify.shared.ts";
 export {

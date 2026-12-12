@@ -68,7 +68,15 @@ export function useAudioPlayerSleepTimer({
     updateLabel();
     const intervalId = window.setInterval(updateLabel, 1000);
     return () => window.clearInterval(intervalId);
-  }, [requestRoomTransport, roomSpeaker, roomTransportRef, sleepTimerEndAt]);
+  }, [
+    audioRef,
+    keepPlayingRef,
+    requestRoomTransport,
+    roomSpeaker,
+    roomTransportRef,
+    setIsPlaying,
+    sleepTimerEndAt,
+  ]);
 
   const startSleepTimer = useCallback((minutes: number) => {
     setSleepTimerEndAt(createSleepTimerEndAt(minutes));
