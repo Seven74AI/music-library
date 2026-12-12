@@ -205,13 +205,43 @@ jobs:
       - name: 🛠 Setup Database
         run: npm run migrate:deploy && npx prisma generate --sql
 
-      - name: 🏗 Build
+      - name: 🏗 Build PR head
         run: npm run build
 
-      - name: 📦 Check bundle size budget
-        run: bash scripts/check-bundle-size.sh 600 800
-        env:
-          MOCKS: true
+      # The checkout below replaces scripts/ with main's copy, so keep this
+      # commit's script outside the work tree and use it for every measurement.
+      - name: 📏 Measure PR head
+        run: |
+          cp scripts/check-bundle-size.sh "$RUNNER_TEMP/check-bundle-size.sh"
+          head_kb=$(bash "$RUNNER_TEMP/check-bundle-size.sh" measure)
+          echo "HEAD_KB=$head_kb" >> "$GITHUB_ENV"
+
+      # The baseline is main's bundle, built here rather than read from a file.
+      # node_modules, .env, generated/ and build/ are gitignored and survive the
+      # checkout; the database and the Prisma client are rebuilt from main's
+      # schema. On main itself there is nothing to compare against. A baseline
+      # that fails to build must not fail this advisory job: the report step
+      # warns and skips the delta.
+      - name: 🏗 Build and measure main (baseline)
+        id: baseline
+        if: github.ref != 'refs/heads/main'
+        continue-on-error: true
+        run: |
+          git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git checkout --detach origin/main
+          rm -rf build prisma/data.db prisma/data.db-journal prisma/data.db-wal prisma/data.db-shm
+          npm run migrate:deploy
+          npx prisma generate --sql
+          npm run build
+          main_kb=$(bash "$RUNNER_TEMP/check-bundle-size.sh" measure)
+          echo "MAIN_KB=$main_kb" >> "$GITHUB_ENV"
+
+      - name: 📦 Bundle size report
+        run: |
+          if [ "${{ steps.baseline.outcome }}" = "failure" ]; then
+            echo "::warning::Could not build main for the bundle-size baseline. Reporting the absolute size only."
+          fi
+          bash "$RUNNER_TEMP/check-bundle-size.sh" compare "$HEAD_KB" "${MAIN_KB:-}" 600 800
 
   playwright-gate:
     needs: playwright
