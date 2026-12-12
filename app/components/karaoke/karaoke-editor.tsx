@@ -114,12 +114,11 @@ const SHORTCUTS: { keys: string; effect: string }[] = [
   { keys: "?", effect: "Show this list" },
 ];
 
-/**
- * Shortcuts never run while focus is in one of these (typing, media controls, the progress bar,
- * dialogs). A focused slider keeps its own arrow keys.
- */
+/** Shortcuts never run while focus is in one of these (typing, media controls, dialogs). */
 const NO_SHORTCUT_TARGETS =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), audio, video, [role="slider"], [role="dialog"], [role="alertdialog"]';
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), audio, video, [role="dialog"], [role="alertdialog"]';
+/** The progress bar keeps its own keys: only Space and Ctrl/⌘+S run while it has focus. */
+const SLIDER_TARGET = '[role="slider"]';
 
 type Selection = { l: number; w: number };
 
@@ -657,6 +656,8 @@ export function KaraokeEditor({
     if (onSaveShortcut(e)) return;
     if (!shortcutsActive(e)) return;
     const key = e.key;
+    // A focused progress bar keeps its arrows, Page Up/Down and Home/End; only Space plays/pauses.
+    if (e.target instanceof Element && e.target.closest(SLIDER_TARGET) && key !== " ") return;
     const lower = key.length === 1 ? key.toLowerCase() : key;
     // Undo / redo: Ctrl or Cmd, without Alt.
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -832,7 +833,9 @@ export function KaraokeEditor({
       const arrowScroll = (e.key === "ArrowUp" || e.key === "ArrowDown") && !selectedRef.current;
       if (!HAND_SCROLL_KEYS.has(e.key) && !arrowScroll) return;
       const target = e.target;
-      if (target instanceof Element && target.closest(NO_SHORTCUT_TARGETS)) return;
+      if (target instanceof Element && target.closest(`${NO_SHORTCUT_TARGETS}, ${SLIDER_TARGET}`)) {
+        return;
+      }
       pause();
     };
     // A press on the page scrollbar targets the root element.
@@ -1628,7 +1631,8 @@ export function KaraokeEditor({
             <SheetHeader>
               <SheetTitle>Keyboard shortcuts</SheetTitle>
               <SheetDescription>
-                Work when focus is not in a text or time field, the progress bar or a dialog.
+                Work when focus is not in a text or time field or a dialog. On the progress bar only
+                Space and Ctrl+S (⌘S) run; it keeps its own arrow keys.
               </SheetDescription>
             </SheetHeader>
             <dl className="space-y-2 text-sm">

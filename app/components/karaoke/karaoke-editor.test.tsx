@@ -2049,7 +2049,7 @@ test("the transport replaces the native audio bar: play/pause, Back 2 s, progres
   expect([audio.playbackRate, video.playbackRate]).toEqual([0.5, 0.5]);
 });
 
-test("the progress bar keeps its own keys: arrows seek without moving the word selection; only Ctrl/⌘+S runs", async () => {
+test("the progress bar keeps its own keys: arrows seek without moving the word selection; only Space and Ctrl/⌘+S run", async () => {
   const user = userEvent.setup();
   const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
@@ -2074,9 +2074,13 @@ test("the progress bar keeps its own keys: arrows seek without moving the word s
   );
   clock.now = 7;
   press("s");
-  press(" ");
   expect(start()).toBe("00:01.05");
-  expect(play).not.toHaveBeenCalled();
+  // Space still plays/pauses (and is prevented, so the page does not scroll).
+  expect(fireEvent.keyDown(slider, { key: " " })).toBe(false);
+  expect(fireEvent.keyUp(slider, { key: " " })).toBe(false);
+  expect(play).toHaveBeenCalledTimes(1);
+  press("z", { ctrlKey: true }); // undo is not run from the progress bar
+  expect(start()).toBe("00:01.05");
   press("s", { ctrlKey: true });
   await waitFor(() =>
     expect(fetchMock).toHaveBeenCalledWith("/resources/karaoke/save-edit", expect.anything()),
@@ -2116,4 +2120,44 @@ test("playing the editor audio pauses the app's player when it is playing, and n
   appPlayer.isPlaying = false;
   fireEvent.play(audio);
   expect(appPlayer.pauseTrack).toHaveBeenCalledTimes(1);
+  // Buffering counts as busy too.
+  fireEvent.pause(audio);
+  (appPlayer as { isBuffering: boolean }).isBuffering = true;
+  fireEvent.play(audio);
+  expect(appPlayer.pauseTrack).toHaveBeenCalledTimes(2);
+});
+
+test("a seek from the progress bar or Back 2 s ends a Play line range", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  const pauses = () => pause.mock.contexts.filter((c) => c === audio).length;
+  const clock = audioClock(audio, 0);
+  loadDuration(audio, 168);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Back 2 s" })).toBeEnabled());
+
+  // Play line 1 (1 s to 2 s), then seek with the progress bar: no pause at the line end.
+  await selectWord(user, "1.1");
+  press("l");
+  clock.paused = false;
+  fireEvent.play(audio);
+  const slider = screen.getByRole("slider", { name: "Seek" });
+  slider.focus();
+  press("ArrowRight");
+  expect(clock.seeks.at(-1)).toBe(6);
+  clock.now = 2.1;
+  fireEvent.timeUpdate(audio);
+  expect(pauses()).toBe(0);
+
+  // Again, ended by Back 2 s.
+  chip("1.1").focus();
+  press("l");
+  expect(clock.seeks.at(-1)).toBe(1);
+  await user.click(screen.getByRole("button", { name: "Back 2 s" }));
+  expect(clock.seeks.at(-1)).toBe(0);
+  clock.now = 2.1;
+  fireEvent.timeUpdate(audio);
+  expect(pauses()).toBe(0);
 });
