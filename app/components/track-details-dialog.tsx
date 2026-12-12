@@ -1,6 +1,5 @@
 import { useFetcher } from "react-router";
 import { useEffect, useRef, useState } from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
 import {
   AlertDialog,
@@ -150,13 +149,17 @@ export function TrackDetailsDialog({
     autoRelease: true,
   });
 
-  useEffect(() => {
-    // Another track opens on the tab asked for, not the one last looked at.
-    rerunOn(trackId);
-    if (open) {
-      setActiveTab(initialTab);
-    }
-  }, [open, initialTab, trackId]);
+  // Opening, another tab asked for, or another track: show the tab asked for, not the one last
+  // looked at.
+  const [syncedOpening, setSyncedOpening] = useState({ open, initialTab, trackId });
+  if (
+    syncedOpening.open !== open ||
+    syncedOpening.initialTab !== initialTab ||
+    syncedOpening.trackId !== trackId
+  ) {
+    setSyncedOpening({ open, initialTab, trackId });
+    if (open) setActiveTab(initialTab);
+  }
 
   useEffect(() => {
     if (seenTrackId.current === trackId) return;

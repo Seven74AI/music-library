@@ -1,5 +1,4 @@
 import * as React from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import { type SEOHandle } from "#app/utils/seo.ts";
 import { data, Form, Link } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary";
@@ -257,11 +256,12 @@ export default function OrphanedTracksRoute({ loaderData }: Route.ComponentProps
 
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
 
-  React.useEffect(() => {
-    // A selection belongs to the tab it was made on.
-    rerunOn(tab);
+  // A selection belongs to the tab it was made on.
+  const [syncedTab, setSyncedTab] = React.useState(tab);
+  if (syncedTab !== tab) {
+    setSyncedTab(tab);
     setSelectedIds([]);
-  }, [tab]);
+  }
 
   // Bulk actions revalidate the loader without changing `tab`. Drop ids that
   // are no longer on the page so the hidden form cannot submit a removed row.

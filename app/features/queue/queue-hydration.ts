@@ -41,8 +41,20 @@ export async function fetchPlaybackBatch(ids: string[]): Promise<FullTrack[]> {
   return data.tracks;
 }
 
+/**
+ * Read access to the playback cache. The cache itself is mutable and shared with async work;
+ * render reads it through a reader held in React state, and a new reader is published each time
+ * the cache changes.
+ */
+export type PlaybackCacheReader = Pick<PlaybackHydrationCache, "get">;
+
 export class PlaybackHydrationCache {
   private readonly cache = new Map<string, FullTrack>();
+
+  /** A new reader over the cache as it is and as it will change. */
+  reader(): PlaybackCacheReader {
+    return { get: (trackId) => this.cache.get(trackId) };
+  }
 
   get(trackId: string): FullTrack | undefined {
     return this.cache.get(trackId);
@@ -176,13 +188,10 @@ export async function hydratePlaybackCacheInBatches(
   return updated;
 }
 
-export function resolveFullTrack(cache: PlaybackHydrationCache, track: QueueTrack): FullTrack {
+export function resolveFullTrack(cache: PlaybackCacheReader, track: QueueTrack): FullTrack {
   return cache.get(track.id) ?? fullTrackStubFromQueueTrack(track);
 }
 
-export function resolveFullTracks(
-  cache: PlaybackHydrationCache,
-  tracks: QueueTrack[],
-): FullTrack[] {
+export function resolveFullTracks(cache: PlaybackCacheReader, tracks: QueueTrack[]): FullTrack[] {
   return tracks.map((track) => resolveFullTrack(cache, track));
 }

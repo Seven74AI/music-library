@@ -11,7 +11,7 @@ export function QueueOnlyPlayerBar({
   onStartPlayback,
   hasQueuedPlayback,
 }: {
-  chromeRef: React.RefObject<HTMLDivElement | null>;
+  chromeRef: React.Ref<HTMLDivElement>;
   onClose: () => void;
   onStartPlayback?: () => void;
   hasQueuedPlayback: boolean;

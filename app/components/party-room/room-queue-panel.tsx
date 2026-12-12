@@ -15,8 +15,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
+import { useState, type ReactNode } from "react";
 import { Button } from "#app/components/ui/button.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
@@ -161,15 +160,13 @@ function RoomQueuePanelBody({
   const [upcomingOrder, setUpcomingOrder] = useState(upcoming);
   // Resync from server snapshot only when roomVersion (or upcoming id set) changes —
   // not on every render, so optimistic drag order is not clobbered mid-gesture.
+  // `upcoming` is a new array every render, so the resync is keyed by `upcomingSyncKey`.
   const upcomingSyncKey = `${room.roomVersion}:${upcoming.map((i) => i.id).join(",")}`;
-  // `upcoming` is a new array every render, so the effect is keyed by `upcomingSyncKey` and
-  // reads the array through a ref.
-  const upcomingRef = useRef(upcoming);
-  upcomingRef.current = upcoming;
-  useEffect(() => {
-    rerunOn(upcomingSyncKey);
-    setUpcomingOrder(upcomingRef.current);
-  }, [upcomingSyncKey]);
+  const [syncedUpcomingKey, setSyncedUpcomingKey] = useState(upcomingSyncKey);
+  if (syncedUpcomingKey !== upcomingSyncKey) {
+    setSyncedUpcomingKey(upcomingSyncKey);
+    setUpcomingOrder(upcoming);
+  }
 
   const removeItem = (item: RoomQueueItemDto) => {
     const isOwn = room.me?.id === item.addedByParticipantId;

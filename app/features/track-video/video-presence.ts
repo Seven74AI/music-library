@@ -5,16 +5,20 @@
  * again). Offline there is no request and the answer is "no video".
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import { useOnlineStatus } from "#app/hooks/use-online-status.ts";
 
 const memo = new Map<string, boolean>();
 const inFlight = new Map<string, Promise<boolean>>();
 const listeners = new Set<() => void>();
-let version = 0;
+
+/** Read access to the memo. Each change publishes a new one, which is what subscribers see. */
+function memoReader() {
+  return { get: (trackId: string) => memo.get(trackId) };
+}
+let publishedAnswers = memoReader();
 
 function notify() {
-  version += 1;
+  publishedAnswers = memoReader();
   for (const listener of listeners) listener();
 }
 
@@ -25,8 +29,8 @@ function subscribe(listener: () => void) {
   };
 }
 
-function getVersion() {
-  return version;
+function getAnswers() {
+  return publishedAnswers;
 }
 
 function requestPresence(trackId: string): Promise<boolean> {
@@ -108,14 +112,13 @@ export function useTrackVideoPresence(trackId: string | null): {
   recheck: () => Promise<boolean>;
 } {
   const online = useOnlineStatus();
-  const storeVersion = useSyncExternalStore(subscribe, getVersion, getVersion);
+  const answers = useSyncExternalStore(subscribe, getAnswers, getAnswers);
   const [settled, setSettled] = useState<Settled | null>(null);
 
   useEffect(() => {
-    // `memo` is the store behind `storeVersion`: a forgotten answer is asked for again.
-    rerunOn(storeVersion);
     if (!trackId || !online) return;
-    if (memo.has(trackId)) return;
+    // A forgotten answer is asked for again.
+    if (answers.get(trackId) !== undefined) return;
     let cancelled = false;
     requestPresence(trackId).then(
       (hasVideo) => {
@@ -128,7 +131,7 @@ export function useTrackVideoPresence(trackId: string | null): {
     return () => {
       cancelled = true;
     };
-  }, [trackId, online, storeVersion]);
+  }, [trackId, online, answers]);
 
   const recheck = useCallback(async () => {
     if (!trackId || !online) return false;
@@ -144,7 +147,7 @@ export function useTrackVideoPresence(trackId: string | null): {
 
   if (!trackId) return { hasVideo: false, known: false, recheck };
   if (!online) return { hasVideo: false, known: true, recheck };
-  const memoized = memo.get(trackId);
+  const memoized = answers.get(trackId);
   if (memoized !== undefined) return { hasVideo: memoized, known: true, recheck };
   if (settled?.trackId === trackId) return { hasVideo: settled.hasVideo, known: true, recheck };
   return { hasVideo: false, known: false, recheck };

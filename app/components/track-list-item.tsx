@@ -8,7 +8,6 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import { Link, useFetcher } from "react-router";
 import { useAudioPlayer } from "#app/components/audio-player-provider";
 import { NowPlayingBars } from "#app/components/now-playing-bars";
@@ -341,11 +340,18 @@ export const TrackListItem = memo(function TrackListItem({
   const showLibraryButton = showAddToLibrary && track.isInUserLibrary === false && !addedToLibrary;
   const canDownloadAudio = showAudioFileDownload || addedToLibrary;
 
-  useEffect(() => {
-    // The optimistic "added" belongs to one track, and ends when its real flag arrives.
-    rerunOn(track.id, track.isInUserLibrary);
+  // The optimistic "added" belongs to one track, and ends when its real flag arrives.
+  const [syncedLibrary, setSyncedLibrary] = useState({
+    trackId: track.id,
+    isInUserLibrary: track.isInUserLibrary,
+  });
+  if (
+    syncedLibrary.trackId !== track.id ||
+    syncedLibrary.isInUserLibrary !== track.isInUserLibrary
+  ) {
+    setSyncedLibrary({ trackId: track.id, isInUserLibrary: track.isInUserLibrary });
     setAddedToLibrary(false);
-  }, [track.id, track.isInUserLibrary]);
+  }
 
   useEffect(() => {
     const result = libraryFetcher.data;

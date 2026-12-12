@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import { cn } from "#app/utils/misc";
 
 interface MarqueeTextProps {
@@ -9,7 +8,7 @@ interface MarqueeTextProps {
 
 /**
  * Renders text that scrolls horizontally when it overflows its container.
- * Measures overflow on mount and resize; static when text fits.
+ * Measures overflow on mount, on resize and when the text changes; static when text fits.
  */
 export function MarqueeText({ children, className }: MarqueeTextProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -18,8 +17,6 @@ export function MarqueeText({ children, className }: MarqueeTextProps) {
   const [distance, setDistance] = useState(0);
 
   useEffect(() => {
-    // New text is measured again.
-    rerunOn(children);
     const container = containerRef.current;
     const text = textRef.current;
     if (!container || !text) return;
@@ -32,12 +29,18 @@ export function MarqueeText({ children, className }: MarqueeTextProps) {
 
     measure();
 
-    const observer = new ResizeObserver(measure);
-    observer.observe(container);
-    observer.observe(text);
+    const resizeObserver = new ResizeObserver(measure);
+    resizeObserver.observe(container);
+    resizeObserver.observe(text);
+    // New text is measured again, even when it is as wide as the text before.
+    const textObserver = new MutationObserver(measure);
+    textObserver.observe(text, { childList: true, characterData: true, subtree: true });
 
-    return () => observer.disconnect();
-  }, [children]);
+    return () => {
+      resizeObserver.disconnect();
+      textObserver.disconnect();
+    };
+  }, []);
 
   return (
     <div ref={containerRef} className={cn("overflow-hidden whitespace-nowrap relative", className)}>

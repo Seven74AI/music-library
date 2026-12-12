@@ -51,7 +51,7 @@ vi.mock("./audio-player", () => ({
     pausePlaybackRef,
     resumePlaybackRef,
     playbackToken,
-    roomPlaying,
+    roomPlayback,
     onRoomAutoplayOutcome,
     onPlayingChange,
   }: {
@@ -62,7 +62,7 @@ vi.mock("./audio-player", () => ({
     pausePlaybackRef?: React.MutableRefObject<(() => void) | null>;
     resumePlaybackRef?: React.MutableRefObject<(() => void) | null>;
     playbackToken?: number;
-    roomPlaying?: boolean | null;
+    roomPlayback?: { playing: boolean } | null;
     onRoomAutoplayOutcome?: (outcome: RoomAutoplayOutcome) => void;
     onPlayingChange?: (isPlaying: boolean) => void;
   }) => {
@@ -93,7 +93,7 @@ vi.mock("./audio-player", () => ({
       <>
         <span data-testid="wants-autoplay">{String(wantsAutoPlayRef?.current ?? false)}</span>
         <span data-testid="playback-token">{playbackToken ?? 0}</span>
-        <span data-testid="room-playing">{String(roomPlaying)}</span>
+        <span data-testid="room-playing">{String(roomPlayback ? roomPlayback.playing : null)}</span>
       </>
     );
   },

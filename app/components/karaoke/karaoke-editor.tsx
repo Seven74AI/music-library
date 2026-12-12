@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import { Link, useBlocker, useNavigate } from "react-router";
 import {
   AlertDialog,
@@ -262,8 +261,8 @@ export function KaraokeEditor({
   const followPausedRef = useRef(false);
   /** Play line / L / Shift+L: the time range being played (looped when `loop`). */
   const rangeRef = useRef<{ start: number; end: number; loop: boolean } | null>(null);
-  /** Bumped by each new range, so the range watcher restarts even while already playing. */
-  const [rangeId, setRangeId] = useState(0);
+  /** The range watcher's pending frame (0: not running). */
+  const rangeFrameRef = useRef(0);
 
   const applyPendingSeek = useCallback((audio: HTMLAudioElement) => {
     const t = pendingSeekRef.current;
@@ -491,7 +490,8 @@ export function KaraokeEditor({
     const start = line[0]!.start;
     rangeRef.current = { start, end: line[line.length - 1]!.end, loop };
     seekAudio(start);
-    setRangeId((n) => n + 1);
+    // Already playing: no `playing` change will start the watcher for this range.
+    if (playing) watchRange();
     if (audio.paused) {
       // A play that fails leaves no range behind for a later play to inherit.
       const endRange = () => {
@@ -651,11 +651,12 @@ export function KaraokeEditor({
 
   // After ←/→ from a focused chip, keep focus on the newly selected chip (roving tabindex).
   useEffect(() => {
-    // Runs once the new selection has rendered, so the pressed chip is the selected one.
-    rerunOn(selected);
     if (!focusChipRef.current) return;
     focusChipRef.current = false;
-    document.querySelector<HTMLElement>('[data-word-chip][aria-pressed="true"]')?.focus();
+    // The new selection has rendered: its chip is the pressed one.
+    if (selected) {
+      document.querySelector<HTMLElement>('[data-word-chip][aria-pressed="true"]')?.focus();
+    }
   }, [selected]);
 
   // After a failed Save validation, bring the offending word (or line) into view.
@@ -745,23 +746,32 @@ export function KaraokeEditor({
     };
   }, []);
 
-  // While a Play line range is set and audio plays, watch for its end every frame
-  // (`rangeId` restarts the watcher for a range set while already playing).
+  // While a Play line range is set and audio plays, watch for its end every frame. The watcher
+  // stops by itself when the range ends; `playLine` starts it again for a range set while
+  // already playing.
   const checkRangeRef = useRef(checkRange);
   checkRangeRef.current = checkRange;
-  useEffect(() => {
-    rerunOn(rangeId);
-    if (!playing || !rangeRef.current) return;
-    let frame = 0;
+  const watchRange = useCallback(() => {
+    cancelAnimationFrame(rangeFrameRef.current);
     const tick = () => {
       const audio = audioRef.current;
-      if (!rangeRef.current || !audio) return;
+      if (!rangeRef.current || !audio) {
+        rangeFrameRef.current = 0;
+        return;
+      }
       checkRangeRef.current(audio);
-      frame = requestAnimationFrame(tick);
+      rangeFrameRef.current = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, rangeId, checkRangeRef]);
+    rangeFrameRef.current = requestAnimationFrame(tick);
+  }, [checkRangeRef]);
+  useEffect(() => {
+    if (!playing) return;
+    if (rangeRef.current) watchRange();
+    return () => {
+      cancelAnimationFrame(rangeFrameRef.current);
+      rangeFrameRef.current = 0;
+    };
+  }, [playing, watchRange]);
 
   /** Any seek from the editor (chip, timeline, arrows) ends a Play line range. */
   function seek(t: number) {

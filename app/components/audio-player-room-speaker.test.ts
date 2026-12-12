@@ -40,18 +40,17 @@ describe("room speaker playback anchor reports", () => {
   test("the speaker reports on play, pause, seek, rate change and its progress heartbeat only", () => {
     const state = { currentTime: 12.3456, paused: false, playbackRate: 1 };
     const audio = fakeAudio(state);
-    const audioRef = { current: audio };
 
-    const { rerender, unmount } = renderHook(
+    const { result, rerender, unmount } = renderHook(
       (props: { roomSpeaker: typeof speaker | null }) =>
         useAudioPlayerRoomSpeakerPositionReports({
-          audioRef,
           roomSpeaker: props.roomSpeaker,
           trackId: "track-1",
-          audioSrc: "/resources/rooms/audio/track-1",
         }),
       { initialProps: { roomSpeaker: speaker as typeof speaker | null } },
     );
+    // The player binds the reports to the `<audio>` it mounts.
+    const unbind = result.current(audio);
 
     audio.dispatchEvent(new Event("playing"));
     expect(reportRoomPlaybackPosition).toHaveBeenLastCalledWith("AB3K9Q", {
@@ -82,6 +81,7 @@ describe("room speaker playback anchor reports", () => {
     rerender({ roomSpeaker: null });
     audio.dispatchEvent(new Event("playing"));
     expect(reportRoomPlaybackPosition).toHaveBeenCalledTimes(4);
+    unbind();
     unmount();
 
     // The existing progress heartbeat carries a report when it fires.

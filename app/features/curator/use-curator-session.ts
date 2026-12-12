@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import {
   saveSessionState,
   SESSION_SAVE_DEBOUNCE_MS,
@@ -22,23 +21,21 @@ export function useCuratorFilterSession({
   readScroll?: () => number;
   onRestore?: (state: FilterState) => void;
 }) {
-  const filtersRef = useRef(filters);
-  filtersRef.current = filters;
   const readScrollRef = useRef(readScroll);
   readScrollRef.current = readScroll;
   const onRestoreRef = useRef(onRestore);
   onRestoreRef.current = onRestore;
+  // `filters` is a new object every render; its serialized form changes only when a filter
+  // does, and is what the save below reads back.
   const filtersKey = JSON.stringify(filters);
 
   useEffect(() => {
-    // `filters` is a new object every render; its serialized form says when it really changed.
-    rerunOn(filtersKey);
     if (!enabled || !active || typeof saveSessionState !== "function") return;
     const timer = window.setTimeout(() => {
       saveSessionState({
         type: "filters",
         page,
-        filters: filtersRef.current,
+        filters: JSON.parse(filtersKey) as FilterState["filters"],
         scrollPosition: readScrollRef.current?.() ?? 0,
         timestamp: Date.now(),
       });

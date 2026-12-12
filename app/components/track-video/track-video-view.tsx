@@ -1,6 +1,5 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import { PlayPauseMorphButton } from "#app/components/play-pause-morph-button";
 import type { PlayerChromeProps } from "#app/components/player-chrome";
 import { PlayerSeekSlider } from "#app/components/player-seek-slider";
@@ -66,7 +65,8 @@ export function TrackVideoView({
   // Controls: hidden after 3 s without input while playing; never while paused, while keyboard
   // focus is inside them, or while the video loads or failed.
   const [controlsShown, setControlsShown] = useState(true);
-  const [activity, setActivity] = useState(0);
+  // The idle timer, set while it runs. `reveal` starts it over on each input.
+  const idleTimerRef = useRef<number | null>(null);
   const [keyboardInside, setKeyboardInside] = useState(false);
   const canHide =
     isPlaying &&
@@ -75,12 +75,13 @@ export function TrackVideoView({
   const shown = controlsShown || !canHide;
 
   useEffect(() => {
-    // Each input bumps `activity`, which starts the idle timer over.
-    rerunOn(activity);
     if (!open || !canHide || !controlsShown) return;
-    const timer = window.setTimeout(() => setControlsShown(false), CONTROLS_IDLE_MS);
-    return () => window.clearTimeout(timer);
-  }, [open, canHide, controlsShown, activity]);
+    idleTimerRef.current = window.setTimeout(() => setControlsShown(false), CONTROLS_IDLE_MS);
+    return () => {
+      if (idleTimerRef.current !== null) window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    };
+  }, [open, canHide, controlsShown]);
 
   useEffect(() => {
     if (open) {
@@ -91,7 +92,12 @@ export function TrackVideoView({
 
   const reveal = () => {
     setControlsShown(true);
-    setActivity((value) => value + 1);
+    // Input while the idle timer runs starts it over. When it is not running, the effect above
+    // starts it once the controls can hide.
+    if (idleTimerRef.current !== null) {
+      window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = window.setTimeout(() => setControlsShown(false), CONTROLS_IDLE_MS);
+    }
   };
 
   if (!trackVideo) return null;

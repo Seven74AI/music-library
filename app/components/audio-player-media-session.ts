@@ -9,7 +9,6 @@ import {
   updateMediaSessionPositionState,
 } from "#app/utils/media-session.client.ts";
 import { toast } from "#app/components/ui/use-toast.ts";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import { generatePlayId } from "./audio-player-format";
 import { type HeardSource } from "./audio-player-heard-source";
 
@@ -82,8 +81,6 @@ export function useAudioPlayerMediaSession({
   heardSource = "track",
 }: UseAudioPlayerMediaSessionOptions) {
   useEffect(() => {
-    // Re-binds the handlers when the heard source changes.
-    rerunOn(heardSource);
     if (!isMediaSessionSupported() || !track || !isVisible) return;
 
     navigator.mediaSession.metadata = new MediaMetadata(buildMediaSessionMetadata(track));
@@ -179,7 +176,8 @@ export function useAudioPlayerMediaSession({
       clearMediaSessionPositionState();
     });
 
-    const heardTiming = heard?.timing();
+    // The lock screen shows the position of what is heard: the video's on video sound.
+    const heardTiming = heardSource === "video" ? heard?.timing() : null;
     const audio = audioRef.current;
     if (heardTiming) {
       updateMediaSessionPositionState(heardTiming);

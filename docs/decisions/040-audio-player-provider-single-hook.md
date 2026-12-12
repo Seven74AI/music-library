@@ -31,7 +31,7 @@ The hook owns one cohesive piece of state:
 ```
 spine, spineOrder, spinePosition, upNext, upNextPlayNextCount,
 currentTrack, playContext, loopMode, shuffleSeed, playbackToken,
-cacheVersion, roomSpeaker, roomPlaying
+playbackCacheReader, roomSpeaker, roomPlayback
 ```
 
 plus ~15 refs (`playbackCacheRef`, persistence/room/restore refs) that the

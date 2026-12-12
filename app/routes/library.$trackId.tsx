@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import {
   data,
   isRouteErrorResponse,
@@ -834,11 +833,12 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   // The fetcher result the failed-add toast was last raised for: one toast per result.
   const handledLibraryResult = useRef<unknown>(null);
 
-  useEffect(() => {
-    // Another track starts from its own loader value, even when the flag is the same.
-    rerunOn(track.id);
+  // Another track starts from its own loader value, even when the flag is the same.
+  const [syncedLibrary, setSyncedLibrary] = useState({ trackId: track.id, isInUserLibrary });
+  if (syncedLibrary.trackId !== track.id || syncedLibrary.isInUserLibrary !== isInUserLibrary) {
+    setSyncedLibrary({ trackId: track.id, isInUserLibrary });
     setInLibrary(isInUserLibrary);
-  }, [isInUserLibrary, track.id]);
+  }
 
   // The track id of the add in flight: a failed result belongs to it, not to the track shown.
   const submittedTrackId = useRef(track.id);

@@ -155,6 +155,11 @@ vi.mock("#app/components/add-to-playlist-menu", () => ({
   ),
 }));
 
+// The room's play and pause commands. A rerender that passes the same object is the same
+// command; a new object is a new command.
+const ROOM_PLAYING = { playing: true };
+const ROOM_PAUSED = { playing: false };
+
 const mockTrack: FullTrack = {
   id: "track-1",
   title: "Test Song",
@@ -599,7 +604,7 @@ test("room speaker recovers from MEDIA_ERR_NETWORK by retrying the speaker grant
 
   const { audioEl } = await renderPlayer({
     roomSpeaker: { roomId: "room-1", code: "AB3K9Q" },
-    roomPlaying: true,
+    roomPlayback: ROOM_PLAYING,
     audioSrcOverride: "/resources/rooms/audio/track-1",
   });
 
@@ -926,7 +931,7 @@ test("room speaker autoplay starts the next track only after its source is appli
     playbackToken: 1,
     wantsAutoPlayRef,
     roomSpeaker,
-    roomPlaying: true,
+    roomPlayback: ROOM_PLAYING,
     audioSrcOverride: "/resources/rooms/audio/track-1",
   });
 
@@ -944,7 +949,7 @@ test("room speaker autoplay starts the next track only after its source is appli
       playbackToken: 2,
       wantsAutoPlayRef,
       roomSpeaker,
-      roomPlaying: true,
+      roomPlayback: ROOM_PLAYING,
       audioSrcOverride: "/resources/rooms/audio/track-2",
     }),
   );
@@ -970,7 +975,7 @@ test("queue-only room snapshot does not rewind the playing track", async () => {
   const { rerender, audioEl } = await renderPlayer({
     playbackToken: 1,
     roomSpeaker,
-    roomPlaying: true,
+    roomPlayback: ROOM_PLAYING,
     audioSrcOverride: "/resources/rooms/audio/track-1",
   });
 
@@ -986,7 +991,7 @@ test("queue-only room snapshot does not rewind the playing track", async () => {
       track: { ...mockTrack, title: "Test Song (same id, new object)" },
       playbackToken: 1,
       roomSpeaker: { roomId: "room-1", code: "AB3K9Q" },
-      roomPlaying: true,
+      roomPlayback: ROOM_PLAYING,
       audioSrcOverride: "/resources/rooms/audio/track-1",
     }),
   );
@@ -1006,7 +1011,7 @@ test("room speaker pause routes through room transport instead of only pausing t
 
   const { audioEl } = await renderPlayer({
     roomSpeaker: { roomId: "room-1", code: "AB3K9Q" },
-    roomPlaying: true,
+    roomPlayback: ROOM_PLAYING,
     roomTransportRef,
     audioSrcOverride: "/resources/rooms/audio/track-1",
   });
@@ -1025,8 +1030,7 @@ test("repeated room playback snapshot re-applies pause when the element drifted"
 
   const { audioEl, rerender } = await renderPlayer({
     roomSpeaker: { roomId: "room-1", code: "AB3K9Q" },
-    roomPlaying: false,
-    roomPlaybackTick: 0,
+    roomPlayback: ROOM_PAUSED,
     audioSrcOverride: "/resources/rooms/audio/track-1",
   });
 
@@ -1036,8 +1040,8 @@ test("repeated room playback snapshot re-applies pause when the element drifted"
   rerender(
     playerUi({
       roomSpeaker: { roomId: "room-1", code: "AB3K9Q" },
-      roomPlaying: false,
-      roomPlaybackTick: 1,
+      // A second pause command: a new object, as the provider makes for each command.
+      roomPlayback: { playing: false },
       audioSrcOverride: "/resources/rooms/audio/track-1",
     }),
   );
@@ -1053,7 +1057,7 @@ test("paused room does not start playback on its own", async () => {
   const { audioEl } = await renderPlayer({
     wantsAutoPlayRef: { current: true },
     roomSpeaker: { roomId: "room-1", code: "AB3K9Q" },
-    roomPlaying: false,
+    roomPlayback: ROOM_PAUSED,
     audioSrcOverride: "/resources/rooms/audio/track-1",
   });
 
@@ -1069,7 +1073,7 @@ test("room speaker writes room_play_completed and not a personal play_completed"
 
   const { audioEl } = await renderPlayer({
     roomSpeaker: { roomId: "room-1", code: "AB3K9Q" },
-    roomPlaying: true,
+    roomPlayback: ROOM_PLAYING,
     audioSrcOverride: "/resources/rooms/audio/track-1",
   });
 
@@ -1096,7 +1100,7 @@ test("after host-mode exit, room play_completed still routes via roomPlayEventTa
   const { audioEl, rerender } = await renderPlayer({
     roomSpeaker: { roomId: "room-1", code: "AB3K9Q" },
     roomPlayEventTargetRef,
-    roomPlaying: true,
+    roomPlayback: ROOM_PLAYING,
     audioSrcOverride: "/resources/rooms/audio/track-1",
   });
 
@@ -1104,7 +1108,7 @@ test("after host-mode exit, room play_completed still routes via roomPlayEventTa
     playerUi({
       roomSpeaker: null,
       roomPlayEventTargetRef,
-      roomPlaying: true,
+      roomPlayback: ROOM_PLAYING,
       audioSrcOverride: "/resources/rooms/audio/track-1",
     }),
   );
@@ -1130,7 +1134,7 @@ test("blocked room autoplay stays paused and explains once", async () => {
   await renderPlayer({
     wantsAutoPlayRef: { current: true },
     roomSpeaker: { roomId: "room-1", code: "AB3K9Q" },
-    roomPlaying: true,
+    roomPlayback: ROOM_PLAYING,
     audioSrcOverride: "/resources/rooms/audio/track-1",
     onRoomAutoplayOutcome,
   });

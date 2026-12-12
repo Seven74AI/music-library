@@ -10,7 +10,6 @@ import {
 } from "#app/features/party-room/api.client.ts";
 import { type RoomTransportAction } from "#app/features/party-room/types.ts";
 import { speakerProgressHeartbeatDue } from "#app/features/party-room/speaker-progress-heartbeat.ts";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import { generatePlayId } from "./audio-player-format";
 import { isPlaybackSourceReady, type PendingPlaybackSource } from "./audio-player-offline-source";
 
@@ -54,30 +53,37 @@ export function reportRoomSpeakerPosition(
   });
 }
 
-/** Report on play (incl. track start), pause, seek and rate change. No timer of its own. */
+/**
+ * Report on play (incl. track start), pause, seek and rate change. No timer of its own.
+ *
+ * Returns the function that binds the reports to an `<audio>` and returns their unbind. The
+ * player calls it for each element it mounts: the element remounts when the layout switches.
+ */
 export function useAudioPlayerRoomSpeakerPositionReports({
-  audioRef,
   roomSpeaker,
   trackId,
-  audioSrc,
 }: {
-  audioRef: React.RefObject<HTMLAudioElement | null>;
   roomSpeaker: RoomSpeakerTarget;
   trackId: string | null | undefined;
-  audioSrc: string | undefined;
 }) {
+  // The report for the speaker and track of the last commit; null when there is nothing to report.
+  const reportRef = useRef<((audio: HTMLAudioElement) => void) | null>(null);
   useEffect(() => {
-    // `audioSrc` re-binds with the player's other media listeners when the source changes.
-    rerunOn(audioSrc);
-    const audio = audioRef.current;
-    if (!audio || !roomSpeaker?.code || !trackId) return;
-    const report = () => reportRoomSpeakerPosition(roomSpeaker, audio, trackId);
+    if (!roomSpeaker?.code || !trackId) return;
+    reportRef.current = (audio) => reportRoomSpeakerPosition(roomSpeaker, audio, trackId);
+    return () => {
+      reportRef.current = null;
+    };
+  }, [roomSpeaker, trackId]);
+
+  return useCallback((audio: HTMLAudioElement) => {
+    const report = () => reportRef.current?.(audio);
     const events = ["playing", "pause", "seeked", "ratechange"] as const;
     for (const name of events) audio.addEventListener(name, report);
     return () => {
       for (const name of events) audio.removeEventListener(name, report);
     };
-  }, [audioRef, roomSpeaker, trackId, audioSrc]);
+  }, []);
 }
 
 export function runRoomSpeakerProgressHeartbeat(options: {
@@ -106,11 +112,17 @@ export function runRoomSpeakerProgressHeartbeat(options: {
   }
 }
 
+/**
+ * A play/pause command from the room. Every command is a new object, so the player applies a
+ * command again even when it repeats the state of the one before.
+ */
+export type RoomPlaybackCommand = { readonly playing: boolean };
+
 type UseAudioPlayerRoomSpeakerPlaybackOptions = {
   audioRef: React.RefObject<HTMLAudioElement | null>;
   roomSpeaker: { roomId: string; code: string } | null;
-  roomPlaying: boolean | null;
-  roomPlaybackTick: number;
+  /** The room's last command; null before the first one and outside a room. */
+  roomPlayback: RoomPlaybackCommand | null;
   track: { id: string } | null | undefined;
   audioSrc: string | undefined;
   loadedTrackIdRef: MutableRefObject<string | null>;
@@ -136,8 +148,7 @@ type UseAudioPlayerRoomSpeakerPlaybackOptions = {
 export function useAudioPlayerRoomSpeakerPlayback({
   audioRef,
   roomSpeaker,
-  roomPlaying,
-  roomPlaybackTick,
+  roomPlayback,
   track,
   audioSrc,
   loadedTrackIdRef,
@@ -159,12 +170,11 @@ export function useAudioPlayerRoomSpeakerPlayback({
   // token and the next URL stays silent. A blocked play() leaves the room
   // paused with one explanation and does not report playback.
   useEffect(() => {
-    // Every room play/pause command bumps the tick, so a repeat of the same state applies again.
-    rerunOn(roomPlaybackTick);
     if (!roomSpeaker) {
       roomPlayKeyRef.current = null;
     }
-    if (!roomSpeaker || roomPlaying === null || !audioRef.current) return;
+    if (!roomSpeaker || roomPlayback === null || !audioRef.current) return;
+    const roomPlaying = roomPlayback.playing;
     const audio = audioRef.current;
     if (!roomPlaying) {
       keepPlayingRef.current = false;
@@ -238,8 +248,7 @@ export function useAudioPlayerRoomSpeakerPlayback({
     };
   }, [
     roomSpeaker,
-    roomPlaying,
-    roomPlaybackTick,
+    roomPlayback,
     track,
     audioSrc,
     emitPlayEvent,

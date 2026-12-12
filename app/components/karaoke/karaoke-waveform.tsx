@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { rerunOn } from "#app/utils/rerun-on.ts";
 import { Button } from "#app/components/ui/button.tsx";
 import { clampWordMove, clampWordTime } from "#app/features/track-video/karaoke-edit.ts";
 
@@ -223,11 +222,12 @@ export function KaraokeWaveform({
   const pps = pxPerSecond(zoom, viewWidth, duration);
   const contentWidth = duration > 0 ? duration * pps : 0;
 
-  drawRef.current = () => {
+  const draw = useCallback(() => {
     const canvas = canvasRef.current;
     const scroller = scrollRef.current;
     if (!canvas || !scroller) return;
-    const width = scroller.clientWidth;
+    // The measured width: a resize paints again through `viewWidth`.
+    const width = viewWidth;
     const scrollLeft = scroller.scrollLeft;
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.max(1, Math.floor(width * dpr));
@@ -306,13 +306,13 @@ export function KaraokeWaveform({
     const px = timeToX(currentTime, full, duration);
     ctx.fillStyle = colors.playhead;
     ctx.fillRect(px - 1, 0, 2, HEIGHT);
-  };
+  }, [peaks, duration, currentTime, words, selected, playingWord, zoom, viewWidth]);
+  // The latest draw, for the scroll and theme listeners.
+  drawRef.current = draw;
 
   useEffect(() => {
-    // `drawRef` holds the latest draw; these are what it paints.
-    rerunOn(peaks, duration, currentTime, words, selected, playingWord, zoom, viewWidth);
-    drawRef.current();
-  }, [peaks, duration, currentTime, words, selected, playingWord, zoom, viewWidth]);
+    draw();
+  }, [draw]);
 
   // A theme switch (class on <html>) repaints, even while paused.
   useEffect(() => {
