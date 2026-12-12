@@ -107,3 +107,34 @@ test("reloads history when the artist id changes and hides the previous artist",
     "/api/metadata/artists/artist-2/history",
   ]);
 });
+
+test("artist history renders values containing a capital T literally", async () => {
+  const router = createMemoryRouter(
+    [
+      { path: "/", element: <ArtistHistoryTab artistId="artist-1" onRestore={vi.fn()} /> },
+      {
+        path: "/api/metadata/artists/:artistId/history",
+        loader: () => ({
+          history: [
+            {
+              id: "edit-1",
+              editedAt: "2026-01-01T00:00:00.000Z",
+              editedBy: { id: "user-1", username: "kody", name: "Kody" },
+              comment: null,
+              changes: {
+                name: { from: "The Temptations", to: "Temptations" },
+                genre: { from: "Trap", to: null },
+              },
+            },
+          ],
+        }),
+      },
+    ],
+    { initialEntries: ["/"] },
+  );
+
+  render(<RouterProvider router={router} />);
+
+  expect(await screen.findByText(/The Temptations/)).toBeInTheDocument();
+  expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+});

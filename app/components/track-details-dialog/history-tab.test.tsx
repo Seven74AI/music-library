@@ -49,6 +49,43 @@ test("edit preview shows artist and album names instead of ids", async () => {
   expect(screen.queryByText(/album-new/)).not.toBeInTheDocument();
 });
 
+test("renders titles containing a capital T literally and still formats date fields", async () => {
+  const title = "TrueMendous - That Don't Mean (OFFICIAL VIDEO) (Prod. Pitch 92)";
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: <HistoryTab trackId="track-1" onRestore={vi.fn()} />,
+      },
+      {
+        path: "/api/metadata/tracks/:trackId/history",
+        loader: () => ({
+          history: [
+            {
+              id: "edit-1",
+              editedAt: "2026-01-01T00:00:00.000Z",
+              editedBy: { id: "user-1", username: "kody", name: "Kody" },
+              comment: null,
+              changes: {
+                title: { from: title, to: "T.N.T." },
+                releaseDate: { from: "2021-06-15T00:00:00.000Z", to: null },
+              },
+            },
+          ],
+        }),
+      },
+    ],
+    { initialEntries: ["/"] },
+  );
+
+  render(<RouterProvider router={router} />);
+
+  expect(await screen.findByText(`${title} → T.N.T.`)).toBeInTheDocument();
+  expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+  const expected = new Date("2021-06-15T00:00:00.000Z").toLocaleDateString();
+  expect(screen.getByText(`${expected} → (empty)`)).toBeInTheDocument();
+});
+
 test("reloads history when the track id changes and hides the previous track", async () => {
   const urls: string[] = [];
   let setTrackId = (_trackId: string) => {};
