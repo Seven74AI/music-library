@@ -34,9 +34,15 @@ async function seedEditor(insertNewTrack: (o?: { title?: string }) => Promise<{ 
  */
 async function editorControlHeights(page: Page, path: string) {
   await page.goto(path);
-  await page.getByRole("button", { name: /^Select word 1\.2:/ }).click();
+  // On a phone the pinned player (with its transport) covers most of the screen until the
+  // phone layout story makes it compact, so dispatch the click instead of aiming at the chip.
+  // Retried until hydration has attached the chip's handler.
+  const chip = page.getByRole("button", { name: /^Select word 1\.2:/ });
   const editor = page.getByTestId("selected-word-editor");
-  await expect(editor.getByRole("group", { name: "Timing" })).toBeVisible();
+  await expect(async () => {
+    await chip.dispatchEvent("click");
+    await expect(editor.getByRole("group", { name: "Timing" })).toBeVisible({ timeout: 1000 });
+  }).toPass();
   // Open the new-word form so its field and Add/Cancel are measured too. On a phone the
   // pinned player can cover the button, so dispatch the click instead of aiming at it.
   await editor.getByRole("button", { name: "Add word after 1.2" }).dispatchEvent("click");
