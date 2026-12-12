@@ -362,6 +362,22 @@ describe("restore", () => {
   });
 });
 
+describe("restore and re-align while another user holds the edit lock", () => {
+  test("both refuse with 409 naming the holder", async () => {
+    const a = await createCookie();
+    const b = await createCookie();
+    const track = await createTrack("T");
+    const v = await seedVersion(track.id);
+    await post(saveEdit, a.cookie, { versionId: v.id, text: "x", lines: "[]" });
+    const restored = await unwrap(await post(restore, b.cookie, { versionId: v.id }));
+    expect(restored.status).toBe(409);
+    expect(restored.body.error).toBe(`${a.displayName} is editing this karaoke`);
+    const realigned = await unwrap(await post(reAlign, b.cookie, { versionId: v.id, text: "y" }));
+    expect(realigned.status).toBe(409);
+    expect(realigned.body.error).toBe(`${a.displayName} is editing this karaoke`);
+  });
+});
+
 describe("re-align", () => {
   test("creates a new draft version (new text) and a job; source untouched", async () => {
     const { cookie, user } = await createCookie();

@@ -419,10 +419,14 @@ export function KaraokeEditor({
     return () => clearInterval(timer);
   }, [generating, jobStartedAt]);
   const jobStartMs = jobStartedAt ? Date.parse(jobStartedAt) : Number.NaN;
-  const elapsed =
-    generating && now !== null && Number.isFinite(jobStartMs)
-      ? formatElapsed((now - jobStartMs) / 1000)
-      : null;
+  const elapsedSeconds =
+    generating && now !== null && Number.isFinite(jobStartMs) ? (now - jobStartMs) / 1000 : null;
+  const elapsed = elapsedSeconds === null ? null : formatElapsed(elapsedSeconds);
+  /** Whole minutes for screen readers, so the live status changes at most once a minute. */
+  const elapsedMinutes =
+    elapsedSeconds === null || elapsedSeconds < 60
+      ? "less than a minute"
+      : formatElapsed(Math.floor(elapsedSeconds / 60) * 60);
   const dirty = useMemo(
     () => JSON.stringify(lines) !== JSON.stringify(version.lines),
     [lines, version.lines],
@@ -1333,17 +1337,24 @@ export function KaraokeEditor({
           </p>
         ) : null}
         {generating ? (
-          <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-            <p role="status" className="font-medium">
-              Generating word timings… this page will update when it finishes.
-            </p>
-            {/* Outside the live region, so the per-second tick is not re-announced. */}
+          <p role="status" className="text-sm font-medium">
+            Generating word timings… this page will update when it finishes.
             {elapsed ? (
-              <p data-testid="generation-elapsed" className="text-muted-foreground tabular-nums">
-                Running for {elapsed}
-              </p>
+              <>
+                {" "}
+                {/* The per-second tick is hidden from the live region (it would be re-announced
+                    every second); screen readers get the time to the minute instead. */}
+                <span
+                  data-testid="generation-elapsed"
+                  aria-hidden="true"
+                  className="text-muted-foreground font-normal tabular-nums"
+                >
+                  Running for {elapsed}.
+                </span>
+                <span className="sr-only">Running for {elapsedMinutes}.</span>
+              </>
             ) : null}
-          </div>
+          </p>
         ) : null}
         {version.jobStatus === "failed" ? (
           <p role="status" className="text-destructive text-sm">

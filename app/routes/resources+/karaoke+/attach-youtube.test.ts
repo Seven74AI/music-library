@@ -129,12 +129,17 @@ describe("attach-youtube", () => {
     const version = await prisma.trackKaraokeVersion.create({
       data: { trackId: track.id, language: "en", source: "paste", lyricsText: "", lines: "[]" },
     });
-    const other = await prisma.user.create({ select: { id: true }, data: createUser() });
+    const other = await prisma.user.create({
+      select: { id: true },
+      data: { ...createUser(), name: "Olga Other" },
+    });
     expect(await acquireLock(KARAOKE_LOCK_TYPE, track.id, other.id)).toBeTruthy();
     const locked = await unwrap(
       await call(cookie, { trackId: track.id, url: GOOD_URL, versionId: version.id }),
     );
     expect(locked.status).toBe(409);
+    // The upload / YouTube gate names the holder too.
+    expect(locked.body.error).toBe("Olga Other is editing this karaoke");
 
     const track2 = await createTrack("T2");
     const running = await prisma.trackKaraokeVersion.create({

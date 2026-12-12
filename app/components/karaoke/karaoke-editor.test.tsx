@@ -1043,13 +1043,18 @@ test("mark ready is disabled while generating, and editing is replaced by a stat
       lines: [],
       jobStartedAt: "2026-06-01T12:00:00.000Z",
     });
+    const status = screen.getByText(/generating word timings/i);
+    expect(status).toHaveAttribute("role", "status");
     const elapsed = screen.getByTestId("generation-elapsed");
-    expect(elapsed).toHaveTextContent("Running for 1 min 5 s");
-    // The ticking time sits outside the live status, so it is not re-announced every second.
-    expect(elapsed.closest('[role="status"]')).toBeNull();
-    expect(screen.getByText(/generating word timings/i)).toHaveAttribute("role", "status");
+    // The status shows the running time; the per-second tick is hidden from screen readers,
+    // which read it to the minute so the live status is not re-announced every second.
+    expect(status).toContainElement(elapsed);
+    expect(elapsed).toHaveTextContent("Running for 1 min 5 s.");
+    expect(elapsed).toHaveAttribute("aria-hidden", "true");
+    expect(within(status).getByText("Running for 1 min.")).toHaveClass("sr-only");
     act(() => vi.advanceTimersByTime(1000));
-    expect(elapsed).toHaveTextContent("Running for 1 min 6 s");
+    expect(elapsed).toHaveTextContent("Running for 1 min 6 s.");
+    expect(within(status).getByText("Running for 1 min.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open Re-time…" })).toBeNull();
     expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
   } finally {

@@ -184,7 +184,7 @@ At 1440 × 900 the header, the whole pinned player and the first line fit above 
 
 ## Generation states
 
-- While a job is running (`jobStatus` not null, `completed` or `failed`): Lines is hidden, a status says the page will update ("Generating word timings… this page will update when it finishes."), followed by how long the job has run ("Running for 1 min 5 s", muted, outside the live status so the tick is not re-announced), Save, Mark ready, Re-time, Transcribe from audio and Restore are disabled, and the route revalidates every 5 s. When the job finishes the editor remounts with the new lines.
+- While a job is running (`jobStatus` not null, `completed` or `failed`): Lines is hidden, a status says the page will update and how long the job has run ("Generating word timings… this page will update when it finishes. Running for 1 min 5 s."; the running time is muted). The per-second time is `aria-hidden`; screen readers get it to the minute instead ("Running for less than a minute.", "Running for 1 min."), so the live status changes at most once a minute. Save, Mark ready, Re-time, Transcribe from audio and Restore are disabled, and the route revalidates every 5 s. When the job finishes the editor remounts with the new lines.
 - The elapsed time counts from the job's creation (`jobStartedAt`, the job's `createdAt`, sent by the loader) and ticks every second. It shows only after the page has mounted (the server render has no elapsed text, so hydration never mismatches) and not at all when the start is unknown.
 - Job failed: a status reads "Generation failed. Edit the text and re-time, or transcribe from audio."
 
