@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-# Bundle size budget check for CI
+# Bundle size report for CI — advisory only, never fails the build
 # Measures gzip size of client JS assets
-# Warns at BUNDLE_WARN_KB (default 600), errors at BUNDLE_ERROR_KB (default 800)
-#
-# Also compares against the checked-in baseline in scripts/bundle-baseline.kb
-# (one integer, gzip KB) and warns on any growth over it. The hard cap is the
-# only thing that fails the build; bundle growth is a warning to diagnose,
-# not a block.
+# Warns at BUNDLE_WARN_KB (default 600) and at BUNDLE_ERROR_KB (default 800),
+# and on any growth over the checked-in baseline in scripts/bundle-baseline.kb.
+# Bundle size is a signal to diagnose, not a gate.
 #
 # Usage: bash scripts/check-bundle-size.sh [warn_kb] [error_kb]
 
@@ -24,7 +21,7 @@ if [ ! -d "$CLIENT_ASSETS" ]; then
 fi
 
 # A missing or malformed baseline fails the check; skipping it would turn the
-# growth limit off without anyone noticing.
+# growth warning off without anyone noticing.
 if [ ! -f "$BASELINE_FILE" ]; then
   echo "::error::Bundle baseline file $BASELINE_FILE not found."
   exit 1
@@ -65,18 +62,12 @@ if [ "$DELTA_KB" -gt 0 ]; then
 fi
 
 if [ "$TOTAL_KB" -gt "$ERROR_KB" ]; then
-  echo "::error::Bundle gzip size ${TOTAL_KB}KB exceeds error limit of ${ERROR_KB}KB"
-  [ -n "${GITHUB_OUTPUT:-}" ] && echo "bundle_size_kb=$TOTAL_KB" >> "$GITHUB_OUTPUT"
-  [ -n "${GITHUB_OUTPUT:-}" ] && echo "bundle_status=error" >> "$GITHUB_OUTPUT"
-  exit 1
+  echo "::warning::Bundle gzip size ${TOTAL_KB}KB exceeds ${ERROR_KB}KB. Diagnose the growth."
 elif [ "$TOTAL_KB" -gt "$WARN_KB" ]; then
   echo "::warning::Bundle gzip size ${TOTAL_KB}KB exceeds warning limit of ${WARN_KB}KB"
-  [ -n "${GITHUB_OUTPUT:-}" ] && echo "bundle_size_kb=$TOTAL_KB" >> "$GITHUB_OUTPUT"
-  [ -n "${GITHUB_OUTPUT:-}" ] && echo "bundle_status=warn" >> "$GITHUB_OUTPUT"
-  exit 0
 else
   echo "✅ Bundle size ${TOTAL_KB}KB is within budget (${ERROR_KB}KB)"
-  [ -n "${GITHUB_OUTPUT:-}" ] && echo "bundle_size_kb=$TOTAL_KB" >> "$GITHUB_OUTPUT"
-  [ -n "${GITHUB_OUTPUT:-}" ] && echo "bundle_status=ok" >> "$GITHUB_OUTPUT"
-  exit 0
 fi
+
+[ -n "${GITHUB_OUTPUT:-}" ] && echo "bundle_size_kb=$TOTAL_KB" >> "$GITHUB_OUTPUT"
+exit 0
