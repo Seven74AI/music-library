@@ -4,7 +4,7 @@
 
 Companion to [epic-music-videos.md](https://github.com/Seven74AI/music-library/issues/727). It keeps the how from issue #727 and the failures found on the closed PR #728, so the epic can say only what. Line numbers are from the issue's code check on 2026-12-11; confirm them before relying on one.
 
-## What exists today
+## Existing code
 
 - `TrackVideoFile` (`prisma/schema.prisma`): one row per track (`trackId @unique`). Its doc comment still says "(karaoke)"; update it.
 - Ingest `app/features/track-video/ingest-video.server.ts`: probe, transcode if needed, upload, upsert the single row. Works for any track. Size cap `VIDEO_UPLOAD_MAX_BYTES`, default 500 MB.
@@ -12,19 +12,19 @@ Companion to [epic-music-videos.md](https://github.com/Seven74AI/music-library/i
 - Serving `app/routes/resources+/video.$trackId.tsx`: any signed-in user, Range-capable, `private, no-store`. Leave access as it is. Do not touch `resources+/rooms+/video.$trackId.tsx`.
 - `Track.serviceUrl` holds `https://youtube.com/watch?v=<id>` for YouTube tracks; the import path stores `""`, not `null` (`app/types/transformations.ts`). `isAllowedArchiveDownloadUrl` accepts `youtube.com` and `www.youtube.com`.
 - `TrackKaraokeVersion.videoFileId` points at the track's video with `onDelete: SetNull`: deleting the row leaves every version of that track with no video.
-- No route deletes a `TrackVideoFile` today. `deleteUnreferencedVideoObjectKeys` (`app/features/track-video/video-cleanup.server.ts`) deletes only keys no row still uses.
+- No route deletes a `TrackVideoFile`. `deleteUnreferencedVideoObjectKeys` (`app/features/track-video/video-cleanup.server.ts`) deletes only keys no row still uses.
 
 ## Curator side (R1–R6, R17, R18)
 
 - Track editor `app/components/track-details-dialog.tsx`: tabs `basic`, `extended`, `history`, `notes` inside the `isCurator` branch. A fifth tab needs the `initialTab` union and the grid columns changed.
-- The editor's payload (`TrackDetails` and the `/resources/track-details` loader) carries no video today; it must, for R1. After any attach, replace or remove, story 3 invalidates the video presence (AD-1) so listeners' entries update.
+- The editor's payload (`TrackDetails` and the `/resources/track-details` loader) carries no video; it must, for R1. After any attach, replace or remove, story 3 invalidates the video presence (AD-1) so listeners' entries update.
 - Gate only the track editor's own attach, replace and remove paths with the existing `requireCuratorOrAdmin` (`app/utils/permissions.server.ts`); no new role check. Do not gate `/api/upload-video` or `/resources/karaoke/attach-youtube`: karaoke uses them and stays as it is (user decision, 2026-12-11). The track editor therefore needs its own curator-only upload path, not the karaoke one.
 - Give the track editor a YouTube attach path outside the karaoke namespace that shares one handler with the karaoke route (`fetchYoutubeVideo` then `ingestTrackVideoFromPath`).
 - Remove: delete the row, then pass the row's stored `objectKey` to `deleteUnreferencedVideoObjectKeys`. The key is built from the content hash, not the track id; never rebuild it from the track id.
 - Every new route that exports `action` must export a `clientAction` that proxies to the server, or `client-action-audit.test.ts` fails.
 - The new YouTube path keeps the same link check (`isAllowedArchiveDownloadUrl`) the karaoke route runs before downloading.
 - Story 3 owns the `TrackVideoFile` schema comment.
-- Karaoke edit lock: check it (`requireKaraokeEditLock` in `app/features/karaoke-generation/versions.server.ts` takes or extends it today; the track editor must only check). The curator edit lock is ADR-032.
+- Karaoke edit lock: check it (`requireKaraokeEditLock` in `app/features/karaoke-generation/versions.server.ts` takes or extends it; the track editor must only check). The curator edit lock is ADR-032.
 - History (R18): one nullable `videoChange` field on `TrackEdit`, holding `"attached"`, `"replaced"` or `"removed"`. Story 3 carries the exact shape. Restoring a history row never changes the video.
 - yt-dlp is off in mocks mode (`MOCKS=true`), so the YouTube paths cannot be exercised end to end in dev or E2E; test them with the download mocked.
 
@@ -37,7 +37,7 @@ Companion to [epic-music-videos.md](https://github.com/Seven74AI/music-library/i
 - `playTrack()` restarts the track; it is not "play from here". Use `resumeTrack()` to carry on from a position.
 - Story 1 builds presence, the single watch session and the video view (AD-1 to AD-3); story 2 builds the heard-source seam (AD-4 to AD-9).
 - One `<video>` element and one host for all surfaces (AD-2); a video per surface reproduces the closed PR's failures.
-- No Fullscreen API call exists in the repo today.
+- No Fullscreen API call exists in the repo.
 
 ## Failures the closed PR #728 hit (each needs a test)
 
