@@ -18,6 +18,15 @@ export type WordEdge = "start" | "end" | "move";
 const EDGE_PX = 8;
 const TOLERANCE_PX = 3;
 const HEIGHT = 120;
+/** Canvas layout (y, px): time ruler on top, word blocks about half the height, peaks behind. */
+const RULER_H = 16;
+const BLOCK_TOP = 30;
+const BLOCK_H = 56;
+/** Smallest spacing between ruler labels. */
+const RULER_MIN_PX = 56;
+const RULER_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+/** Ctrl/⌘+wheel steps zoom at most once per this many ms. */
+const WHEEL_STEP_MS = 150;
 /** Gap kept between the playhead and the right edge before following scrolls. */
 const FOLLOW_EDGE_PX = 24;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -29,6 +38,8 @@ const TIMELINE_COLORS = {
   wordB: ["--timeline-word-b", "rgb(236,72,153)"],
   foreground: ["--foreground", "rgba(255,255,255,0.8)"],
   playhead: ["--timeline-playhead", "#f59e0b"],
+  // Ruler ticks and labels.
+  mutedForeground: ["--muted-foreground", "rgba(128,128,128,0.9)"],
   // Selected word: the indigo fill used for selection everywhere in the editor.
   primary: ["--primary", "#4f46e5"],
   primaryForeground: ["--primary-foreground", "#fff"],
@@ -106,6 +117,67 @@ export function pxPerSecond(zoom: TimelineZoom, viewWidth: number, duration: num
   if (!(viewWidth > 0) || !(duration > 0)) return 0;
   const fit = viewWidth / duration;
   return zoom === "song" ? fit : Math.max(fit, viewWidth / zoom);
+}
+
+/** One zoom step: dir 1 zooms in (Song → 30 s → 10 s), -1 zooms out; stops at the ends. */
+export function stepZoom(zoom: TimelineZoom, dir: 1 | -1): TimelineZoom {
+  const i = ZOOMS.findIndex((z) => z.zoom === zoom);
+  const next = Math.min(ZOOMS.length - 1, Math.max(0, i + dir));
+  return ZOOMS[next]!.zoom;
+}
+
+/** Seconds between ruler labels: the first step whose labels sit ≥ RULER_MIN_PX apart. 0 = no ruler. */
+export function rulerStep(pps: number): number {
+  if (!(pps > 0)) return 0;
+  return RULER_STEPS.find((step) => step * pps >= RULER_MIN_PX) ?? RULER_STEPS.at(-1)!;
+}
+
+/** Ruler label: `m:ss`. */
+export function formatRulerTime(s: number): string {
+  const total = Math.max(0, Math.round(s));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** A line as one timeline block (Song zoom): its index, time span and text. */
+export type LineSpan = { l: number; start: number; end: number; text: string };
+
+/** One span per non-empty line, from its first word's start to its last word's end. */
+export function lineSpans(words: FlatWord[]): LineSpan[] {
+  const spans: LineSpan[] = [];
+  for (const word of words) {
+    const last = spans.at(-1);
+    if (last && last.l === word.l) {
+      last.end = word.end;
+      last.text += ` ${word.word}`;
+    } else {
+      spans.push({ l: word.l, start: word.start, end: word.end, text: word.word });
+    }
+  }
+  return spans;
+}
+
+/** The line block under pixel x, or null (a gap between lines). */
+export function hitTestLine(
+  x: number,
+  width: number,
+  duration: number,
+  spans: LineSpan[],
+): LineSpan | null {
+  for (const span of spans) {
+    const x0 = timeToX(span.start, width, duration);
+    const x1 = Math.max(x0 + 2, timeToX(span.end, width, duration));
+    if (x >= x0 - TOLERANCE_PX && x <= x1 + TOLERANCE_PX) return span;
+  }
+  return null;
+}
+
+/**
+ * scrollLeft that centres a line span [start, end] (seconds) in the view; a
+ * line wider than the view is aligned to its start so the start stays visible.
+ */
+export function lineZoomScroll(start: number, end: number, pps: number, viewWidth: number): number {
+  const centred = ((start + end) / 2) * pps - viewWidth / 2;
+  return Math.max(0, Math.min(centred, start * pps));
 }
 
 /**
@@ -244,62 +316,115 @@ export function KaraokeWaveform({
     ctx.translate(-scrollLeft, 0);
     const viewEnd = scrollLeft + width;
 
-    // Peaks
+    const drawPps = full / duration;
+
+    // Time ruler (y 0..RULER_H): a tick and an m:ss label every `step` seconds.
+    const step = rulerStep(drawPps);
+    if (step > 0) {
+      ctx.save();
+      ctx.fillStyle = colors.mutedForeground;
+      ctx.font = "10px sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.globalAlpha = 0.4;
+      ctx.fillRect(scrollLeft, RULER_H - 1, width, 1);
+      ctx.globalAlpha = 1;
+      const first = Math.max(0, Math.floor(scrollLeft / drawPps / step) * step);
+      for (let t = first; t <= duration && t * drawPps <= viewEnd; t += step) {
+        const x = t * drawPps;
+        ctx.fillRect(x, 0, 1, RULER_H);
+        ctx.fillText(formatRulerTime(t), x + 3, RULER_H / 2);
+      }
+      ctx.restore();
+    }
+
+    // Peaks, dimmed, centred in the area below the ruler.
     // A single placeholder peak means "no waveform data": draw no bars.
     if (peaks.length > 1) {
+      ctx.save();
+      ctx.globalAlpha = 0.5;
       ctx.fillStyle = colors.peak;
       const barW = full / peaks.length;
-      const mid = (HEIGHT - 32) / 2;
+      const mid = RULER_H + (HEIGHT - RULER_H) / 2;
+      const maxH = HEIGHT - RULER_H - 8;
       const from = Math.max(0, Math.floor(scrollLeft / barW));
       const to = Math.min(peaks.length, Math.ceil(viewEnd / barW));
       for (let i = from; i < to; i++) {
-        const h = Math.max(1, peaks[i]! * (HEIGHT - 40));
+        const h = Math.max(1, peaks[i]! * maxH);
         ctx.fillRect(i * barW, mid - h / 2, Math.max(1, barW - 0.5), h);
       }
+      ctx.restore();
     }
 
-    // Word blocks
-    const top = HEIGHT - 28;
-    ctx.font = "11px sans-serif";
-    words.forEach((word, i) => {
-      const x0 = timeToX(word.start, full, duration);
-      const x1 = timeToX(word.end, full, duration);
-      const bw = Math.max(2, x1 - x0 - 1);
-      const next = words[i + 1];
-      // The label may run on into the gap before the next word, so short words still read.
-      const labelEnd = Math.max(x0 + bw, next ? timeToX(next.start, full, duration) - 1 : full);
-      if (labelEnd < scrollLeft || x0 > viewEnd) return;
-      const isSel = selected?.l === word.l && selected?.w === word.w;
-      const isPlaying = playingWord?.l === word.l && playingWord?.w === word.w;
-      const look = wordBlockStyle(word.l, isSel, isPlaying, colors);
-      const color = word.l % 2 === 0 ? colors.wordA : colors.wordB;
+    // Blocks: one per word, or one per line at Song zoom.
+    const top = BLOCK_TOP;
+    ctx.font = "12px sans-serif";
+    ctx.textBaseline = "middle";
+    const drawBlock = (
+      text: string,
+      x0: number,
+      bw: number,
+      labelEnd: number,
+      look: WordBlockStyle,
+      gapColor: string,
+    ) => {
       ctx.save();
       ctx.globalAlpha = look.alpha;
       ctx.fillStyle = look.fill;
       ctx.beginPath();
-      if (typeof ctx.roundRect === "function") ctx.roundRect(x0, top, bw, 24, 4);
-      else ctx.rect(x0, top, bw, 24);
+      if (typeof ctx.roundRect === "function") ctx.roundRect(x0, top, bw, BLOCK_H, 4);
+      else ctx.rect(x0, top, bw, BLOCK_H);
       ctx.fill();
       ctx.restore();
       if (look.underline) {
         // 2 px line under the block: the playing look without relying on colour.
         ctx.fillStyle = look.underline;
-        ctx.fillRect(x0, top + 25, bw, 2);
+        ctx.fillRect(x0, top + BLOCK_H + 1, bw, 2);
       }
       // Inside the block: the look's label colour; in the gap: the word colour.
       const label = (fill: string, cx0: number, cx1: number) => {
         if (cx1 <= cx0) return;
         ctx.save();
         ctx.beginPath();
-        ctx.rect(cx0, top, cx1 - cx0, 24);
+        ctx.rect(cx0, top, cx1 - cx0, BLOCK_H);
         ctx.clip();
         ctx.fillStyle = fill;
-        ctx.fillText(word.word, x0 + 3, top + 16);
+        ctx.fillText(text, x0 + 3, top + BLOCK_H / 2);
         ctx.restore();
       };
       label(look.label, x0, x0 + bw);
-      label(color, x0 + bw, labelEnd);
-    });
+      label(gapColor, x0 + bw, labelEnd);
+    };
+    if (zoom === "song") {
+      // Line blocks are click-only; each label is clipped to its block.
+      for (const span of lineSpans(words)) {
+        const x0 = timeToX(span.start, full, duration);
+        const x1 = timeToX(span.end, full, duration);
+        const bw = Math.max(2, x1 - x0 - 1);
+        if (x0 + bw < scrollLeft || x0 > viewEnd) continue;
+        const look = wordBlockStyle(
+          span.l,
+          selected?.l === span.l,
+          playingWord?.l === span.l,
+          colors,
+        );
+        drawBlock(span.text, x0, bw, x0 + bw, look, look.label);
+      }
+    } else {
+      words.forEach((word, i) => {
+        const x0 = timeToX(word.start, full, duration);
+        const x1 = timeToX(word.end, full, duration);
+        const bw = Math.max(2, x1 - x0 - 1);
+        const next = words[i + 1];
+        // The label may run on into the gap before the next word, so short words still read.
+        const labelEnd = Math.max(x0 + bw, next ? timeToX(next.start, full, duration) - 1 : full);
+        if (labelEnd < scrollLeft || x0 > viewEnd) return;
+        const isSel = selected?.l === word.l && selected?.w === word.w;
+        const isPlaying = playingWord?.l === word.l && playingWord?.w === word.w;
+        const look = wordBlockStyle(word.l, isSel, isPlaying, colors);
+        const color = word.l % 2 === 0 ? colors.wordA : colors.wordB;
+        drawBlock(word.word, x0, bw, labelEnd, look, color);
+      });
+    }
 
     // Playhead
     const px = timeToX(currentTime, full, duration);
@@ -340,15 +465,42 @@ export function KaraokeWaveform({
     drawRef.current();
   };
 
-  // Zoom change: keep the playhead in view by centring it in the new window.
+  // Zoom change: centre the clicked line (Song zoom line click), otherwise
+  // keep the playhead in view by centring it in the new window.
   const lastZoomRef = useRef(zoom);
+  const pendingCentreRef = useRef<LineSpan | null>(null);
   useLayoutEffect(() => {
     if (lastZoomRef.current === zoom) return;
     lastZoomRef.current = zoom;
-    if (pps > 0) scrollTo(Math.max(0, currentTime * pps - viewWidth / 2));
+    const line = pendingCentreRef.current;
+    pendingCentreRef.current = null;
+    if (!(pps > 0)) return;
+    if (line) scrollTo(lineZoomScroll(line.start, line.end, pps, viewWidth));
+    else scrollTo(Math.max(0, currentTime * pps - viewWidth / 2));
     // Only on zoom change; the other values are read as they are then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoom]);
+
+  // Ctrl/⌘+wheel over the timeline steps the zoom (a plain wheel scrolls as usual).
+  // Native and non-passive so preventDefault stops the browser's page zoom;
+  // stopPropagation keeps it from counting as hand-scrolling the Lines.
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    let last = -Infinity;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.deltaY === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const now = performance.now();
+      if (now - last < WHEEL_STEP_MS) return;
+      last = now;
+      const dir = e.deltaY < 0 ? 1 : -1;
+      setZoom((z) => stepZoom(z, dir));
+    };
+    scroller.addEventListener("wheel", onWheel, { passive: false });
+    return () => scroller.removeEventListener("wheel", onWheel);
+  }, []);
 
   // Follow the playhead while playing; a paused editor scrolls freely.
   useEffect(() => {
@@ -459,6 +611,19 @@ export function KaraokeWaveform({
               onPointerDown={(e) => {
                 if (!(duration > 0) || !(contentWidth > 0)) return;
                 const x = pointerX(e);
+                if (zoom === "song") {
+                  // Line blocks are click-only: seek to the line and zoom to 10 s centred on it.
+                  dragRef.current = null;
+                  const line = hitTestLine(x, contentWidth, duration, lineSpans(words));
+                  if (line) {
+                    pendingCentreRef.current = line;
+                    onSeek(line.start);
+                    setZoom(10);
+                  } else {
+                    onSeek(round3(xToTime(x, contentWidth, duration)));
+                  }
+                  return;
+                }
                 const hit = hitTestWord(x, contentWidth, duration, words);
                 if (!hit.word) {
                   dragRef.current = null;

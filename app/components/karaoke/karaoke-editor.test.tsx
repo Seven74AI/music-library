@@ -1262,6 +1262,178 @@ test("zoomed timeline follows the playhead only while playing and reveals a sele
   await waitFor(() => expect(left).toBe(8020 - 500)); // selected word centred
 });
 
+/** jsdom has no layout: give the timeline a 1000 px view and a real scroll position. */
+function mockTimelineLayout() {
+  const scroll = { left: 0 };
+  const isTimeline = (el: HTMLElement) => el.dataset.testid === "karaoke-waveform";
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return isTimeline(this) ? 1000 : 0;
+  });
+  vi.spyOn(Element.prototype, "scrollLeft", "get").mockImplementation(function (this: Element) {
+    return isTimeline(this as HTMLElement) ? scroll.left : 0;
+  });
+  vi.spyOn(Element.prototype, "scrollLeft", "set").mockImplementation(function (
+    this: Element,
+    v: number,
+  ) {
+    if (isTimeline(this as HTMLElement)) scroll.left = v;
+  });
+  return scroll;
+}
+
+test("at Song zoom, clicking a line seeks to its start and zooms to 10 s centred on it; a gap only seeks", async () => {
+  const user = userEvent.setup();
+  const scroll = mockTimelineLayout();
+  const { container } = renderEditor({
+    lines: [
+      [{ word: "intro", start: 1, end: 2 }],
+      [
+        { word: "late", start: 50, end: 51 },
+        { word: "line", start: 51, end: 52 },
+      ],
+    ],
+  });
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  const seekTo = stubAudioTime(audio, 0);
+  const zoomButton = (name: string) => screen.getByRole("button", { name });
+  await user.click(zoomButton("Song"));
+  expect(zoomButton("Song")).toHaveAttribute("aria-pressed", "true");
+  const canvas = screen.getByRole("img", { name: "Waveform timeline" });
+
+  // Song zoom on 1000 px → 10 px/s. x 300 (30 s) is in the gap between the lines.
+  fireEvent.pointerDown(canvas, { clientX: 300, pointerId: 1 });
+  fireEvent.pointerUp(canvas, { clientX: 300, pointerId: 1 });
+  expect(seekTo).toHaveBeenLastCalledWith(30);
+  expect(zoomButton("Song")).toHaveAttribute("aria-pressed", "true");
+
+  // x 515 (51.5 s) is inside the second line (50..52 s): no drag, a line click.
+  fireEvent.pointerDown(canvas, { clientX: 515, pointerId: 1 });
+  fireEvent.pointerMove(canvas, { clientX: 540, pointerId: 1 });
+  fireEvent.pointerUp(canvas, { clientX: 540, pointerId: 1 });
+  expect(seekTo).toHaveBeenLastCalledWith(50);
+  expect(zoomButton("10 s")).toHaveAttribute("aria-pressed", "true");
+  // 10 s zoom → 100 px/s; the line spans x 5000..5200, centred in the 1000 px view.
+  expect(scroll.left).toBe(5100 - 500);
+  expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled(); // nothing was dragged
+});
+
+test("Ctrl/⌘+wheel over the timeline steps the zoom; a plain wheel is left alone", () => {
+  mockTimelineLayout();
+  let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  const scroller = screen.getByTestId("karaoke-waveform");
+  const pressed = () =>
+    within(screen.getByRole("group", { name: "Timeline zoom" }))
+      .getAllByRole("button")
+      .find((b) => b.getAttribute("aria-pressed") === "true")?.textContent;
+  const reachedWindow = vi.fn();
+  window.addEventListener("wheel", reachedWindow);
+  const wheel = (init: WheelEventInit) => {
+    now += 200;
+    return fireEvent.wheel(scroller, init);
+  };
+  try {
+    expect(pressed()).toBe("10 s");
+    // A plain wheel is not intercepted (scrolls as usual, counts as hand scrolling).
+    expect(wheel({ deltaY: -100 })).toBe(true);
+    expect(pressed()).toBe("10 s");
+    expect(reachedWindow).toHaveBeenCalledTimes(1);
+
+    // Down zooms out, stopping at Song; no browser page zoom, no hand-scroll signal.
+    expect(wheel({ deltaY: 100, ctrlKey: true })).toBe(false); // default prevented
+    expect(pressed()).toBe("30 s");
+    wheel({ deltaY: 100, metaKey: true });
+    expect(pressed()).toBe("Song");
+    wheel({ deltaY: 100, ctrlKey: true });
+    expect(pressed()).toBe("Song");
+    expect(reachedWindow).toHaveBeenCalledTimes(1);
+
+    // Up zooms in; steps within 150 ms of the last are ignored.
+    wheel({ deltaY: -100, ctrlKey: true });
+    expect(pressed()).toBe("30 s");
+    now += 50 - 200; // next wheel lands 50 ms after the last step
+    wheel({ deltaY: -100, ctrlKey: true });
+    expect(pressed()).toBe("30 s");
+    wheel({ deltaY: -100, ctrlKey: true });
+    expect(pressed()).toBe("10 s");
+    wheel({ deltaY: -100, ctrlKey: true });
+    expect(pressed()).toBe("10 s");
+  } finally {
+    window.removeEventListener("wheel", reachedWindow);
+  }
+});
+
+/** A 2D context stub that records the blocks (rounded rects) and texts of the latest draw. */
+function recordCanvas() {
+  const blocks: { x: number; y: number; w: number; h: number }[] = [];
+  const texts: { text: string; y: number }[] = [];
+  const reset = () => {
+    blocks.length = 0;
+    texts.length = 0;
+  };
+  const ctx = new Proxy(
+    {
+      roundRect: (x: number, y: number, w: number, h: number) => blocks.push({ x, y, w, h }),
+      fillText: (text: string, _x: number, y: number) => texts.push({ text, y }),
+      // Every draw starts by clearing the canvas.
+      clearRect: reset,
+    } as Record<string | symbol, unknown>,
+    {
+      get: (target, key) => (key in target ? target[key] : () => {}),
+      set: (target, key, value) => {
+        target[key] = value;
+        return true;
+      },
+    },
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    () => ctx as unknown as CanvasRenderingContext2D,
+  );
+  return { blocks, texts };
+}
+
+test("the timeline draws a m:ss ruler, tall word blocks at 10 s and one block per line at Song zoom", async () => {
+  const user = userEvent.setup();
+  mockTimelineLayout();
+  const canvas = recordCanvas();
+  const { container } = renderEditor({
+    lines: [
+      [
+        { word: "hello", start: 1, end: 1.5 },
+        { word: "big", start: 1.6, end: 2 },
+      ],
+      [],
+      [{ word: "bye", start: 65, end: 66 }],
+    ],
+  });
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  // 10 s zoom: 100 px/s → a label every second; word blocks are ≥48 px tall below the ruler.
+  const labels = () => canvas.texts.filter((t) => /^\d+:\d\d$/.test(t.text)).map((t) => t.text);
+  expect(labels().slice(0, 3)).toEqual(["0:00", "0:01", "0:02"]);
+  expect(canvas.blocks).toHaveLength(2); // "bye" is off-screen
+  for (const block of canvas.blocks) {
+    expect(block.h).toBeGreaterThanOrEqual(48);
+    expect(block.y).toBeGreaterThanOrEqual(16);
+  }
+
+  await user.click(screen.getByRole("button", { name: "Song" }));
+  // Song zoom: 10 px/s → a label every 10 s; one block per non-empty line.
+  expect(labels()).toContain("1:00");
+  expect(labels()).not.toContain("0:05");
+  expect(canvas.blocks).toHaveLength(2);
+  expect(canvas.texts.map((t) => t.text)).toEqual(expect.arrayContaining(["hello big", "bye"]));
+});
+
 test("selection clears after deleting the selected word", async () => {
   const user = userEvent.setup();
   renderEditor();
