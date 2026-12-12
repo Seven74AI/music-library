@@ -17,6 +17,7 @@ import { MusicEntityHeader } from "#app/components/music-entity-header.tsx";
 import { OfflineRouteBlocker } from "#app/components/offline/offline-route-blocker.tsx";
 import { TrackVideoSection } from "#app/components/track-video/track-video-section.tsx";
 import { PageErrorBoundary } from "#app/components/page-error.tsx";
+import { PlaylistCard } from "#app/components/playlist-card.tsx";
 import { ReportIssueDialog } from "#app/components/report-issue-dialog.tsx";
 import { TrackDetailsDialog } from "#app/components/track-details-dialog.tsx";
 import { TrackListItem } from "#app/components/track-list-item.tsx";
@@ -304,7 +305,22 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           deletedAt: null,
           tracks: { some: { trackId: trackRaw.id } },
         },
-        select: { id: true, title: true },
+        // The playlists-index card shape: count label and a four-cover mosaic.
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          createdAt: true,
+          updatedAt: true,
+          _count: { select: { tracks: true } },
+          tracks: {
+            take: 4,
+            orderBy: { position: "asc" },
+            select: {
+              track: { select: { id: true, coverImage: { select: { objectKey: true } } } },
+            },
+          },
+        },
         orderBy: { title: "asc" },
       }),
       trackRaw.albumId
@@ -485,23 +501,43 @@ function CreditsCard({ facts, className }: { facts: CreditFacts; className?: str
   );
 }
 
+type ContainingPlaylist = {
+  id: string;
+  title: string;
+  description: string | null;
+  createdAt: string | Date;
+  updatedAt: string | Date;
+  _count: { tracks: number };
+  tracks: Array<{ track: { id: string; coverImage: { objectKey: string } | null } }>;
+};
+
 function PlaylistsSection({
   playlists,
   className,
 }: {
-  playlists: Array<{ id: string; title: string }>;
+  playlists: ContainingPlaylist[];
   className?: string;
 }) {
   if (playlists.length === 0) return null;
   return (
     <section className={className}>
       <h2 className="heading-section mb-4">In your playlists</h2>
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-1">
         {playlists.map((playlist) => (
           <li key={playlist.id}>
-            <Link to={`/playlists/${playlist.id}`} className="font-medium hover:underline">
-              {playlist.title}
-            </Link>
+            {/* Absolute `to`: the card's default (a bare id) would resolve under /library. */}
+            <PlaylistCard
+              id={playlist.id}
+              variant="list"
+              showPlayButton
+              to={`/playlists/${playlist.id}`}
+              title={playlist.title}
+              description={playlist.description}
+              tracks={playlist.tracks.map((playlistTrack) => playlistTrack.track)}
+              trackCount={playlist._count.tracks}
+              createdAt={new Date(playlist.createdAt).toISOString()}
+              updatedAt={new Date(playlist.updatedAt).toISOString()}
+            />
           </li>
         ))}
       </ul>

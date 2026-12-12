@@ -33,6 +33,7 @@ const player = vi.hoisted(() => ({
   playNextTrack: vi.fn(),
   addToUpNext: vi.fn(),
   addToQueue: vi.fn(),
+  playUserPlaylist: vi.fn(),
   isLoadingNext: false,
 }));
 
@@ -163,7 +164,15 @@ type LoaderData = {
     description: string | null;
     _count: { tracks: number };
   }>;
-  containingPlaylists: Array<{ id: string; title: string }>;
+  containingPlaylists: Array<{
+    id: string;
+    title: string;
+    description: string | null;
+    createdAt: string;
+    updatedAt: string;
+    _count: { tracks: number };
+    tracks: Array<{ track: { id: string; coverImage: { objectKey: string } | null } }>;
+  }>;
   history?: {
     playCount: number;
     lastPlayedAt: string | null;
@@ -251,7 +260,15 @@ function makeData(overrides: Partial<LoaderData> = {}): LoaderData {
   };
 
   const containingPlaylists = overrides.containingPlaylists ?? [
-    { id: "pl-1", title: "Night Drive" },
+    {
+      id: "pl-1",
+      title: "Night Drive",
+      description: null,
+      createdAt: "2024-01-01T00:00:00.000Z",
+      updatedAt: "2024-02-01T00:00:00.000Z",
+      _count: { tracks: 12 },
+      tracks: [{ track: { id: "track-1", coverImage: { objectKey: "covers/track-1.jpg" } } }],
+    },
   ];
   return {
     isInUserLibrary: false,
@@ -332,6 +349,7 @@ beforeEach(() => {
   player.playNextTrack.mockReset();
   player.addToUpNext.mockReset();
   player.addToQueue.mockReset();
+  player.playUserPlaylist.mockReset();
   player.isLoadingNext = false;
   download.downloadAudioFile.mockReset();
   download.isDownloading = false;
@@ -709,10 +727,10 @@ test("shows audio quality, details, lyrics, playlists, and album neighbors", asy
   expect(screen.getByText(/Waiting in the car/)).toBeInTheDocument();
   expect(screen.getByText(/The city is my church/)).toBeInTheDocument();
 
-  expect(rail.getByRole("link", { name: "Night Drive" })).toHaveAttribute(
-    "href",
-    "/playlists/pl-1",
-  );
+  const playlistCard = rail.getByTestId("playlist-card");
+  expect(within(playlistCard).getByRole("heading", { name: "Night Drive" })).toBeInTheDocument();
+  expect(playlistCard).toHaveAttribute("href", "/playlists/pl-1");
+  expect(playlistCard).toHaveTextContent(/12 tracks · Updated/);
   expect(
     screen.getByRole("heading", { name: "More from Hurry Up, We're Dreaming" }),
   ).toBeInTheDocument();
@@ -730,6 +748,32 @@ test("shows audio quality, details, lyrics, playlists, and album neighbors", asy
   expect(screen.queryByRole("menuitem", { name: /Open on/ })).not.toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Play next" }));
   expect(player.playNextTrack).toHaveBeenCalledWith(expect.objectContaining({ id: "track-1" }));
+});
+
+test("In your playlists shows each playlist as a card with cover, count and play", async () => {
+  const user = userEvent.setup();
+  renderTrack();
+
+  // Both copies render in jsdom: the mobile column one and the rail one.
+  const sections = screen
+    .getAllByRole("heading", { name: "In your playlists" })
+    .map((heading) => heading.closest("section")!);
+  expect(sections).toHaveLength(2);
+  expect(sections[0]).toHaveClass("md:hidden");
+  for (const section of sections) {
+    const card = within(section).getByTestId("playlist-card");
+    expect(card).toHaveAttribute("data-variant", "list");
+    expect(card).toHaveAttribute("href", "/playlists/pl-1");
+    expect(within(card).getByRole("heading", { name: "Night Drive" })).toBeInTheDocument();
+    expect(card).toHaveTextContent(/12 tracks · Updated/);
+    expect(within(card).getByRole("button", { name: "Play Night Drive" })).toBeInTheDocument();
+  }
+  expect(screen.queryByRole("link", { name: "Night Drive" })).not.toBeInTheDocument();
+
+  const rail = within(screen.getByRole("complementary", { name: "Track facts" }));
+  await user.click(rail.getByRole("button", { name: "Play Night Drive" }));
+  expect(player.playUserPlaylist).toHaveBeenCalledWith("pl-1");
+  expect(player.playTrack).not.toHaveBeenCalled();
 });
 
 /** Section order inside a column: h2 headings and the File info summary, in DOM order. */
