@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "#app/components/ui/icon.tsx";
 import {
   hideKaraokeLyrics,
@@ -172,8 +172,10 @@ export function KaraokeOverlay({
 
   const shown = Boolean(snapshot) && visible && !hidden;
 
-  // Escape hides the lyrics while they are on screen.
-  useEffect(() => {
+  // Escape hides the lyrics while they are on screen. A layout effect arms the
+  // listener in the same commit that shows the overlay: a passive effect runs a
+  // task later, so an Escape pressed as the lyrics appear could be dropped.
+  useLayoutEffect(() => {
     if (!shown) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
