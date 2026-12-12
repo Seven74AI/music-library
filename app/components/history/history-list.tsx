@@ -100,15 +100,6 @@ export function HistoryList({ entityType, entityId, fieldNames, onRestore }: His
     }
   };
 
-  const formatValue = (value: string | number | null): string => {
-    if (value === null || value === undefined) return "(empty)";
-    if (typeof value === "string" && value.includes("T")) {
-      // Likely a date
-      return new Date(value).toLocaleDateString();
-    }
-    return String(value);
-  };
-
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-8">
@@ -171,7 +162,7 @@ export function HistoryList({ entityType, entityId, fieldNames, onRestore }: His
 
             <div className="mt-3 space-y-1">
               {Object.entries(entry.changes).map(([field, change]) => {
-                const shown = displayedChange(change, entry.labels?.[field], formatValue);
+                const shown = displayedChange(field, change, entry.labels?.[field]);
                 return (
                   <div key={field} className="text-xs">
                     <span className="font-medium">{fieldNames[field] || field}:</span>

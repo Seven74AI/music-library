@@ -112,7 +112,7 @@ describe("POST /api/metadata/tracks/:trackId/edit", () => {
   });
 
   test("rejects invalid releaseDate and originalDate with 400", async () => {
-    for (const releaseDate of ["not-a-date", " "]) {
+    for (const releaseDate of ["not-a-date", " ", "1", "2021-02-31"]) {
       const body = {
         title: "Title",
         artistId: "artist-1",
