@@ -36,9 +36,9 @@ jobs:
       - name: 🛠 Setup Database
         run: npm run migrate:deploy && npx prisma generate --sql
 
-      # `npm run lint` fails on any error and on any warning above the
-      # --max-warnings count in package.json. Lower that count as warnings are
-      # fixed; never raise it.
+      # `npm run lint` fails on any error and on any warning: the lint script in
+      # package.json runs oxlint with --deny-warnings. Fix a new warning in the
+      # code; never bring back a warning allowance.
       - name: 🔬 Lint
         run: npm run lint
         env:

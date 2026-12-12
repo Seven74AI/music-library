@@ -10,6 +10,7 @@ import {
 } from "#app/features/party-room/api.client.ts";
 import { type RoomTransportAction } from "#app/features/party-room/types.ts";
 import { speakerProgressHeartbeatDue } from "#app/features/party-room/speaker-progress-heartbeat.ts";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { generatePlayId } from "./audio-player-format";
 import { isPlaybackSourceReady, type PendingPlaybackSource } from "./audio-player-offline-source";
 
@@ -66,12 +67,13 @@ export function useAudioPlayerRoomSpeakerPositionReports({
   audioSrc: string | undefined;
 }) {
   useEffect(() => {
+    // `audioSrc` re-binds with the player's other media listeners when the source changes.
+    rerunOn(audioSrc);
     const audio = audioRef.current;
     if (!audio || !roomSpeaker?.code || !trackId) return;
     const report = () => reportRoomSpeakerPosition(roomSpeaker, audio, trackId);
     const events = ["playing", "pause", "seeked", "ratechange"] as const;
     for (const name of events) audio.addEventListener(name, report);
-    // `audioSrc` re-binds with the player's other media listeners when the source changes.
     return () => {
       for (const name of events) audio.removeEventListener(name, report);
     };
@@ -157,6 +159,8 @@ export function useAudioPlayerRoomSpeakerPlayback({
   // token and the next URL stays silent. A blocked play() leaves the room
   // paused with one explanation and does not report playback.
   useEffect(() => {
+    // Every room play/pause command bumps the tick, so a repeat of the same state applies again.
+    rerunOn(roomPlaybackTick);
     if (!roomSpeaker) {
       roomPlayKeyRef.current = null;
     }

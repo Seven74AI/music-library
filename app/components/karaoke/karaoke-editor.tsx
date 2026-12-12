@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { Link, useBlocker, useNavigate } from "react-router";
 import {
   AlertDialog,
@@ -39,7 +40,7 @@ import {
 } from "#app/features/track-video/karaoke-lines.ts";
 import { errorMessage, postBody, postForm } from "./karaoke-api.ts";
 import { formatVersionDate, languageName, sourceName, statusLabel } from "./karaoke-format.ts";
-import { KaraokeLineList } from "./karaoke-line-list.tsx";
+import { KaraokeLineList, withPlace } from "./karaoke-line-list.tsx";
 import { KaraokeWaveform, type FlatWord, type TimelineStatus } from "./karaoke-waveform.tsx";
 
 export type KaraokeEditorVersion = {
@@ -264,6 +265,14 @@ export function KaraokeEditor({
   /** Bumped by each new range, so the range watcher restarts even while already playing. */
   const [rangeId, setRangeId] = useState(0);
 
+  const applyPendingSeek = useCallback((audio: HTMLAudioElement) => {
+    const t = pendingSeekRef.current;
+    if (t === null) return;
+    pendingSeekRef.current = null;
+    audio.currentTime = t;
+    syncVideo(videoRef.current, audio, t);
+  }, []);
+
   useLayoutEffect(() => {
     // Any editor mount ends the post-Save handoff, so a place left behind by a
     // navigation that never reached its editor cannot resurface later.
@@ -272,9 +281,8 @@ export function KaraokeEditor({
     window.scrollTo(0, resume.scrollY);
     const audio = audioRef.current;
     if (audio && audio.readyState >= 1) applyPendingSeek(audio);
-    // Mount-only: resume is fixed for this editor instance.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    // Mount-only: `resume` is fixed for this editor instance and `applyPendingSeek` never changes.
+  }, [resume, applyPendingSeek]);
 
   useEffect(() => {
     let cancelled = false;
@@ -424,14 +432,6 @@ export function KaraokeEditor({
     setSelected({ l, w });
     const word = lines[l]?.[w];
     if (word) seek(word.start);
-  }
-
-  function applyPendingSeek(audio: HTMLAudioElement) {
-    const t = pendingSeekRef.current;
-    if (t === null) return;
-    pendingSeekRef.current = null;
-    audio.currentTime = t;
-    syncVideo(videoRef.current, audio, t);
   }
 
   /** Current playback time, preferring a seek still waiting for metadata. */
@@ -647,10 +647,12 @@ export function KaraokeEditor({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, []);
+  }, [keyHandlersRef]);
 
   // After ←/→ from a focused chip, keep focus on the newly selected chip (roving tabindex).
   useEffect(() => {
+    // Runs once the new selection has rendered, so the pressed chip is the selected one.
+    rerunOn(selected);
     if (!focusChipRef.current) return;
     focusChipRef.current = false;
     document.querySelector<HTMLElement>('[data-word-chip][aria-pressed="true"]')?.focus();
@@ -748,6 +750,7 @@ export function KaraokeEditor({
   const checkRangeRef = useRef(checkRange);
   checkRangeRef.current = checkRange;
   useEffect(() => {
+    rerunOn(rangeId);
     if (!playing || !rangeRef.current) return;
     let frame = 0;
     const tick = () => {
@@ -758,7 +761,7 @@ export function KaraokeEditor({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, rangeId]);
+  }, [playing, rangeId, checkRangeRef]);
 
   /** Any seek from the editor (chip, timeline, arrows) ends a Play line range. */
   function seek(t: number) {
@@ -1062,7 +1065,7 @@ export function KaraokeEditor({
               <div data-testid="preview-lines" className="space-y-0.5">
                 {view.visible.map(({ index, state }) => (
                   <p key={index} className={state === "current" ? "font-semibold" : "opacity-60"}>
-                    {lines[index]!.map((w, wi) => (
+                    {withPlace(lines[index]!).map(({ item: w, place: wi }) => (
                       <span
                         key={wi}
                         data-playing={

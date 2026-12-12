@@ -144,14 +144,15 @@ export async function loader({ request }: Route.LoaderArgs) {
       fetchAlbumGroups("/api/curator/duplicates/albums", cookie),
     ]);
 
+    // The payloads were just parsed for this request, so each group is tagged in place.
     const artistGroups: ArtistDuplicateGroup[] = [
-      ...artistsData.exact.map((group) => ({ ...group, matchType: "exact" as const })),
-      ...artistsData.fuzzy.map((group) => ({ ...group, matchType: "fuzzy" as const })),
+      ...artistsData.exact.map((group) => Object.assign(group, { matchType: "exact" as const })),
+      ...artistsData.fuzzy.map((group) => Object.assign(group, { matchType: "fuzzy" as const })),
     ];
 
     const albumGroups: AlbumDuplicateGroup[] = [
-      ...albumsData.exact.map((group) => ({ ...group, matchType: "exact" as const })),
-      ...albumsData.fuzzy.map((group) => ({ ...group, matchType: "fuzzy" as const })),
+      ...albumsData.exact.map((group) => Object.assign(group, { matchType: "exact" as const })),
+      ...albumsData.fuzzy.map((group) => Object.assign(group, { matchType: "fuzzy" as const })),
     ];
 
     return data({

@@ -1422,10 +1422,10 @@ test("Available-as badges link to karaoke, lyrics and the source in the header a
   expect(mobile).toHaveClass("md:hidden");
   expect(badges(mobile)).toEqual(badges(desktop));
   const history = within(main).getByRole("heading", { name: "Your history" }).closest("section")!;
-  const lyricsSection = within(main).getByRole("heading", { name: "Lyrics" }).closest("section")!;
+  const lyricsRegion = within(main).getByRole("heading", { name: "Lyrics" }).closest("section")!;
   expect(history.compareDocumentPosition(mobile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(
-    mobile.compareDocumentPosition(lyricsSection) & Node.DOCUMENT_POSITION_FOLLOWING,
+    mobile.compareDocumentPosition(lyricsRegion) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 
   // Keyboard: Tab walks Karaoke → Lyrics → From YouTube.
@@ -1437,9 +1437,9 @@ test("Available-as badges link to karaoke, lyrics and the source in the header a
 
   // Lyrics moves focus to the Lyrics section.
   await user.click(lyricsLink);
-  expect(lyricsSection).toHaveAttribute("id", "track-lyrics");
-  expect(lyricsSection).toHaveAccessibleName("Lyrics");
-  expect(lyricsSection).toHaveFocus();
+  expect(lyricsRegion).toHaveAttribute("id", "track-lyrics");
+  expect(lyricsRegion).toHaveAccessibleName("Lyrics");
+  expect(lyricsRegion).toHaveFocus();
 });
 
 test("each Available-as badge shows only when true, and the row only when one is", () => {

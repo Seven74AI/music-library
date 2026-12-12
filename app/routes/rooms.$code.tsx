@@ -5,6 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { data, Link, NavLink, Outlet, useLoaderData, useNavigate, useParams } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary.tsx";
 import { formatRoomRole } from "#app/components/party-room/guest-room-live-panel.tsx";
@@ -219,6 +220,7 @@ function LoggedInRoomByCode() {
 
   // Reset attempt when the route code changes
   useEffect(() => {
+    rerunOn(code);
     joinAttemptedForCode.current = null;
   }, [code]);
 

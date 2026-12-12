@@ -92,7 +92,7 @@ export function CuratorNotes({ entityType, entityId, currentUserId }: CuratorNot
     ) {
       setAcceptedKey(requestKey);
     }
-  }, [acceptedKey, notesFetcher, notesFetcher.data, notesFetcher.state, notesUrl, requestKey]);
+  }, [acceptedKey, notesFetcher, notesUrl, requestKey]);
 
   // notesFetcher is a new object on later renders. Only a new successful
   // submission should reload notes and reset the composer.

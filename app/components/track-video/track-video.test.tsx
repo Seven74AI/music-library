@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import {
@@ -172,12 +172,16 @@ function renderPlayer({
     harness.setCurrent = setTrack;
     harness.setPlaying = setPlaying;
     harness.setSheetOpen = setOpen;
-    const context = {
-      ...player,
-      currentTrack: track,
-      isPlaying: playing,
-      audioElementRef,
-    } as unknown as AudioPlayerContextType;
+    const context = useMemo(
+      () =>
+        ({
+          ...player,
+          currentTrack: track,
+          isPlaying: playing,
+          audioElementRef,
+        }) as unknown as AudioPlayerContextType,
+      [track, playing],
+    );
     const chromeProps = track
       ? ({
           track,

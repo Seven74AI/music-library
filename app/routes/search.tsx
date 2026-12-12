@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import {
   data,
   useFetcher,
@@ -169,6 +170,7 @@ export default function SearchPage() {
 
   // Auto-focus the input on every navigation to the search page
   useEffect(() => {
+    rerunOn(location.key);
     requestAnimationFrame(() => {
       inputRef.current?.focus();
     });

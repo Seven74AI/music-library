@@ -2,7 +2,7 @@
  * Party-room search. Album and artist hits open inside this shell.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { CoverArt } from "#app/components/cover-art.tsx";
 import { RoomCatalogTrackRow } from "#app/components/party-room/room-catalog-track-row.tsx";
@@ -55,12 +55,67 @@ export default function GuestSearchTab() {
 
   const returnState: RoomSearchReturnState = { q: query.trim(), type };
 
+  const runSearch = useCallback(
+    async (args: { q: string; type: RoomBrowseType; cursor: string | null; append: boolean }) => {
+      const id = ++requestRef.current;
+      setLoading(true);
+      if (!args.append) setError(null);
+      try {
+        const params = new URLSearchParams({
+          q: args.q,
+          type: args.type,
+          limit: "20",
+        });
+        if (args.cursor) params.set("cursor", args.cursor);
+        const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/search?${params}`, {
+          credentials: "same-origin",
+        });
+        if (id !== requestRef.current) return;
+        if (res.status === 401) {
+          setError("Join the room to search");
+          if (!args.append) setResults([]);
+          setNextCursor(null);
+          return;
+        }
+        if (res.status === 429) {
+          setError("Too many searches — wait a moment");
+          return;
+        }
+        if (!res.ok) {
+          setError("Search failed");
+          return;
+        }
+        const body = (await res.json()) as {
+          results?: SearchResult[];
+          pagination?: { nextCursor?: string | null };
+        };
+        if (id !== requestRef.current) return;
+        const page = body.results ?? [];
+        setResults((prev) => (args.append ? [...prev, ...page] : page));
+        setNextCursor(body.pagination?.nextCursor ?? null);
+        setError(null);
+      } catch {
+        if (id !== requestRef.current) return;
+        setError("Search failed");
+      } finally {
+        if (id === requestRef.current) setLoading(false);
+      }
+    },
+    [code],
+  );
+
+  // `searchParams` is new after every URL write, so depending on the writer would search again
+  // after its own navigation. The effect takes the writer of the render it runs in from a ref.
+  const writeSearchParamsRef = useRef(writeSearchParams);
+  writeSearchParamsRef.current = writeSearchParams;
+
   useEffect(() => {
+    const write = writeSearchParamsRef.current;
     const q = query.trim();
     const delay = immediateRef.current || !q ? 0 : 280;
     immediateRef.current = false;
     const handle = window.setTimeout(() => {
-      writeSearchParams(q, type);
+      write(q, type);
       if (!q) {
         requestRef.current += 1;
         setResults([]);
@@ -75,12 +130,8 @@ export default function GuestSearchTab() {
       window.clearTimeout(handle);
       requestRef.current += 1;
     };
-    // runSearch and writeSearchParams close over the latest `code` and
-    // `searchParams` from this effect's render. The exhaustive-deps rule flags
-    // the component-scoped helpers; `searchParams` is only ever mutated by
-    // writeSearchParams itself, so reading it from the closure is safe.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, type, code]);
+    // `runSearch` changes only with the room `code`; the ref never changes.
+  }, [query, type, runSearch, writeSearchParamsRef]);
 
   function writeSearchParams(q: string, nextType: RoomBrowseType) {
     // Compare against the current URL params and skip the navigation when they
@@ -94,57 +145,6 @@ export default function GuestSearchTab() {
     if (q) params.set("q", q);
     if (nextType !== "all") params.set("type", nextType);
     setSearchParams(params, { replace: true });
-  }
-
-  async function runSearch(args: {
-    q: string;
-    type: RoomBrowseType;
-    cursor: string | null;
-    append: boolean;
-  }) {
-    const id = ++requestRef.current;
-    setLoading(true);
-    if (!args.append) setError(null);
-    try {
-      const params = new URLSearchParams({
-        q: args.q,
-        type: args.type,
-        limit: "20",
-      });
-      if (args.cursor) params.set("cursor", args.cursor);
-      const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/search?${params}`, {
-        credentials: "same-origin",
-      });
-      if (id !== requestRef.current) return;
-      if (res.status === 401) {
-        setError("Join the room to search");
-        if (!args.append) setResults([]);
-        setNextCursor(null);
-        return;
-      }
-      if (res.status === 429) {
-        setError("Too many searches — wait a moment");
-        return;
-      }
-      if (!res.ok) {
-        setError("Search failed");
-        return;
-      }
-      const body = (await res.json()) as {
-        results?: SearchResult[];
-        pagination?: { nextCursor?: string | null };
-      };
-      if (id !== requestRef.current) return;
-      const page = body.results ?? [];
-      setResults((prev) => (args.append ? [...prev, ...page] : page));
-      setNextCursor(body.pagination?.nextCursor ?? null);
-      setError(null);
-    } catch {
-      if (id !== requestRef.current) return;
-      setError("Search failed");
-    } finally {
-      if (id === requestRef.current) setLoading(false);
-    }
   }
 
   return (

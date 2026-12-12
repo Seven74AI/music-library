@@ -17,13 +17,11 @@ test("drops a typed image URL when the entity id changes", async () => {
     const [entityId, setCurrent] = useState("album-a");
     setEntityId = setCurrent;
     return (
-      <>
-        <ImageUploader
-          entityType="album"
-          entityId={entityId}
-          currentImageUrl={entityId === "album-a" ? "images/a.jpg" : "images/b.jpg"}
-        />
-      </>
+      <ImageUploader
+        entityType="album"
+        entityId={entityId}
+        currentImageUrl={entityId === "album-a" ? "images/a.jpg" : "images/b.jpg"}
+      />
     );
   }
 

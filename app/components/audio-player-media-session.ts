@@ -9,6 +9,7 @@ import {
   updateMediaSessionPositionState,
 } from "#app/utils/media-session.client.ts";
 import { toast } from "#app/components/ui/use-toast.ts";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { generatePlayId } from "./audio-player-format";
 import { type HeardSource } from "./audio-player-heard-source";
 
@@ -81,6 +82,8 @@ export function useAudioPlayerMediaSession({
   heardSource = "track",
 }: UseAudioPlayerMediaSessionOptions) {
   useEffect(() => {
+    // Re-binds the handlers when the heard source changes.
+    rerunOn(heardSource);
     if (!isMediaSessionSupported() || !track || !isVisible) return;
 
     navigator.mediaSession.metadata = new MediaMetadata(buildMediaSessionMetadata(track));

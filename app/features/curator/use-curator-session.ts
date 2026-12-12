@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import {
   saveSessionState,
   SESSION_SAVE_DEBOUNCE_MS,
@@ -30,6 +31,8 @@ export function useCuratorFilterSession({
   const filtersKey = JSON.stringify(filters);
 
   useEffect(() => {
+    // `filters` is a new object every render; its serialized form says when it really changed.
+    rerunOn(filtersKey);
     if (!enabled || !active || typeof saveSessionState !== "function") return;
     const timer = window.setTimeout(() => {
       saveSessionState({

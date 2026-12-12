@@ -112,7 +112,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 
   try {
     // Perform split in transaction
-    const result = await prisma.$transaction(async (tx) => {
+    const split = await prisma.$transaction(async (tx) => {
       await assertEditLockInTransaction(tx, "artist", artistId, userId, artistLock);
       for (const { entityId, lock } of trackLocks) {
         await assertEditLockInTransaction(tx, "track", entityId, userId, lock);
@@ -180,10 +180,10 @@ export async function action({ request, params }: Route.ActionArgs) {
     return data({
       success: true,
       newArtist: {
-        id: result.newArtist.id,
-        name: result.newArtist.name,
+        id: split.newArtist.id,
+        name: split.newArtist.name,
       },
-      tracksUpdated: result.tracksUpdated,
+      tracksUpdated: split.tracksUpdated,
     });
   } catch (error) {
     if (error instanceof EditLockTransactionError) {

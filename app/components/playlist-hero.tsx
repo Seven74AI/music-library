@@ -159,6 +159,9 @@ function getGradientFromTitle(title: string): string {
   return colors[index]!;
 }
 
+/** One stable default for every optional handler. */
+const noop = () => {};
+
 export function PlaylistHero({
   title,
   description,
@@ -169,12 +172,12 @@ export function PlaylistHero({
   playlistId,
   visibility,
   onVisibilityChange,
-  onTitleUpdate = () => {},
-  onDescriptionUpdate = () => {},
-  onBulkPlayNext = () => {},
-  onBulkAddToUpNext = () => {},
-  onBulkAddToQueue = () => {},
-  onDelete = () => {},
+  onTitleUpdate = noop,
+  onDescriptionUpdate = noop,
+  onBulkPlayNext = noop,
+  onBulkAddToUpNext = noop,
+  onBulkAddToQueue = noop,
+  onDelete = noop,
   isUpdating = false,
   className,
 }: PlaylistHeroProps) {

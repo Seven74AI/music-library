@@ -215,9 +215,11 @@ export default function PlaylistsIndexRoute({
   }, [fetcher.data, sort, direction, q]);
 
   // Keep the search box in sync with the URL (e.g. back/forward navigation).
-  useEffect(() => {
+  const [syncedQuery, setSyncedQuery] = useState(q);
+  if (syncedQuery !== q) {
+    setSyncedQuery(q);
     setSearchInput(q);
-  }, [q]);
+  }
 
   useEffect(
     () => () => {

@@ -37,6 +37,7 @@
         "allow": [
           "_count",
           "_max",
+          "_sum",
           "_all",
           "_actionTypes",
           "_counter",
@@ -47,7 +48,12 @@
           "__dirname",
           "__filename",
           "__SW_MANIFEST",
-          "__reactRouterHdrActive"
+          "__reactRouterHdrActive",
+          "_replay",
+          "__inProcessJobStoppers",
+          "__drainInProcessJobStoppers",
+          "__resetSuspendedPersonalPlayerForTests",
+          "__blockedOnce"
         ],
         "allowFunctionParams": true
       }

@@ -6,7 +6,7 @@ import { ip as ipAddress } from "address";
 import closeWithGrace from "close-with-grace";
 import compression from "compression";
 import express from "express";
-import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import getPort, { portNumbers } from "get-port";
 import morgan from "morgan";
 import { type ServerBuild } from "react-router";

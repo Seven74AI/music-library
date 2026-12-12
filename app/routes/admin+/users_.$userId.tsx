@@ -408,8 +408,11 @@ export default function AdminUserDetailRoute({ loaderData, actionData }: Route.C
                 </TableCell>
               </TableRow>
             ) : (
-              user.sessions.map((session, index) => (
-                <TableRow key={`${session.createdAt}-${index}`}>
+              // Session ids stay on the server; the three timestamps together identify a row.
+              user.sessions.map((session) => (
+                <TableRow
+                  key={`${session.createdAt}|${session.updatedAt}|${session.expirationDate}`}
+                >
                   <TableCell>{new Date(session.createdAt).toLocaleString()}</TableCell>
                   <TableCell>{new Date(session.updatedAt).toLocaleString()}</TableCell>
                   <TableCell>{new Date(session.expirationDate).toLocaleString()}</TableCell>

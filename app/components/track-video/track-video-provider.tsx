@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { useAudioPlayer } from "#app/components/audio-player-context";
 import {
   type ExternalMasterSession,
@@ -445,6 +446,8 @@ export function TrackVideoProvider({ children }: { children: React.ReactNode }) 
   // ── Placement: the element sits in the top surface's slot while the session shows the current
   // track; covered surfaces show their poster. It is moved, never recreated (I-10).
   useLayoutEffect(() => {
+    // The slots live in a ref; `slotsVersion` changes when one is registered or removed.
+    rerunOn(slotsVersion);
     const video = videoRef.current;
     const showing =
       video &&
@@ -679,6 +682,7 @@ export function TrackVideoProvider({ children }: { children: React.ReactNode }) 
 
   // An announcement belongs to the switch that made it.
   useEffect(() => {
+    rerunOn(activeSurface);
     setAnnouncement("");
   }, [activeSurface]);
 

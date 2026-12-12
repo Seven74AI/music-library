@@ -16,7 +16,7 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useState, useEffect, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "#app/components/ui/button.tsx";
 import { Checkbox } from "#app/components/ui/checkbox.tsx";
 import {
@@ -247,6 +247,12 @@ export function SortableTrackList({
   allowReorder = true,
 }: SortableTrackListProps) {
   const [items, setItems] = useState(tracks);
+  // Update local state when tracks prop changes
+  const [syncedTracks, setSyncedTracks] = useState(tracks);
+  if (syncedTracks !== tracks) {
+    setSyncedTracks(tracks);
+    setItems(tracks);
+  }
   const [selectedTracks, setSelectedTracks] = useState<Set<string>>(new Set());
   const [showSelection, setShowSelection] = useState(false);
   const [appliedPlaylistId, setAppliedPlaylistId] = useState(playlistId);
@@ -352,11 +358,6 @@ export function SortableTrackList({
       setSelectedTracks(new Set());
     }
   }
-
-  // Update local state when tracks prop changes
-  useEffect(() => {
-    setItems(tracks);
-  }, [tracks]);
 
   return (
     <div className={cn("space-y-4", className)} role="region" aria-label="Playlist tracks">

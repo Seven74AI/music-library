@@ -43,6 +43,8 @@ export function ActivityFeed({
   reloadToken?: number;
 }) {
   const fetcher = useFetcher<ActivityResult>();
+  // The fetcher is a new object after each load; `load` itself keeps its identity.
+  const { load } = fetcher;
   const [now, setNow] = useState(() => new Date());
   const data = fetcher.data ?? initial;
   const skipInitialLoad = useRef(Boolean(initial));
@@ -52,10 +54,8 @@ export function ActivityFeed({
       skipInitialLoad.current = false;
       return;
     }
-    void fetcher.load(url);
-    // fetcher identity changes after each load; depend on the URL only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
+    void load(url);
+  }, [url, load]);
 
   useEffect(() => {
     if (data) onLoaded?.(data);
@@ -63,19 +63,17 @@ export function ActivityFeed({
 
   useEffect(() => {
     if (!reloadToken) return;
-    void fetcher.load(url);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reloadToken, url]);
+    void load(url);
+  }, [reloadToken, url, load]);
 
   useEffect(() => {
     if (!poll) return;
     const id = window.setInterval(() => {
       setNow(new Date());
-      void fetcher.load(url);
+      void load(url);
     }, POLL_MS);
     return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, poll]);
+  }, [url, poll, load]);
 
   if (!data) {
     return (

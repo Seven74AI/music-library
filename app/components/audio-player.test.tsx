@@ -2586,10 +2586,9 @@ function stubMediaSession() {
       setPositionState: vi.fn(),
     },
   });
-  class MediaMetadata {
-    constructor(init: Record<string, unknown>) {
-      Object.assign(this, init);
-    }
+  // Called with `new`: the instance is `this`.
+  function MediaMetadata(this: object, init: Record<string, unknown>) {
+    Object.assign(this, init);
   }
   vi.stubGlobal("MediaMetadata", MediaMetadata);
   return handlers;

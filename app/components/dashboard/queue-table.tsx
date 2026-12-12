@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import { Link, useFetcher } from "react-router";
 import { Badge } from "#app/components/ui/badge.tsx";
 import { Button } from "#app/components/ui/button.tsx";
@@ -87,6 +88,8 @@ function queueUrl(filters: { status: string; entityType: string; source: string;
 
 export function QueueTable() {
   const queueFetcher = useFetcher<QueueResponse>();
+  // The fetcher is a new object after each load; `load` itself keeps its identity.
+  const { load: loadQueue } = queueFetcher;
   const actionFetcher = useFetcher<QueueActionResult>();
   const [status, setStatus] = useState("open");
   const [entityType, setEntityType] = useState("all");
@@ -118,9 +121,10 @@ export function QueueTable() {
   });
 
   useEffect(() => {
-    void queueFetcher.load(url);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, reloadKey]);
+    // An action on a row bumps `reloadKey` to fetch the same URL again.
+    rerunOn(reloadKey);
+    void loadQueue(url);
+  }, [url, reloadKey, loadQueue]);
 
   const lastAction = useRef<unknown>(null);
   const pendingMove = useRef<QueueMove | null>(null);

@@ -164,9 +164,9 @@ describe("ServicePlaylistTrack keyed by playlistItem.id", () => {
     await sync([item("pi-1", "vid-a"), item("pi-2", "vid-a")]);
     const base = createYouTubeTrackSyncProcessor();
     const flaky = Object.create(base) as TrackSyncProcessor;
-    flaky.transformPlaylistItem = (it, serviceId, artistId) => {
+    flaky.transformPlaylistItem = (it, forServiceId, artistId) => {
       if (it.id === "pi-2") throw new Error("boom");
-      return base.transformPlaylistItem(it, serviceId, artistId);
+      return base.transformPlaylistItem(it, forServiceId, artistId);
     };
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const { rows, surplus } = await sync([item("pi-1", "vid-a"), item("pi-2", "vid-a")], flaky);

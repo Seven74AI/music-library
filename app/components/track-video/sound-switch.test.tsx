@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import {
@@ -180,29 +180,36 @@ function renderApp({
       setHeardSource("track");
       claim?.onRevoked?.();
     };
-    const claimExternalMaster = (claim: ExternalMasterClaim): ExternalMasterSession | null => {
-      if (seam.refuse) return null;
-      seam.claims.push(claim);
-      // The player unmutes the handle and, for a standalone watch, plays it (I-4).
-      claim.handle.setVolume(1, false);
-      if (claim.kind === "standalone") void claim.handle.play();
-      setHeardSource("video");
-      const session = {
-        notify: vi.fn(),
-        release: vi.fn(() => setHeardSource("track")),
-      };
-      seam.sessions.push(session);
-      return session;
-    };
-    const context = {
-      ...player,
-      currentTrack: current,
-      isPlaying: true,
-      audioElementRef,
-      heardSource,
-      claimExternalMaster,
-      roomSpeaker: null,
-    } as unknown as AudioPlayerContextType;
+    const claimExternalMaster = useCallback(
+      (claim: ExternalMasterClaim): ExternalMasterSession | null => {
+        if (seam.refuse) return null;
+        seam.claims.push(claim);
+        // The player unmutes the handle and, for a standalone watch, plays it (I-4).
+        claim.handle.setVolume(1, false);
+        if (claim.kind === "standalone") void claim.handle.play();
+        setHeardSource("video");
+        const session = {
+          notify: vi.fn(),
+          release: vi.fn(() => setHeardSource("track")),
+        };
+        seam.sessions.push(session);
+        return session;
+      },
+      [],
+    );
+    const context = useMemo(
+      () =>
+        ({
+          ...player,
+          currentTrack: current,
+          isPlaying: true,
+          audioElementRef,
+          heardSource,
+          claimExternalMaster,
+          roomSpeaker: null,
+        }) as unknown as AudioPlayerContextType,
+      [heardSource, claimExternalMaster],
+    );
     const chromeProps = current
       ? ({
           track: current,

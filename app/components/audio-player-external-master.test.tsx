@@ -298,14 +298,10 @@ beforeEach(() => {
       setPositionState,
     },
   });
-  vi.stubGlobal(
-    "MediaMetadata",
-    class {
-      constructor(init: object) {
-        Object.assign(this, init);
-      }
-    },
-  );
+  // Called with `new`: the instance is `this`.
+  vi.stubGlobal("MediaMetadata", function (this: object, init: object) {
+    Object.assign(this, init);
+  });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {

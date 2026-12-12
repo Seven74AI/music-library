@@ -13,6 +13,7 @@ import {
 import { chunkArray } from "#app/utils/chunk-array";
 import {
   googleClientErrorCauseMessage,
+  googleClientFailure,
   logGoogleApiError,
 } from "#app/utils/google-api-error-logger.server.ts";
 import {
@@ -99,7 +100,7 @@ export class YouTubeService {
     } catch (error) {
       logGoogleApiError("Error fetching YouTube user info", error);
       const cause = googleClientErrorCauseMessage(error);
-      throw new Error(`Failed to fetch YouTube user information: ${cause}`, { cause });
+      throw googleClientFailure(`Failed to fetch YouTube user information: ${cause}`, error);
     }
   }
 
@@ -294,9 +295,7 @@ export class YouTubeService {
       return existingIds;
     } catch (error) {
       logGoogleApiError("Error checking YouTube video existence", error);
-      throw new Error("Failed to check YouTube video existence", {
-        cause: googleClientErrorCauseMessage(error),
-      });
+      throw googleClientFailure("Failed to check YouTube video existence", error);
     }
   }
 

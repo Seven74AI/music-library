@@ -80,6 +80,7 @@ import { useOnlineStatus } from "#app/hooks/use-online-status.ts";
 import { type FullTrack, type QueueTrack } from "#app/types/frontend/shared";
 import { isPlayableTrack } from "#app/utils/playable-track";
 import { type PlaylistTrackSortOption } from "#app/utils/playlist-track-sort.ts";
+import { rerunOn } from "#app/utils/rerun-on.ts";
 import {
   DEFAULT_LIBRARY_SORT,
   type LibrarySortOption,
@@ -315,19 +316,19 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
   navigationStateRef.current = navigationState;
 
   const playlist = useMemo(() => {
-    void cacheVersion;
+    rerunOn(cacheVersion);
     return resolveFullTracks(playbackCacheRef.current, buildFlatQueueView(navigationState));
-  }, [navigationState, cacheVersion]);
+  }, [navigationState, cacheVersion, playbackCacheRef]);
 
   const upNextView = useMemo(() => {
-    void cacheVersion;
+    rerunOn(cacheVersion);
     return resolveFullTracks(playbackCacheRef.current, upNext);
-  }, [upNext, cacheVersion]);
+  }, [upNext, cacheVersion, playbackCacheRef]);
 
   const audibleIsSpineHead = currentTrack !== null && audibleSourceZone === "spine";
 
   const spineView = useMemo(() => {
-    void cacheVersion;
+    rerunOn(cacheVersion);
     return resolveFullTracks(
       playbackCacheRef.current,
       getQueueSpineDisplayTracks(
@@ -336,7 +337,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         currentTrack === null || audibleIsSpineHead,
       ),
     );
-  }, [navigationState, cacheVersion, currentTrack, audibleIsSpineHead]);
+  }, [navigationState, cacheVersion, currentTrack, audibleIsSpineHead, playbackCacheRef]);
 
   const currentIndex = useMemo(() => {
     if (!currentTrack) return -1;
@@ -411,7 +412,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     }
     pendingHydrationIdsRef.current.clear();
     displayHydrationFetchedIdsRef.current.clear();
-  }, []);
+  }, [playbackCacheRef]);
 
   const commitNavigation = useCallback(
     (
@@ -495,10 +496,13 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     [resetQueueState],
   );
 
-  const rememberTrack = useCallback((track: Track) => {
-    playbackCacheRef.current.set(track);
-    setCacheVersion((version) => version + 1);
-  }, []);
+  const rememberTrack = useCallback(
+    (track: Track) => {
+      playbackCacheRef.current.set(track);
+      setCacheVersion((version) => version + 1);
+    },
+    [playbackCacheRef],
+  );
 
   /** Build a play order for a fresh spine, honouring the current shuffle seed. */
   const buildShuffledOrder = useCallback(
@@ -513,7 +517,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       await playbackCacheRef.current.hydrateMissing(ids);
       setCacheVersion((version) => version + 1);
     },
-    [navigationState],
+    [navigationState, playbackCacheRef],
   );
 
   const isCatalogDisplayHydrationComplete = useCallback((track: FullTrack) => {
@@ -578,7 +582,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         })();
       }, 300);
     },
-    [isCatalogDisplayHydrationComplete],
+    [isCatalogDisplayHydrationComplete, playbackCacheRef],
   );
 
   const fetchOfflineTracks = useCallback(async (context: PlaylistContext): Promise<Track[]> => {
@@ -603,7 +607,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       const tracks = offlineTracks.map(queueTrackFromFullTrack);
       return { tracks, total: tracks.length };
     },
-    [fetchOfflineTracks],
+    [fetchOfflineTracks, playbackCacheRef],
   );
 
   const loadSpineForContext = useCallback(
@@ -645,7 +649,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         if (fetchEpoch !== playlistFetchEpochRef.current) return false;
 
         let spineTracks = loadedSpine.tracks;
-        let spineTotal = loadedSpine.total;
+        let loadedSpineTotal = loadedSpine.total;
         const buildOwnedSingleTrackSpine = async (): Promise<{
           spineTracks: QueueTrack[];
           spineTotal: number;
@@ -664,7 +668,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
           const single = await buildOwnedSingleTrackSpine();
           if (!single) return false;
           spineTracks = single.spineTracks;
-          spineTotal = single.spineTotal;
+          loadedSpineTotal = single.spineTotal;
         }
 
         let order = buildShuffledOrder(spineTracks.length);
@@ -686,7 +690,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
           const single = await buildOwnedSingleTrackSpine();
           if (!single) return false;
           spineTracks = single.spineTracks;
-          spineTotal = single.spineTotal;
+          loadedSpineTotal = single.spineTotal;
           order = buildShuffledOrder(spineTracks.length);
           resolvedPosition = 0;
         }
@@ -711,7 +715,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
             {
               navigation: navigationAfterSpine,
               track,
-              spineTotal,
+              spineTotal: loadedSpineTotal,
               upNextPlayNextCount: 0,
               playContext: context,
               isPlayerVisible: true,
@@ -785,7 +789,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
 
       return fullTrack;
     },
-    [hydrateAround],
+    [hydrateAround, playbackCacheRef],
   );
 
   const playResolvedTrack = useCallback(
@@ -900,7 +904,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
           : commitEffects({ armAutoplay: true, bumpPlaybackToken: true }),
       );
     },
-    [commitNavigation, hydrateAround, resolvePlayableTrack],
+    [commitNavigation, hydrateAround, resolvePlayableTrack, playbackCacheRef],
   );
 
   const playTrack = useCallback(
@@ -987,7 +991,14 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         setIsLoadingNext(false);
       }
     },
-    [buildShuffledOrder, commitNavigation, hydrateAround, noteUserQueueMutation, playContext],
+    [
+      buildShuffledOrder,
+      commitNavigation,
+      hydrateAround,
+      noteUserQueueMutation,
+      playContext,
+      playbackCacheRef,
+    ],
   );
 
   const playContextSpine = useCallback(
@@ -1053,6 +1064,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       loadSpineForContext,
       noteUserQueueMutation,
       playContext,
+      playbackCacheRef,
     ],
   );
 
@@ -1671,10 +1683,15 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
   // personal URL prefetch both hit `/resources/audio/:id`, which 403s when the
   // speaker's user has no personal grant for a catalog track. Stay skipped
   // through the handoff while personal PlayerState persistence is suspended.
-  const skipPersonalAudioFetch = () =>
-    roomSpeakerRef.current !== null || persistenceSuspendedRef.current;
+  const skipPersonalAudioFetch = useCallback(
+    () => roomSpeakerRef.current !== null || persistenceSuspendedRef.current,
+    [],
+  );
 
   useEffect(() => {
+    // The skip below reads refs. `persistEpoch` and `roomSpeaker` are the state changes that
+    // say those refs moved.
+    rerunOn(persistEpoch, roomSpeaker);
     if (!isPlayerVisible || !currentTrackId || isOfflineEnvironment()) return;
     if (skipPersonalAudioFetch()) return;
     if (!isQueueCacheEnabled(userId ?? "")) return;
@@ -1709,7 +1726,9 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     navigationState,
     persistEpoch,
     roomSpeaker,
+    skipPersonalAudioFetch,
     userId,
+    playbackCacheRef,
   ]);
 
   const restoreQueueFromServerRef = useRef<((saved: PlayerStateData) => Promise<void>) | null>(
@@ -1725,7 +1744,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     if (evicted.length === 0) return;
     clearDisplayHydrationLatch(evicted);
     setCacheVersion((version) => version + 1);
-  }, [clearDisplayHydrationLatch]);
+  }, [clearDisplayHydrationLatch, playbackCacheRef]);
 
   const resumePersonalPersistence = useCallback(() => {
     // Leave persistence suspended until the personal snapshot is applied.
@@ -1800,7 +1819,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         }
       }
     },
-    [clearDisplayHydrationLatch, closePlayer, releasePersonalPersistence, userId],
+    [clearDisplayHydrationLatch, closePlayer, releasePersonalPersistence, userId, playbackCacheRef],
   );
 
   const syncRoomSpeakerQueue = useCallback(
@@ -1860,7 +1879,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       setCurrentTrack(options.nowPlaying);
       setIsPlayerVisible(true);
     },
-    [],
+    [playbackCacheRef],
   );
 
   const playRoomSpeakerTrack = useCallback(
@@ -2027,6 +2046,9 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
   // page is hidden and background fetches are throttled, so resolving the URL
   // at transition time is what makes the next track stall/silent.
   useEffect(() => {
+    // The skip below reads refs. `persistEpoch` and `roomSpeaker` are the state changes that
+    // say those refs moved.
+    rerunOn(persistEpoch, roomSpeaker);
     if (!currentTrackId || isOfflineEnvironment()) return;
     if (skipPersonalAudioFetch()) return;
     const nextTarget = resolveNextTrack(navigationState);
@@ -2035,7 +2057,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     if (nextQueueTrack) {
       prefetchPlaybackAudioUrl(nextQueueTrack.id);
     }
-  }, [currentTrackId, navigationState, persistEpoch, roomSpeaker]);
+  }, [currentTrackId, navigationState, persistEpoch, roomSpeaker, skipPersonalAudioFetch]);
 
   // Rebuild the restored queue from a saved `PlayerState`: re-derive the spine
   // from the play context, replay Up Next + position on top, and leave the
@@ -2174,7 +2196,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         setIsPlayerVisible(true);
       }
     },
-    [loadSpineForContext],
+    [loadSpineForContext, playbackCacheRef],
   );
 
   restoreQueueFromServerRef.current = restoreQueueFromServer;
@@ -2184,88 +2206,91 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
   // for offline playback. The spine is intentionally NOT re-derived (no network
   // round-trips); it backfills via a full online restore once the network
   // returns. A client-side spine snapshot is never cached.
-  const restoreQueueOffline = useCallback(async (restoreUserId: string) => {
-    const epoch = restoreEpochRef.current;
-    const cachedRead = readCachedPlayerStateWithMeta(restoreUserId);
-    if (!cachedRead) return;
-    const { saved, zoneUnknown } = cachedRead;
-    if (
-      userMutatedQueueRef.current ||
-      roomSpeakerRef.current !== null ||
-      (persistenceSuspendedRef.current && !allowRestoreWhileSuspendedRef.current) ||
-      epoch !== restoreEpochRef.current
-    ) {
-      return;
-    }
-
-    const storage = getOfflineStorage();
-    const downloaded = await storage.listDownloaded();
-    if (
-      userMutatedQueueRef.current ||
-      roomSpeakerRef.current !== null ||
-      (persistenceSuspendedRef.current && !allowRestoreWhileSuspendedRef.current) ||
-      epoch !== restoreEpochRef.current
-    ) {
-      return;
-    }
-    const byId = new Map(downloaded.map((summary) => [summary.trackId, summary]));
-
-    const toFullTrack = (id: string): FullTrack | null => {
-      const summary = byId.get(id);
-      return summary ? offlineSummaryToFullTrack(summary) : null;
-    };
-
-    const currentFullTrack = saved.currentTrackId ? toFullTrack(saved.currentTrackId) : null;
-    const resolvedUpNext = saved.upNextIds
-      .map(toFullTrack)
-      .filter((track): track is FullTrack => track !== null);
-
-    const restoredPlayNextCount = clampUpNextPlayNextCountOnRestore(
-      saved.upNextIds,
-      resolvedUpNext.map((track) => track.id),
-      saved.upNextPlayNextCount,
-    );
-
-    for (const track of [currentFullTrack, ...resolvedUpNext]) {
-      if (track) playbackCacheRef.current.set(track);
-    }
-
-    // Online restore already applied the full queue (or persist is unlocked
-    // after a successful fetch). Applying now would drop undownloaded Up Next
-    // ids and wipe the backfilled spine.
-    if (onlineRestoreAppliedRef.current || onlineRestoreDoneRef.current) return;
-
-    setCacheVersion((version) => version + 1);
-
-    setPlayContext(playlistContextFromJson(saved.playContext));
-    setLoopMode(saved.loopMode);
-    setShuffleSeed(saved.shuffleSeed);
-    setUpNext(resolvedUpNext.map(queueTrackFromFullTrack));
-    setUpNextPlayNextCount(restoredPlayNextCount);
-    upNextPlayNextCountRef.current = restoredPlayNextCount;
-    // No spine offline — leave it empty and backfill on reconnect.
-    setSpine([]);
-    setSpineTotal(0);
-    setSpineOrder([]);
-    setSpinePosition(saved.spinePosition);
-
-    if (currentFullTrack && isPlayableTrack(currentFullTrack)) {
-      if (zoneUnknown) {
-        audibleSourceZoneRef.current = null;
-        setAudibleSourceZone(null);
-      } else {
-        audibleSourceZoneRef.current = saved.audibleSourceZone;
-        setAudibleSourceZone(saved.audibleSourceZone);
+  const restoreQueueOffline = useCallback(
+    async (restoreUserId: string) => {
+      const epoch = restoreEpochRef.current;
+      const cachedRead = readCachedPlayerStateWithMeta(restoreUserId);
+      if (!cachedRead) return;
+      const { saved, zoneUnknown } = cachedRead;
+      if (
+        userMutatedQueueRef.current ||
+        roomSpeakerRef.current !== null ||
+        (persistenceSuspendedRef.current && !allowRestoreWhileSuspendedRef.current) ||
+        epoch !== restoreEpochRef.current
+      ) {
+        return;
       }
-      setCurrentTrack(currentFullTrack);
-    }
 
-    // Restore-and-wait: show the player paused, never auto-play.
-    wantsAutoPlayRef.current = false;
-    if (currentFullTrack || resolvedUpNext.length > 0) {
-      setIsPlayerVisible(true);
-    }
-  }, []);
+      const storage = getOfflineStorage();
+      const downloaded = await storage.listDownloaded();
+      if (
+        userMutatedQueueRef.current ||
+        roomSpeakerRef.current !== null ||
+        (persistenceSuspendedRef.current && !allowRestoreWhileSuspendedRef.current) ||
+        epoch !== restoreEpochRef.current
+      ) {
+        return;
+      }
+      const byId = new Map(downloaded.map((summary) => [summary.trackId, summary]));
+
+      const toFullTrack = (id: string): FullTrack | null => {
+        const summary = byId.get(id);
+        return summary ? offlineSummaryToFullTrack(summary) : null;
+      };
+
+      const currentFullTrack = saved.currentTrackId ? toFullTrack(saved.currentTrackId) : null;
+      const resolvedUpNext = saved.upNextIds
+        .map(toFullTrack)
+        .filter((track): track is FullTrack => track !== null);
+
+      const restoredPlayNextCount = clampUpNextPlayNextCountOnRestore(
+        saved.upNextIds,
+        resolvedUpNext.map((track) => track.id),
+        saved.upNextPlayNextCount,
+      );
+
+      for (const track of [currentFullTrack, ...resolvedUpNext]) {
+        if (track) playbackCacheRef.current.set(track);
+      }
+
+      // Online restore already applied the full queue (or persist is unlocked
+      // after a successful fetch). Applying now would drop undownloaded Up Next
+      // ids and wipe the backfilled spine.
+      if (onlineRestoreAppliedRef.current || onlineRestoreDoneRef.current) return;
+
+      setCacheVersion((version) => version + 1);
+
+      setPlayContext(playlistContextFromJson(saved.playContext));
+      setLoopMode(saved.loopMode);
+      setShuffleSeed(saved.shuffleSeed);
+      setUpNext(resolvedUpNext.map(queueTrackFromFullTrack));
+      setUpNextPlayNextCount(restoredPlayNextCount);
+      upNextPlayNextCountRef.current = restoredPlayNextCount;
+      // No spine offline — leave it empty and backfill on reconnect.
+      setSpine([]);
+      setSpineTotal(0);
+      setSpineOrder([]);
+      setSpinePosition(saved.spinePosition);
+
+      if (currentFullTrack && isPlayableTrack(currentFullTrack)) {
+        if (zoneUnknown) {
+          audibleSourceZoneRef.current = null;
+          setAudibleSourceZone(null);
+        } else {
+          audibleSourceZoneRef.current = saved.audibleSourceZone;
+          setAudibleSourceZone(saved.audibleSourceZone);
+        }
+        setCurrentTrack(currentFullTrack);
+      }
+
+      // Restore-and-wait: show the player paused, never auto-play.
+      wantsAutoPlayRef.current = false;
+      if (currentFullTrack || resolvedUpNext.length > 0) {
+        setIsPlayerVisible(true);
+      }
+    },
+    [playbackCacheRef],
+  );
 
   // Migrated rows may omit zone; persisted spine rows may carry a stale index
   // after the spine re-derives. Re-anchor from currentTrackId before debounced
@@ -2299,7 +2324,6 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     spine.length,
     spineOrder,
     upNext,
-    loopMode,
     spinePosition,
     navigationState,
   ]);
@@ -2336,6 +2360,20 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
   // can never overwrite the saved row. A user-started queue may persist even
   // when the online restore GET failed — otherwise the session is silently lost.
   useEffect(() => {
+    // Everything below reads refs. These are the state changes that say the mirror, the
+    // suspension or the restore gate moved, so each one restarts the debounce.
+    rerunOn(
+      playContext,
+      currentTrack?.id,
+      upNext,
+      shuffleSeed,
+      loopMode,
+      spinePosition,
+      audibleSourceZone,
+      upNextPlayNextCount,
+      persistEpoch,
+      roomSpeaker,
+    );
     if (
       !userId ||
       persistenceSuspendedRef.current ||

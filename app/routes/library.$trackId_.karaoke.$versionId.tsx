@@ -59,7 +59,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
 export default function KaraokeEditorRoute({ loaderData }: Route.ComponentProps) {
   const { track, version, versions, currentVersionId, editLocked } = loaderData;
-  const revalidator = useRevalidator();
+  const { revalidate } = useRevalidator();
   const generating =
     version.jobStatus !== null &&
     version.jobStatus !== "completed" &&
@@ -68,10 +68,9 @@ export default function KaraokeEditorRoute({ loaderData }: Route.ComponentProps)
   // Poll while the generation job is running so the page updates itself.
   useEffect(() => {
     if (!generating) return;
-    const timer = setInterval(() => void revalidator.revalidate(), 5000);
+    const timer = setInterval(() => void revalidate(), 5000);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- revalidator identity changes every render
-  }, [generating]);
+  }, [generating, revalidate]);
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4">
