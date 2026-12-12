@@ -209,7 +209,7 @@ jobs:
         run: npm run build
 
       - name: 📦 Check bundle size budget
-        run: bash scripts/check-bundle-size.sh 600 800 40
+        run: bash scripts/check-bundle-size.sh 600 800
         env:
           MOCKS: true
 
