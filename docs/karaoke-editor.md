@@ -115,7 +115,8 @@ Top to bottom, in one column; the page scrolls on `window`:
   - **Line**:
     - **⏎ Break line** breaks the line before this word (disabled on the first word).
     - **↑ To previous line** moves the word, with every word before it in its line, to the end of the previous line; **↓ To next line** moves the word, with every word after it, to the start of the next line (the next line may be an empty one). Any word can move; reading order never changes. A line the move empties is removed. The moved word stays selected. ↑ is disabled on the first line, ↓ on the last.
-- After an edit that changes the shape of the lines, the selection is kept only if the same slot still holds a word with the same start; otherwise it clears. Adding and moving a word select that word instead.
+    - **Shift line** `− 50 ms` / `+ 50 ms` moves every word of the selected word's line 50 ms earlier / later; **Shift from here to the end** `− 50 ms` / `+ 50 ms` moves the selected word and every later word of the song (later lines too). Each moved word keeps its length; other words never change. The shift is reduced to what fits, so timings stay valid: no start goes below 0 or before the previous word's start (across lines, skipping empty lines), and Shift line never moves the line's last start past the next word's start (ends may overlap a neighbour, as validation allows). A press with no room does nothing. The selected word stays selected, so presses can repeat. Accessible names `Shift line earlier 1.2` / `Shift line later 1.2` / `Shift to end earlier 1.2` / `Shift to end later 1.2`; tooltips "Move every word of this line 50 ms earlier/later", "Move this word and every later word 50 ms earlier/later". No keyboard shortcut.
+- After an edit that changes the shape of the lines, the selection is kept only if the same slot still holds a word with the same start; otherwise it clears. Adding and moving a word select that word instead; **Shift line** and **Shift from here to the end** keep the selected word selected.
 
 ## Editing lines
 
@@ -128,8 +129,8 @@ Top to bottom, in one column; the page scrolls on `window`:
 
 ## Undo and redo
 
-- Every edit to Lines — chip editor buttons (including adding a word with its text), Word text, Start/End inputs, line **Join**/**×**, **Add first word**, timeline drags and keyboard timing — is recorded as a whole-`lines` snapshot. **Undo** / **Redo** (toolbar, or `Ctrl/⌘+Z` and `Ctrl/⌘+Shift+Z` / `Ctrl+Y`) step back and forward one edit at a time. Any new edit clears the redo list.
-- One step per action: a drag is one step; consecutive typing in the same Word input is one step; each S/E/`[`/`]`/`{`/`}` key press that changes a timing is one step (a press clamped to no change records nothing).
+- Every edit to Lines — chip editor buttons (including adding a word with its text, and Shift line / Shift from here to the end), Word text, Start/End inputs, line **Join**/**×**, **Add first word**, timeline drags and keyboard timing — is recorded as a whole-`lines` snapshot. **Undo** / **Redo** (toolbar, or `Ctrl/⌘+Z` and `Ctrl/⌘+Shift+Z` / `Ctrl+Y`) step back and forward one edit at a time. Any new edit clears the redo list.
+- One step per action: a drag is one step; consecutive typing in the same Word input is one step; each S/E/`[`/`]`/`{`/`}` key press that changes a timing is one step; each Shift line / Shift from here to the end press is one step, however many words it moves (a press clamped to no change records nothing).
 - Up to 200 steps are kept; older ones are dropped. Undo and Redo are disabled when there is nothing to undo/redo (and while an action is running).
 - Undo/redo keep the selection by the same rule as an edit (same slot, same start); otherwise it clears.
 - Undoing back to the loaded lines means **no unsaved edits** again (Mark ready re-enables, no leave prompt).

@@ -13,6 +13,8 @@ import {
   setWordEndAt,
   setWordStartAt,
   setWordTime,
+  shiftLine,
+  shiftToEnd,
   splitLine,
 } from "./karaoke-edit.ts";
 import {
@@ -176,6 +178,8 @@ describe("karaoke-edit", () => {
     moveWordToLine(input, 0, 1, "next");
     moveWordToLine(input, 1, 0, "prev");
     joinWithNextLine(input, 0);
+    shiftLine(input, 0, 0.05);
+    shiftToEnd(input, 0, 1, -0.05);
     expect(input).toEqual(base());
   });
 
@@ -226,5 +230,81 @@ describe("karaoke-edit", () => {
     expect(nudgeWordClamped(input, 0, 1, "start", 1)[0]![1]!.start).toBe(2);
     expect(nudgeWordClamped(input, 0, 1, "end", 0.05)).toBe(input); // "world" starts at 2
     expect(validateKaraokeLines(nudgeWordClamped(input, 1, 0, "start", -5)).success).toBe(true);
+  });
+
+  test("shiftLine moves a whole line keeping lengths, clamped between its neighbours", () => {
+    const w = (word: string, start: number, end: number) => ({ word, start, end });
+    const valid = (lines: KaraokeLines) => expect(validateKaraokeLines(lines).success).toBe(true);
+    const song = (): KaraokeLines => [
+      [w("a", 1, 1.5)],
+      [],
+      [w("b", 2, 2.4), w("c", 2.5, 3)],
+      [w("d", 4, 4.5)],
+    ];
+    // With room: every word of the line moves; other lines (and the empty one) are untouched.
+    let out = shiftLine(song(), 2, 0.05);
+    expect(out[2]).toEqual([w("b", 2.05, 2.45), w("c", 2.55, 3.05)]);
+    expect(out[0]).toEqual(song()[0]);
+    expect(out[1]).toEqual([]);
+    expect(out[3]).toEqual(song()[3]);
+    out = shiftLine(song(), 2, -0.05);
+    expect(out[2]).toEqual([w("b", 1.95, 2.35), w("c", 2.45, 2.95)]);
+    // Previous start (across the empty line) 0.02 s before: reduced to −0.02.
+    const tightBefore: KaraokeLines = [[w("a", 1.98, 2.5)], [], [w("b", 2, 2.4), w("c", 2.5, 3)]];
+    out = shiftLine(tightBefore, 2, -0.05);
+    expect(out[2]![0]).toEqual(w("b", 1.98, 2.38));
+    valid(out);
+    // Next line starts 0.03 s after the line's last start: reduced to +0.03; ends may overlap.
+    const tightAfter: KaraokeLines = [[w("b", 2, 2.4), w("c", 2.5, 3)], [w("d", 2.53, 3.5)]];
+    out = shiftLine(tightAfter, 0, 0.05);
+    expect(out[0]).toEqual([w("b", 2.03, 2.43), w("c", 2.53, 3.03)]);
+    valid(out);
+    // Blocked: same reference (also for an empty line, a missing line, and the song start).
+    const blocked: KaraokeLines = [[w("a", 2, 2)], [w("b", 2, 2.4)]];
+    expect(shiftLine(blocked, 1, -0.05)).toBe(blocked);
+    const input = song();
+    expect(shiftLine(input, 1, 0.05)).toBe(input);
+    expect(shiftLine(input, 9, 0.05)).toBe(input);
+    const early: KaraokeLines = [[w("a", 0.03, 0.5)]];
+    expect(shiftLine(early, 0, -0.05)[0]![0]).toEqual(w("a", 0, 0.47));
+    const atZero: KaraokeLines = [[w("a", 0, 0.5)]];
+    expect(shiftLine(atZero, 0, -0.05)).toBe(atZero);
+  });
+
+  test("shiftToEnd moves a word and every later word, clamped at the previous start and 0", () => {
+    const w = (word: string, start: number, end: number) => ({ word, start, end });
+    const valid = (lines: KaraokeLines) => expect(validateKaraokeLines(lines).success).toBe(true);
+    // From a middle word: it and every later word (later lines too) move; earlier words don't.
+    let out = shiftToEnd(base(), 0, 1, 0.05);
+    expect(out[0]).toEqual([w("hello", 1, 1.5), w("big", 1.65, 2.05), w("world", 2.05, 2.55)]);
+    expect(out[1]).toEqual([w("bye", 3.05, 3.55)]);
+    // Earlier: clamped at the previous unmoved word's start ("hello" at 1).
+    out = shiftToEnd(base(), 0, 1, -1);
+    expect(out[0]![1]).toEqual(w("big", 1, 1.4));
+    expect(out[1]![0]).toEqual(w("bye", 2.4, 2.9));
+    valid(out);
+    // From the first word: the whole song moves; earlier is clamped at 0, then a no-op.
+    out = shiftToEnd(base(), 0, 0, 0.05);
+    expect(out.flat().map((x) => x.start)).toEqual([1.05, 1.65, 2.05, 3.05]);
+    const early: KaraokeLines = [[w("a", 0.03, 0.5)], [], [w("b", 1, 1.2)]];
+    out = shiftToEnd(early, 0, 0, -0.05);
+    expect(out.flat()).toEqual([w("a", 0, 0.47), w("b", 0.97, 1.17)]);
+    expect(out[1]).toEqual([]);
+    valid(out);
+    expect(shiftToEnd(out, 0, 0, -0.05)).toBe(out);
+    // The last word moves alone, unbounded above.
+    out = shiftToEnd(base(), 1, 0, 100);
+    expect(out[1]![0]).toEqual(w("bye", 103, 103.5));
+    expect(out[0]).toEqual(base()[0]);
+    // Sub-millisecond times never round across the previous start.
+    const subMs: KaraokeLines = [[w("a", 1.0003, 1.01)], [w("b", 1.0209, 1.5)]];
+    for (const r of [shiftToEnd(subMs, 1, 0, -0.05), shiftLine(subMs, 1, -0.05)]) {
+      valid(r);
+      expect(r[1]![0]!.start).toBeGreaterThanOrEqual(1.0003);
+    }
+    // Missing slot: same reference.
+    const input = base();
+    expect(shiftToEnd(input, 0, 9, 0.05)).toBe(input);
+    expect(shiftToEnd(input, 5, 0, 0.05)).toBe(input);
   });
 });

@@ -532,6 +532,55 @@ test("edit word text, nudge and set times are serialized", async () => {
   expect(bodyOf("/resources/karaoke/save-edit").get("text")).toBe("yo big\nbye");
 });
 
+test("shift from here to the end and shift line move many words, one undo step per press", async () => {
+  const user = userEvent.setup();
+  renderEditor();
+  const undoBtn = screen.getByRole("button", { name: "Undo" });
+  const start = (id: string) => (screen.getByLabelText(`Start ${id}`) as HTMLInputElement).value;
+  const end = (id: string) => (screen.getByLabelText(`End ${id}`) as HTMLInputElement).value;
+  await selectWord(user, "1.1");
+  const line = within(screen.getByTestId("selected-word-editor")).getByRole("group", {
+    name: "Line",
+  });
+  expect(within(line).getByText("Shift line")).toBeInTheDocument();
+  expect(within(line).getByText("Shift from here to the end")).toBeInTheDocument();
+  expect(within(line).getByRole("button", { name: "Shift to end later 1.1" }).textContent).toBe(
+    "+ 50 ms",
+  );
+
+  // Four presses from the song's first word: every word is 200 ms later, the word stays selected.
+  for (let i = 0; i < 4; i++) {
+    await user.click(screen.getByRole("button", { name: "Shift to end later 1.1" }));
+  }
+  expect(start("1.1")).toBe("00:01.20");
+  expect(end("1.1")).toBe("00:01.70");
+  await selectWord(user, "2.1");
+  expect(start("2.1")).toBe("00:03.20");
+  expect(end("2.1")).toBe("00:03.70");
+
+  // Four undos restore every original time, one press each.
+  for (let i = 0; i < 4; i++) await user.click(undoBtn);
+  expect(undoBtn).toBeDisabled();
+  await selectWord(user, "2.1");
+  expect(start("2.1")).toBe("00:03.00");
+  await selectWord(user, "1.2");
+  expect(start("1.2")).toBe("00:01.60");
+
+  // Shift line moves only that line, keeping each word's length; the word stays selected.
+  await user.click(screen.getByRole("button", { name: "Shift line later 1.2" }));
+  await user.click(screen.getByRole("button", { name: "Shift line later 1.2" }));
+  await user.click(screen.getByRole("button", { name: "Shift line earlier 1.2" }));
+  expect(start("1.2")).toBe("00:01.65");
+  const lines = await savedLines(user);
+  expect(lines).toEqual([
+    [
+      { word: "hello", start: 1.05, end: 1.55 },
+      { word: "big", start: 1.65, end: 2.05 },
+    ],
+    [{ word: "bye", start: 3, end: 3.5 }],
+  ]);
+});
+
 test("add, delete and merge words", async () => {
   const user = userEvent.setup();
   renderEditor();
