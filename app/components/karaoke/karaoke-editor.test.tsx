@@ -270,10 +270,12 @@ test("header opens Re-align and Version history sheets; the pinned player holds 
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
 
-  // Header: a status badge and plain language/source names, no version id or raw codes.
-  const header = screen.getByRole("button", { name: "Save" }).parentElement!;
-  expect(within(header).getByText("Draft")).toBeInTheDocument();
+  // Header: plain language/source names, no version id or raw codes; the status badge
+  // sits in the pinned player's top row instead.
+  const header = screen.getByTestId("karaoke-header");
   expect(within(header).getByText("English · Pasted lyrics")).toBeInTheDocument();
+  expect(within(header).queryByText("Draft")).toBeNull();
+  expect(within(player).getByText("Draft")).toBeInTheDocument();
   expect(header.textContent).not.toMatch(/\bv1\b|\bdraft\b|\ben\b|\bpaste\b/);
 
   // Version history: local friendly dates and plain words.
@@ -306,18 +308,188 @@ test("selecting a chip seeks the audio to the word start", async () => {
   );
 });
 
-test("save posts unchanged text + lines for the version and navigates to the new one", async () => {
+test("the pinned player's top row shows status, save state, Save and Mark ready; only unsaved edits can be saved", async () => {
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
   const user = userEvent.setup();
   renderEditor();
+  const player = screen.getByRole("region", { name: "Player" });
+  const bar = within(player).getByTestId("karaoke-save-bar");
+  expect(player.firstElementChild).toBe(bar);
+  expect(within(bar).getByText("Draft")).toBeInTheDocument();
+  const state = within(bar).getByRole("status");
+  const save = within(bar).getByRole("button", { name: "Save" });
+  const markReady = within(bar).getByRole("button", { name: "Mark ready" });
+
+  // Fresh open: nothing to save; neither Save nor Ctrl+S posts, and Ctrl+S never opens the browser's dialog.
+  expect(state).toHaveTextContent("Saved");
+  expect(save).toHaveAttribute("aria-disabled", "true");
+  expect(markReady).toBeEnabled();
+  expect(within(bar).queryByText("Save first")).toBeNull();
+  await user.click(save);
+  expect(fireEvent.keyDown(document.body, { key: "s", ctrlKey: true })).toBe(false);
+  expect(fireEvent.keyDown(document.body, { key: "s", metaKey: true })).toBe(false);
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // Edit, undo, redo: the save state, Save and Mark ready follow.
+  await selectWord(user, "1.1");
+  await user.type(screen.getByLabelText("Word 1.1"), "!");
+  expect(state).toHaveTextContent("Unsaved edits");
+  expect(save).toBeEnabled();
+  expect(save).not.toHaveAttribute("aria-disabled");
+  expect(markReady).toBeDisabled();
+  expect(within(bar).getByText("Save first")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(state).toHaveTextContent("Saved");
+  expect(save).toHaveAttribute("aria-disabled", "true");
+  expect(within(bar).queryByText("Save first")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Redo" }));
+  expect(state).toHaveTextContent("Unsaved edits");
+
+  await user.click(save);
+  await waitFor(() =>
+    expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v2"),
+  );
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const body = bodyOf("/resources/karaoke/save-edit");
+  expect(body.get("versionId")).toBe("v1");
+  expect(body.get("text")).toBe("hello! big\nbye");
+  expect((JSON.parse(body.get("lines")!) as KaraokeEditorVersion["lines"])[0]![0]!.word).toBe(
+    "hello!",
+  );
+});
+
+test("Ctrl/⌘+S saves the latest lines once from anywhere, even mid-typing in a time field, and keeps my place", async () => {
+  let finish!: () => void;
+  fetchMock
+    .mockImplementationOnce(() => json({ success: true, versionId: "v2" }))
+    .mockImplementationOnce(() => json({ success: true, versionId: "v3" }))
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = () => resolve(new Response(JSON.stringify({ success: true, versionId: "v4" })));
+        }),
+    );
+  const user = userEvent.setup();
+  const { container } = renderEditor();
+  const where = () => screen.getByTestId("where").textContent;
+  const postedLines = (n: number): any =>
+    JSON.parse(
+      new URLSearchParams(String((fetchMock.mock.calls[n]![1] as RequestInit).body)).get("lines")!,
+    );
+
+  // A typed Start time that is not committed yet (no blur, no Enter) is saved too.
+  await selectWord(user, "2.1");
+  const start = screen.getByLabelText("Start 2.1");
+  await user.clear(start);
+  await user.type(start, "3.25");
+  expect(start).toHaveFocus();
+  stubAudioTime(container.querySelector("audio")!, 40);
+  Object.defineProperty(window, "scrollY", { configurable: true, value: 337 });
+  await user.keyboard("{Control>}s{/Control}");
+  await waitFor(() => expect(where()).toBe("/library/t1/karaoke/v2"));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(postedLines(0)[1][0]).toEqual({ word: "bye", start: 3.25, end: 3.5 });
+  // Same place as the Save button keeps: selection, scroll and audio time.
+  expect(chip("2.1")).toHaveAttribute("aria-pressed", "true");
+  expect(window.scrollTo).toHaveBeenCalledWith(0, 337);
+  const setter = stubAudioTime(container.querySelector("audio")!, 0);
+  fireEvent.loadedMetadata(container.querySelector("audio")!);
+  expect(setter).toHaveBeenCalledWith(40);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+
+  // ⌘+S while typing in a Word input.
+  await selectWord(user, "1.1");
+  await user.type(screen.getByLabelText("Word 1.1"), "x");
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() => expect(where()).toBe("/library/t1/karaoke/v3"));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(postedLines(1)[0][0].word).toBe("hellox");
+
+  // From the page body; repeats while the save is in flight post nothing.
+  await deleteWord(user, "2.1");
+  (document.activeElement as HTMLElement).blur();
+  expect(fireEvent.keyDown(document.body, { key: "s", ctrlKey: true })).toBe(false);
+  expect(fireEvent.keyDown(document.body, { key: "s", ctrlKey: true })).toBe(false);
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  finish();
+  await waitFor(() => expect(where()).toBe("/library/t1/karaoke/v4"));
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(postedLines(2)).toHaveLength(1);
+});
+
+test("a Save click right after typing a time saves it in one click", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
+  const user = userEvent.setup();
+  renderEditor();
+  await selectWord(user, "2.1");
+  const start = screen.getByLabelText("Start 2.1");
+  await user.clear(start);
+  await user.type(start, "3.25"); // typed, not committed: nothing unsaved yet
+  expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v2"),
   );
-  const body = bodyOf("/resources/karaoke/save-edit");
-  expect(body.get("versionId")).toBe("v1");
-  expect(body.get("text")).toBe("hello big\nbye");
-  expect(JSON.parse(body.get("lines")!)).toEqual(version.lines);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const lines = JSON.parse(
+    bodyOf("/resources/karaoke/save-edit").get("lines")!,
+  ) as KaraokeEditorVersion["lines"];
+  expect(lines[1]![0]).toEqual({ word: "bye", start: 3.25, end: 3.5 });
+});
+
+test("Ctrl/⌘+S: a clean version keeps the field focused; sheets, dialogs and generating post nothing; from a chip a failed save keeps the edits", async () => {
+  fetchMock.mockImplementation(() => json({ success: false, error: "boom" }, 500));
+  const user = userEvent.setup();
+  const ctrlS = (target: Element, init: Partial<KeyboardEventInit> = {}) =>
+    fireEvent.keyDown(target, { key: "s", ctrlKey: true, ...init });
+  const { unmount } = renderEditor();
+
+  // Clean: nothing posts and the caret stays in the field.
+  await selectWord(user, "1.1");
+  const word = screen.getByLabelText("Word 1.1");
+  await user.click(word);
+  await user.keyboard("{Control>}s{/Control}");
+  expect(word).toHaveFocus();
+  // A non-Latin layout (Cyrillic "ы" on the S key) is still Ctrl+S, never the browser dialog.
+  expect(ctrlS(word, { key: "ы", code: "KeyS" })).toBe(false);
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  await user.type(word, "!");
+  // An editor sheet open: prevented, nothing posted.
+  await user.click(screen.getByRole("button", { name: "Shortcuts" }));
+  await screen.findByRole("region", { name: "Keyboard shortcuts" });
+  expect(ctrlS(document.activeElement ?? document.body)).toBe(false);
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Keyboard shortcuts" })).toBeNull(),
+  );
+  // A dialog that is not the editor's (e.g. app-level) holding focus: prevented, nothing posted.
+  const appDialog = document.createElement("div");
+  appDialog.setAttribute("role", "dialog");
+  appDialog.innerHTML = "<button>OK</button>";
+  document.body.append(appDialog);
+  appDialog.querySelector("button")!.focus();
+  expect(ctrlS(appDialog.querySelector("button")!)).toBe(false);
+  appDialog.remove();
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // Focus on a word chip: saves; the failure shows in the player and the edits stay.
+  chip("1.1").focus();
+  expect(ctrlS(chip("1.1"))).toBe(false);
+  const alert = await screen.findByRole("alert");
+  expect(screen.getByRole("region", { name: "Player" })).toContainElement(alert);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v1");
+  expect(chip("1.1")).toHaveTextContent("hello!");
+  expect(within(screen.getByTestId("karaoke-save-bar")).getByRole("status")).toHaveTextContent(
+    "Unsaved edits",
+  );
+  unmount();
+
+  // While generating: prevented, nothing posted.
+  renderEditor({ jobStatus: "processing" });
+  expect(ctrlS(document.body)).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
 test("edit word text, nudge and set times are serialized", async () => {
@@ -500,8 +672,10 @@ test("invalid timings block save client-side, select and reveal the bad word, an
 test("a whole-song validation issue shows in the player and selects nothing", async () => {
   const user = userEvent.setup();
   // More lines than the schema allows: the issue has no line to point at.
-  const many = Array.from({ length: 501 }, (_, i) => [{ word: "w", start: i, end: i + 0.5 }]);
+  const many = Array.from({ length: 502 }, (_, i) => [{ word: "w", start: i, end: i + 0.5 }]);
   renderEditor({ lines: many });
+  // Still too many lines, now unsaved.
+  await user.click(screen.getByRole("button", { name: "Join line 1 with next" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   const alert = await screen.findByRole("alert");
   expect(within(screen.getByRole("region", { name: "Player" })).getByRole("alert")).toBe(alert);
@@ -516,9 +690,13 @@ test("a line-level validation issue shows in that line's box, posts nothing and 
   // More words in line 2 than the schema allows: the issue names the line, not a word.
   const long = Array.from({ length: 201 }, (_, i) => ({ word: "w", start: 5 + i, end: 5.5 + i }));
   renderEditor({ lines: [version.lines[0]!, long] });
-  await user.click(screen.getByRole("button", { name: "Save" }));
+  // Joined, line 1 now has too many words: still invalid, now unsaved.
+  await user.click(screen.getByRole("button", { name: "Join line 1 with next" }));
+  // Ctrl+S runs the same validation as Save.
+  (document.activeElement as HTMLElement).blur();
+  expect(fireEvent.keyDown(document.body, { key: "s", ctrlKey: true })).toBe(false);
   const alert = await screen.findByRole("alert");
-  expect(screen.getAllByTestId("karaoke-line")[1]).toContainElement(alert);
+  expect(screen.getAllByTestId("karaoke-line")[0]).toContainElement(alert);
   expect(within(screen.getByRole("region", { name: "Player" })).queryByRole("alert")).toBeNull();
   expect(
     screen.getAllByTestId("word-chip").filter((c) => c.getAttribute("aria-pressed") === "true"),
@@ -544,8 +722,11 @@ test("someone else's edit lock is shown on open; the actions still post and expl
 
   const save = screen.getByRole("button", { name: "Save" });
   const markReady = screen.getByRole("button", { name: "Mark ready" });
+  // Save is only aria-disabled (nothing unsaved yet), so it stays focusable; both say why they may be refused.
+  expect(save).toHaveAttribute("aria-disabled", "true");
+  expect(save).toBeEnabled();
+  expect(markReady).toBeEnabled();
   for (const button of [save, markReady]) {
-    expect(button).toBeEnabled();
     expect(button).toHaveAttribute("title");
     expect(button).toHaveAccessibleDescription(lockStatus!.textContent!);
   }
@@ -565,13 +746,14 @@ test("someone else's edit lock is shown on open; the actions still post and expl
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("region", { name: "Version history" })).toBeNull());
 
-  // The lock may have expired, so Save still posts; a 409 still shows as the alert.
+  // The lock may have expired, so Save still posts unsaved edits; a 409 still shows as the alert.
+  await deleteWord(user, "2.1");
+  expect(save).toBeEnabled();
   await user.click(save);
   expect(await within(player).findByRole("alert")).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 
   // Unsaved edits: Mark ready gives its own reason, not the lock's; clean again, the lock's is back.
-  await deleteWord(user, "2.1");
   expect(screen.getByRole("button", { name: "Mark ready" })).not.toHaveAttribute(
     "aria-describedby",
   );
@@ -1064,6 +1246,7 @@ test("save drops the selection when the saved version has no such word, but keep
   const short = { ...version, id: "v2", jobStatus: null, lines: [version.lines[0]!] };
   const { container } = renderEditor({}, "v0", { v2: short });
   await selectWord(user, "2.1");
+  await user.click(screen.getByRole("button", { name: "Start later 2.1" })); // unsaved edit
   stubAudioTime(container.querySelector("audio")!, 12);
   Object.defineProperty(window, "scrollY", { configurable: true, value: 90 });
   await user.click(screen.getByRole("button", { name: "Save" }));
