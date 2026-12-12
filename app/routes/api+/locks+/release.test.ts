@@ -24,10 +24,12 @@ beforeEach(() => {
 test.each(["abc", "1", "2021-02-31T00:00:00.000Z"])(
   "rejects acquiredAt %j with 400 instead of building an Invalid Date",
   async (acquiredAt) => {
-    const error = await action(
-      makeRequest({ entityType: "track", entityId: "t1", lockId: "l1", acquiredAt }),
-    ).catch((e: { init: { status: number } }) => e);
-    expect(error.init.status).toBe(400);
+    try {
+      await action(makeRequest({ entityType: "track", entityId: "t1", lockId: "l1", acquiredAt }));
+      expect.unreachable("action should have thrown");
+    } catch (e) {
+      expect((e as { init: { status: number } }).init.status).toBe(400);
+    }
     expect(releaseLock).not.toHaveBeenCalled();
   },
 );
