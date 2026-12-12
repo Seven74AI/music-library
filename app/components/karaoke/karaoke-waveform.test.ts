@@ -17,6 +17,7 @@ import {
   rulerStep,
   stepZoom,
   timeToX,
+  touchHoldsBlock,
   wordBlockStyle,
   xToTime,
   type FlatWord,
@@ -253,4 +254,14 @@ test("timeline layout helpers: ruler steps and labels, line spans and hits, zoom
   // A 14 s line is wider than the view: its start sits at the left edge.
   expect(lineZoomScroll(50, 64, 100, 1000)).toBe(5000);
   expect(lineZoomScroll(1, 2, 100, 1000)).toBe(0);
+});
+
+test("touchHoldsBlock: only a touch on a word block at 10 s / 30 s zoom holds the page for a drag", () => {
+  // 1000 px for 100 s: word a spans x 100..200, b x 300..400.
+  expect(touchHoldsBlock(10, 150, 1000, 100, words)).toBe(true);
+  expect(touchHoldsBlock(30, 101, 1000, 100, words)).toBe(true); // start edge
+  expect(touchHoldsBlock(10, 250, 1000, 100, words)).toBe(false); // empty space pans
+  expect(touchHoldsBlock("song", 150, 1000, 100, words)).toBe(false); // line blocks are tap-only
+  expect(touchHoldsBlock(10, 150, 1000, 0, words)).toBe(false); // no duration: no dragging yet
+  expect(touchHoldsBlock(10, 150, 0, 100, words)).toBe(false);
 });

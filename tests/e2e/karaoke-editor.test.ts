@@ -34,8 +34,6 @@ async function seedEditor(insertNewTrack: (o?: { title?: string }) => Promise<{ 
  */
 async function editorControlHeights(page: Page, path: string) {
   await page.goto(path);
-  // On a phone the pinned player (with its transport) covers most of the screen until the
-  // phone layout story makes it compact, so dispatch the click instead of aiming at the chip.
   // Retried until hydration has attached the chip's handler.
   const chip = page.getByRole("button", { name: /^Select word 1\.2:/ });
   const editor = page.getByTestId("selected-word-editor");
@@ -43,8 +41,7 @@ async function editorControlHeights(page: Page, path: string) {
     await chip.dispatchEvent("click");
     await expect(editor.getByRole("group", { name: "Timing" })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  // Open the new-word form so its field and Add/Cancel are measured too. On a phone the
-  // pinned player can cover the button, so dispatch the click instead of aiming at it.
+  // Open the new-word form so its field and Add/Cancel are measured too.
   await editor.getByRole("button", { name: "Add word after 1.2" }).dispatchEvent("click");
   await expect(editor.getByLabel("New word text")).toBeVisible();
   const controls = editor.locator("button, input");
@@ -83,11 +80,68 @@ test.describe("karaoke editor: selected-word controls", () => {
     const { defaultBrowserType: _, ...iPhone } = devices["iPhone 13"];
     test.use(iPhone);
 
-    test("every control is at least 44 px tall", async ({ page, login, insertNewTrack }) => {
+    test("a compact pinned player; the word editor opens as a sheet with its chip in view; every control is at least 44 px tall", async ({
+      page,
+      login,
+      insertNewTrack,
+    }) => {
       await login();
       const path = await seedEditor(insertNewTrack);
-      const heights = await editorControlHeights(page, path);
-      expect(heights.filter((c) => c.height < 44)).toEqual([]);
+      await page.goto(path);
+      const player = page.getByRole("region", { name: "Player" });
+      // The phone layout is client-only: Show timeline appears once it applies.
+      await expect(page.getByRole("button", { name: "Show timeline" })).toBeVisible();
+      // The timeline waits behind Show timeline.
+      await expect(page.getByTestId("karaoke-waveform")).toHaveCount(0);
+      await expect(player.getByRole("button", { name: "Save" })).toBeVisible();
+      expect((await player.boundingBox())!.height).toBeLessThanOrEqual(180);
+
+      // Selecting a word opens the word sheet, and the chip sits between the player and it.
+      const chip = page.getByRole("button", { name: /^Select word 2\.1:/ });
+      const sheet = page.getByTestId("word-sheet");
+      await expect(async () => {
+        await chip.click();
+        await expect(sheet).toBeVisible({ timeout: 1000 });
+      }).toPass();
+      await expect(sheet.getByRole("group", { name: "Timing" })).toBeVisible();
+      await expect(async () => {
+        const c = (await chip.boundingBox())!;
+        const p = (await player.boundingBox())!;
+        const s = (await sheet.boundingBox())!;
+        expect(c.y).toBeGreaterThanOrEqual(p.y + p.height - 1);
+        expect(c.y + c.height).toBeLessThanOrEqual(s.y + 1);
+      }).toPass();
+
+      // Every visible button, input and textarea in the editor, the word sheet included.
+      const editor = page.getByTestId("karaoke-editor");
+      const tooSmall: { name: string; height: number }[] = [];
+      const measure = async (step: string) => {
+        const controls = editor.locator("button, input, textarea");
+        const count = await controls.count();
+        for (let i = 0; i < count; i++) {
+          const control = controls.nth(i);
+          if (!(await control.isVisible())) continue;
+          const box = await control.boundingBox();
+          if (!box || box.height >= 44) continue;
+          const name =
+            (await control.getAttribute("aria-label")) ?? (await control.textContent()) ?? `#${i}`;
+          tooSmall.push({ name: `${step}: ${name}`, height: box.height });
+        }
+      };
+      await measure("Timing");
+      await sheet.getByRole("button", { name: "Word", exact: true }).click();
+      await sheet.getByRole("button", { name: "Add word after 2.1" }).click();
+      await expect(sheet.getByLabel("New word text")).toBeVisible();
+      await measure("Word");
+      await sheet.getByRole("button", { name: "Line", exact: true }).click();
+      await expect(sheet.getByRole("group", { name: "Line" })).toBeVisible();
+      await sheet.getByRole("button", { name: "Tap mode" }).click();
+      await expect(sheet.getByRole("button", { name: "Tap", exact: true })).toBeVisible();
+      await measure("Line + tap mode");
+      await page.getByRole("button", { name: "Show timeline" }).click();
+      await expect(page.getByTestId("karaoke-waveform")).toBeVisible();
+      await measure("Timeline");
+      expect(tooSmall).toEqual([]);
     });
   });
 });

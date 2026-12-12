@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   KaraokeEditor,
   linesFollowScroll,
+  revealChipScroll,
   type KaraokeEditorVersion,
   type KaraokeVersionSummary,
 } from "./karaoke-editor.tsx";
@@ -2461,4 +2462,210 @@ test("Lines: a pause of more than 2 s widens the gap; on a wide window the one s
   // It still edits the selected word, and the selected line's Join stays a tab stop.
   expect(within(editors[0]!).getByLabelText("Word 3.1")).toHaveValue("b");
   expect(screen.getByRole("button", { name: "Join line 3 with next" }).tabIndex).toBe(0);
+});
+
+/** A phone-width window: `(max-width: 767px)` matches, the wide-window query does not. */
+function stubPhone() {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: query === "(max-width: 767px)",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
+}
+
+test("phone: a compact pinned player (Play, Back 2 s, save state, Save, one preview row, progress), a tools row and the timeline behind Show timeline", async () => {
+  stubPhone();
+  const user = userEvent.setup();
+  const { container } = renderEditor();
+  const player = screen.getByRole("region", { name: "Player" });
+  const saveBar = within(player).getByTestId("karaoke-save-bar");
+  for (const name of ["Play", "Back 2 s", "Save"]) {
+    expect(within(saveBar).getByRole("button", { name })).toBeInTheDocument();
+  }
+  expect(within(saveBar).getByRole("status")).toHaveTextContent("Saved");
+  expect(within(player).getByRole("slider", { name: "Seek" })).toBeInTheDocument();
+  expect(within(player).getByTestId("transport-time")).toBeInTheDocument();
+  expect(screen.getByTestId("preview-lines").querySelectorAll("[data-preview-row]")).toHaveLength(
+    1,
+  );
+  // Status, editing tools, speed and Mark ready move to the tools row under the player.
+  const tools = screen.getByTestId("karaoke-tools");
+  expect(within(tools).getByText("Draft")).toBeInTheDocument();
+  for (const name of ["Undo", "Redo", "Shortcuts", "1×", "Mark ready"]) {
+    expect(within(tools).getByRole("button", { name })).toBeInTheDocument();
+  }
+  expect(within(player).queryByRole("button", { name: "Mark ready" })).toBeNull();
+  // The video starts hidden on a phone.
+  fireEvent.loadedMetadata(container.querySelector("video")!);
+  expect(within(tools).getByRole("button", { name: "Show video" })).toBeInTheDocument();
+  expect(container.querySelector("video")).toHaveClass("hidden");
+
+  // The timeline is hidden until Show timeline.
+  expect(screen.queryByTestId("karaoke-waveform")).toBeNull();
+  const toggle = within(tools).getByRole("button", { name: "Show timeline" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await user.click(toggle);
+  expect(within(player).getByTestId("karaoke-waveform")).toBeInTheDocument();
+  expect(within(player).getByRole("button", { name: "10 s" })).toBeInTheDocument();
+  const hide = within(tools).getByRole("button", { name: "Hide timeline" });
+  expect(hide).toHaveAttribute("aria-expanded", "true");
+  await user.click(hide);
+  expect(screen.queryByTestId("karaoke-waveform")).toBeNull();
+});
+
+test("phone: the selected word opens a non-modal bottom sheet with one group at a time; Set start/end to playhead act like S and E; Close deselects", async () => {
+  stubPhone();
+  const user = userEvent.setup();
+  const { container } = renderEditor();
+  const clock = audioClock(container.querySelector("audio")!, 0);
+  expect(screen.queryByTestId("word-sheet")).toBeNull();
+  await selectWord(user, "1.2");
+  const sheet = screen.getByRole("region", { name: "Edit word 1.2" });
+  expect(sheet).toHaveAttribute("data-testid", "word-sheet");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // Not under the line: the one editor lives in the sheet.
+  for (const row of screen.getAllByTestId("karaoke-line")) {
+    expect(within(row).queryByTestId("selected-word-editor")).toBeNull();
+  }
+  // Timing shows first; Word and Line wait for the switch.
+  const switchTo = (name: string) => within(sheet).getByRole("button", { name });
+  expect(switchTo("Timing")).toHaveAttribute("aria-pressed", "true");
+  expect(within(sheet).getByRole("group", { name: "Timing" })).toBeInTheDocument();
+  expect(within(sheet).queryByRole("group", { name: "Word" })).toBeNull();
+
+  const start = () => (within(sheet).getByLabelText("Start 1.2") as HTMLInputElement).value;
+  const end = () => (within(sheet).getByLabelText("End 1.2") as HTMLInputElement).value;
+  clock.now = 1.7;
+  await user.click(switchTo("Set start to playhead"));
+  clock.now = 1.9;
+  await user.click(switchTo("Set end to playhead"));
+  expect([start(), end()]).toEqual(["00:01.70", "00:01.90"]);
+  // S still advances in tap mode only; here the selection stays.
+  expect(chip("1.2")).toHaveAttribute("aria-pressed", "true");
+
+  await user.click(switchTo("Word"));
+  expect(switchTo("Word")).toHaveAttribute("aria-pressed", "true");
+  expect(within(sheet).queryByRole("group", { name: "Timing" })).toBeNull();
+  expect(within(sheet).getByLabelText("Word 1.2")).toHaveValue("big");
+  await user.click(switchTo("Line"));
+  expect(within(sheet).getByRole("button", { name: "Break line here 1.2" })).toBeInTheDocument();
+
+  await user.click(switchTo("Close"));
+  expect(screen.queryByTestId("word-sheet")).toBeNull();
+  expect(chip("1.2")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("phone: in tap mode, Tap times a 6-word line word by word without seeking", async () => {
+  stubPhone();
+  const user = userEvent.setup();
+  const draft = ["one", "two", "three", "four", "five", "six"].map((word, i) => ({
+    word,
+    start: 10 + i,
+    end: 10.4 + i,
+  }));
+  const { container } = renderEditor({ lines: [draft] });
+  const clock = audioClock(container.querySelector("audio")!, 0);
+  await selectWord(user, "1.1");
+  const sheet = () => screen.getByTestId("word-sheet");
+  expect(within(sheet()).queryByRole("button", { name: "Tap" })).toBeNull();
+  await user.click(within(sheet()).getByRole("button", { name: "Tap mode" }));
+  expect(within(sheet()).getByRole("button", { name: "Tap mode" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const seeks = clock.seeks.length;
+  const taps = [2, 2.5, 3, 3.6, 4.1, 4.7];
+  for (const [i, t] of taps.entries()) {
+    expect(chip(`1.${i + 1}`)).toHaveAttribute("aria-pressed", "true");
+    clock.now = t;
+    await user.click(within(sheet()).getByRole("button", { name: "Tap" }));
+  }
+  expect(chip("1.6")).toHaveAttribute("aria-pressed", "true"); // last word: selection stays
+  expect(clock.seeks).toHaveLength(seeks);
+  const lines = await savedLines(user);
+  expect(lines[0].map((w: { start: number }) => w.start)).toEqual(taps);
+});
+
+test("phone: header sheets open as bottom sheets and hide the word sheet; on desktop they stay right sheets", async () => {
+  const user = userEvent.setup();
+  const { unmount } = renderEditor();
+  await openSheet(user, "Versions");
+  expect(screen.queryByTestId("editor-bottom-sheet")).toBeNull();
+  unmount();
+
+  stubPhone();
+  renderEditor();
+  await selectWord(user, "1.1");
+  expect(screen.getByTestId("word-sheet")).toBeInTheDocument();
+  const region = await openSheet(user, "Versions");
+  expect(screen.getByTestId("editor-bottom-sheet")).toContainElement(region);
+  expect(screen.getAllByTestId("version-row")).toHaveLength(3);
+  // At most one sheet: the word sheet steps aside while another is open.
+  expect(screen.queryByTestId("word-sheet")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByTestId("editor-bottom-sheet")).toBeNull());
+  expect(screen.getByTestId("word-sheet")).toBeInTheDocument();
+
+  for (const [button, name] of [
+    ["Re-time…", "Re-time"],
+    ["Shortcuts", "Keyboard shortcuts"],
+  ] as const) {
+    await user.click(screen.getByRole("button", { name: button }));
+    const sheet = await screen.findByTestId("editor-bottom-sheet");
+    expect(within(sheet).getByRole("region", { name })).toBeInTheDocument();
+    expect(screen.queryByTestId("word-sheet")).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("editor-bottom-sheet")).toBeNull());
+  }
+});
+
+test("revealChipScroll centres a chip hidden under the player or the word sheet between them", () => {
+  // Player bottom 180, sheet top 500: a chip at 300–340 is in view.
+  expect(revealChipScroll(300, 340, 180, 500)).toBeNull();
+  // Under the sheet: scroll down so its centre lands at 340.
+  expect(revealChipScroll(600, 640, 180, 500)).toBe(280);
+  // Under the player: scroll up.
+  expect(revealChipScroll(100, 140, 180, 500)).toBe(-220);
+});
+
+test("a touch on the timeline seeks only when the finger lifts: a pan (pointercancel) drops it; a block still drags", async () => {
+  mockTimelineLayout();
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 100 });
+  fireEvent.durationChange(audio);
+  const seekTo = stubAudioTime(audio, 0);
+  const canvas = screen.getByRole("img", { name: "Waveform timeline" });
+  // The browser may pan unless the touch starts on a block.
+  expect(canvas.style.touchAction).toBe("pan-x pan-y");
+  const touch = { pointerType: "touch", pointerId: 1 };
+
+  // 10 s zoom on 1000 px → 100 px/s; x 250 (2.5 s) is empty space.
+  fireEvent.pointerDown(canvas, { ...touch, clientX: 250 });
+  expect(seekTo).not.toHaveBeenCalled();
+  fireEvent.pointerCancel(canvas, touch); // the browser took it for a pan
+  fireEvent.pointerUp(canvas, { ...touch, clientX: 250 });
+  expect(seekTo).not.toHaveBeenCalled();
+  fireEvent.pointerDown(canvas, { ...touch, clientX: 250 });
+  fireEvent.pointerUp(canvas, { ...touch, clientX: 250 });
+  expect(seekTo).toHaveBeenLastCalledWith(2.5);
+
+  // A touch starting on a block (hello, x 100..150) stops the browser's pan and drags the word.
+  const start = new TouchEvent("touchstart", { cancelable: true, bubbles: true });
+  Object.defineProperty(start, "touches", { value: [{ clientX: 120, clientY: 50 }] });
+  canvas.dispatchEvent(start);
+  expect(start.defaultPrevented).toBe(true);
+  const empty = new TouchEvent("touchstart", { cancelable: true, bubbles: true });
+  Object.defineProperty(empty, "touches", { value: [{ clientX: 250, clientY: 50 }] });
+  canvas.dispatchEvent(empty);
+  expect(empty.defaultPrevented).toBe(false);
+  fireEvent.pointerDown(canvas, { ...touch, clientX: 120 });
+  fireEvent.pointerMove(canvas, { ...touch, clientX: 140 });
+  fireEvent.pointerUp(canvas, { ...touch, clientX: 140 });
+  const lines = await savedLines(userEvent.setup());
+  // Moved right by 0.2 s, clamped so the 0.5 s word ends at the next word's start (1.6).
+  expect(lines[0][0].start).toBeCloseTo(1.1);
 });

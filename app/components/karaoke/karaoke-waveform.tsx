@@ -244,6 +244,29 @@ export function hitTestWord(
   return best ? { word: best.word, edge: best.edge } : { word: null, edge: null };
 }
 
+/**
+ * Should a touch that starts at content x hold the page still (so the finger
+ * drags a word) rather than let the browser pan? Only on a word block at 10 s
+ * or 30 s zoom, once the duration is known (dragging needs it). Song-zoom line
+ * blocks are tap-only, so a touch there pans like empty space.
+ */
+export function touchHoldsBlock(
+  zoom: TimelineZoom,
+  x: number,
+  width: number,
+  duration: number,
+  words: FlatWord[],
+): boolean {
+  if (zoom === "song" || !(duration > 0) || !(width > 0)) return false;
+  return hitTestWord(x, width, duration, words).word !== null;
+}
+
+/** A finger that moves more than this (px) before lifting is not a tap. */
+const TAP_SLOP_PX = 10;
+
+/** Touch, zoom and size class shared with the editor's other controls: 44 px on phones and touch. */
+const ZOOM_BUTTON = "h-11 px-2 text-xs sm:h-8 pointer-coarse:h-11";
+
 type Drag = {
   word: FlatWord;
   edge: WordEdge;
@@ -294,6 +317,11 @@ export function KaraokeWaveform({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
+  /**
+   * A touch that seeks (empty space) or opens a line (Song zoom) waits for the
+   * finger to lift: a pan in between cancels the pointer and drops it.
+   */
+  const tapRef = useRef<{ x: number; clientX: number; clientY: number } | null>(null);
   const drawRef = useRef<() => void>(() => {});
   const [zoom, setZoom] = useState<TimelineZoom>(10);
   const [viewWidth, setViewWidth] = useState(0);
@@ -508,6 +536,26 @@ export function KaraokeWaveform({
     return () => scroller.removeEventListener("wheel", onWheel);
   }, []);
 
+  // A touch on a word block (10 s / 30 s zoom) drags the word: native and
+  // non-passive so preventDefault stops the browser's pan. Anywhere else the
+  // canvas lets the browser pan (`touch-action: pan-x pan-y`).
+  const touchRef = useRef({ zoom, words, contentWidth, duration });
+  touchRef.current = { zoom, words, contentWidth, duration };
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onTouchStart = (e: TouchEvent) => {
+      const touch = e.touches[0];
+      if (!touch || e.touches.length > 1) return;
+      const t = touchRef.current;
+      const x =
+        touch.clientX - canvas.getBoundingClientRect().left + (scrollRef.current?.scrollLeft ?? 0);
+      if (touchHoldsBlock(t.zoom, x, t.contentWidth, t.duration, t.words)) e.preventDefault();
+    };
+    canvas.addEventListener("touchstart", onTouchStart, { passive: false });
+    return () => canvas.removeEventListener("touchstart", onTouchStart);
+  }, []);
+
   // Follow the playhead while playing; a paused editor scrolls freely.
   useEffect(() => {
     if (!playing || dragRef.current || !(pps > 0)) return;
@@ -566,6 +614,25 @@ export function KaraokeWaveform({
     }
   };
 
+  /**
+   * A click (or a touch tap, on lift) outside a word block: at Song zoom open
+   * the line under x (seek to it, zoom to 10 s centred on it) or seek to the
+   * gap; at 10 s / 30 s seek there.
+   */
+  const tapAt = (x: number) => {
+    if (!(duration > 0) || !(contentWidth > 0)) return;
+    if (zoom === "song") {
+      const line = hitTestLine(x, contentWidth, duration, lineSpans(words));
+      if (line) {
+        pendingCentreRef.current = line;
+        onSeek(line.start);
+        setZoom(10);
+        return;
+      }
+    }
+    onSeek(round3(xToTime(x, contentWidth, duration)));
+  };
+
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -578,7 +645,7 @@ export function KaraokeWaveform({
               type="button"
               size="sm"
               variant={zoom === z ? "secondary" : "outline"}
-              className="h-8 px-2 text-xs"
+              className={ZOOM_BUTTON}
               aria-pressed={zoom === z}
               onClick={() => setZoom(z)}
             >
@@ -615,28 +682,28 @@ export function KaraokeWaveform({
               data-peaks={peaks.length}
               aria-label="Waveform timeline"
               role="img"
-              className="sticky left-0 block touch-none"
-              style={{ height: HEIGHT }}
+              className="sticky left-0 block"
+              // A finger pans the timeline (and the page) unless it starts on a word block,
+              // where the native touchstart listener above holds the page still.
+              style={{ height: HEIGHT, touchAction: "pan-x pan-y" }}
               onPointerDown={(e) => {
+                tapRef.current = null;
                 if (!(duration > 0) || !(contentWidth > 0)) return;
                 const x = pointerX(e);
-                if (zoom === "song") {
-                  // Line blocks are click-only: seek to the line and zoom to 10 s centred on it.
+                // Touch: seeking or opening a line waits for pointerup, so a pan never seeks.
+                const deferTap = () => {
                   dragRef.current = null;
-                  const line = hitTestLine(x, contentWidth, duration, lineSpans(words));
-                  if (line) {
-                    pendingCentreRef.current = line;
-                    onSeek(line.start);
-                    setZoom(10);
-                  } else {
-                    onSeek(round3(xToTime(x, contentWidth, duration)));
-                  }
+                  if (e.pointerType !== "touch") return false;
+                  tapRef.current = { x, clientX: e.clientX, clientY: e.clientY };
+                  return true;
+                };
+                if (zoom === "song") {
+                  if (!deferTap()) tapAt(x);
                   return;
                 }
                 const hit = hitTestWord(x, contentWidth, duration, words);
                 if (!hit.word) {
-                  dragRef.current = null;
-                  onSeek(round3(xToTime(x, contentWidth, duration)));
+                  if (!deferTap()) tapAt(x);
                   return;
                 }
                 dragRef.current = {
@@ -650,6 +717,13 @@ export function KaraokeWaveform({
                 e.currentTarget.setPointerCapture?.(e.pointerId);
               }}
               onPointerMove={(e) => {
+                const tap = tapRef.current;
+                if (
+                  tap &&
+                  Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) > TAP_SLOP_PX
+                ) {
+                  tapRef.current = null;
+                }
                 const d = dragRef.current;
                 if (!d) return;
                 const x = pointerX(e);
@@ -661,6 +735,9 @@ export function KaraokeWaveform({
                 applyDrag(d, x);
               }}
               onPointerUp={(e) => {
+                const tap = tapRef.current;
+                tapRef.current = null;
+                if (tap) tapAt(tap.x);
                 const d = dragRef.current;
                 dragRef.current = null;
                 e.currentTarget.releasePointerCapture?.(e.pointerId);
@@ -670,7 +747,9 @@ export function KaraokeWaveform({
                 }
               }}
               onPointerCancel={() => {
+                // The browser took the touch for a pan: no seek, no drag.
                 dragRef.current = null;
+                tapRef.current = null;
               }}
             />
           </div>
