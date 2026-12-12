@@ -937,7 +937,7 @@ test("the timeline says it is loading until the audio and waveform are ready", a
   expect(screen.getByRole("img", { name: "Waveform timeline" })).toHaveAttribute("data-peaks", "2");
 });
 
-test("a waveform decoding failure ends the loading status once the duration is known", async () => {
+test("a waveform decoding failure ends the loading status and leaves an empty (no-bar) waveform", async () => {
   // computePeaks rejects by default (see the module mock).
   const { container } = renderEditor();
   const audio = container.querySelector("audio")!;
@@ -945,12 +945,8 @@ test("a waveform decoding failure ends the loading status once the duration is k
   fireEvent.durationChange(audio);
   await waitFor(() => expect(screen.queryByTestId("timeline-status")).toBeNull());
   expect(screen.getByTestId("karaoke-waveform")).not.toHaveAttribute("aria-busy");
-});
-
-test("peaks failure leaves an empty (no-bar) waveform", async () => {
-  renderEditor();
-  const canvas = screen.getByRole("img", { name: "Waveform timeline" });
-  await waitFor(() => expect(canvas.getAttribute("data-peaks")).toBe("1"));
+  // The failed peaks keep the placeholder "no waveform data" state: a single, bar-less peak.
+  expect(screen.getByRole("img", { name: "Waveform timeline" }).getAttribute("data-peaks")).toBe("1");
 });
 
 test("zoomed timeline follows the playhead only while playing and reveals a selected word", async () => {
