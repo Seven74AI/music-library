@@ -12,6 +12,10 @@ type PlayerSeekSliderProps = {
   /** Commit a seek to this position (seconds). */
   onSeekTo: (seconds: number) => void;
   className?: string;
+  /** Leave out the elapsed/total row (for callers that show their own time readout). */
+  hideTimes?: boolean;
+  /** Accessible name of the slider (default "Seek"). */
+  label?: string;
 };
 
 /**
@@ -26,6 +30,8 @@ export function PlayerSeekSlider({
   duration,
   onSeekTo,
   className,
+  hideTimes = false,
+  label = "Seek",
 }: PlayerSeekSliderProps) {
   const known = isDurationKnown(duration);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -96,7 +102,7 @@ export function PlayerSeekSlider({
       <div
         role="slider"
         tabIndex={0}
-        aria-label="Seek"
+        aria-label={label}
         aria-orientation="horizontal"
         aria-valuemin={0}
         aria-valuemax={known ? Math.floor(duration) : 0}
@@ -138,10 +144,14 @@ export function PlayerSeekSlider({
           />
         </div>
       </div>
-      <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
-        <span data-testid="player-seek-elapsed">{formatPlayerTime(clamped)}</span>
-        <span data-testid="player-seek-total">{known ? formatPlayerTime(duration) : "--:--"}</span>
-      </div>
+      {hideTimes ? null : (
+        <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
+          <span data-testid="player-seek-elapsed">{formatPlayerTime(clamped)}</span>
+          <span data-testid="player-seek-total">
+            {known ? formatPlayerTime(duration) : "--:--"}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

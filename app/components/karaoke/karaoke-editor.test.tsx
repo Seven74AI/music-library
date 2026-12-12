@@ -11,6 +11,10 @@ import {
   type KaraokeEditorVersion,
   type KaraokeVersionSummary,
 } from "./karaoke-editor.tsx";
+import {
+  AudioPlayerContext,
+  type AudioPlayerContextType,
+} from "#app/components/audio-player-context.tsx";
 import { computePeaks } from "#app/features/track-video/audio-peaks.client.ts";
 import { formatVersionDate } from "./karaoke-format.ts";
 
@@ -128,7 +132,14 @@ function renderEditor(
   overrides: Partial<KaraokeEditorVersion> = {},
   currentVersionId: string | null = "v0",
   db: Record<string, KaraokeEditorVersion> = {},
-  { editLocked = false }: { editLocked?: boolean } = {},
+  {
+    editLocked = false,
+    appPlayer,
+  }: {
+    editLocked?: boolean;
+    /** Render inside the app's player provider with this (stub) value. */
+    appPlayer?: AudioPlayerContextType;
+  } = {},
 ) {
   const first = { ...version, ...overrides };
   db.v1 ??= first;
@@ -148,7 +159,17 @@ function renderEditor(
       hydrationData: { loaderData: { editor: first } },
     },
   );
-  return { ...render(<RouterProvider router={router} />), router };
+  const page = <RouterProvider router={router} />;
+  return {
+    ...render(
+      appPlayer ? (
+        <AudioPlayerContext.Provider value={appPlayer}>{page}</AudioPlayerContext.Provider>
+      ) : (
+        page
+      ),
+    ),
+    router,
+  };
 }
 
 function bodyOf(url: string) {
@@ -991,6 +1012,10 @@ test("preview audio surfaces an error when the source cannot be resolved", async
   resolveMock.mockResolvedValue(null);
   renderEditor();
   expect(await screen.findByRole("alert")).toHaveTextContent(/could not load audio/i);
+  // Nothing to play: the transport's Play and Back 2 s are disabled.
+  const transport = screen.getByRole("group", { name: "Transport" });
+  expect(within(transport).getByRole("button", { name: "Play" })).toBeDisabled();
+  expect(within(transport).getByRole("button", { name: "Back 2 s" })).toBeDisabled();
   // The timeline says it is unavailable instead of loading forever.
   const status = screen.getByTestId("timeline-status");
   expect(status).toHaveAttribute("role", "status");
@@ -1128,7 +1153,9 @@ test("a waveform decoding failure ends the loading status and leaves an empty (n
   await waitFor(() => expect(screen.queryByTestId("timeline-status")).toBeNull());
   expect(screen.getByTestId("karaoke-waveform")).not.toHaveAttribute("aria-busy");
   // The failed peaks keep the placeholder "no waveform data" state: a single, bar-less peak.
-  expect(screen.getByRole("img", { name: "Waveform timeline" }).getAttribute("data-peaks")).toBe("1");
+  expect(screen.getByRole("img", { name: "Waveform timeline" }).getAttribute("data-peaks")).toBe(
+    "1",
+  );
 });
 
 test("zoomed timeline follows the playhead only while playing and reveals a selected word", async () => {
@@ -1528,8 +1555,13 @@ test("tap mode re-times a 6-word line with S taps, without the mouse or seeking"
   const clock = audioClock(container.querySelector("audio")!, 0);
   press("ArrowRight");
   expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+  const tapHint = "Tap mode: press S as each word starts";
+  const player = screen.getByRole("region", { name: "Player" });
+  expect(within(player).queryByText(tapHint)).toBeNull();
   press("t");
   expect(screen.getByRole("button", { name: "Tap mode" })).toHaveAttribute("aria-pressed", "true");
+  // The player says what tap mode does in visible text, not only a tooltip.
+  expect(within(player).getByText(tapHint)).toBeInTheDocument();
   const seeks = clock.seeks.length;
   const taps = [2, 2.5, 3, 3.6, 4.1, 4.7];
   taps.forEach((t, i) => {
@@ -1863,7 +1895,7 @@ test("Play line and L play one line then pause; Shift+L loops it until the edito
   expect(calls(pause)).toBe(2);
 });
 
-test("a seek from the audio controls or a failed play ends a Play line range", async () => {
+test("a seek from outside the editor or a failed play ends a Play line range", async () => {
   const user = userEvent.setup();
   const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -1873,7 +1905,7 @@ test("a seek from the audio controls or a failed play ends a Play line range", a
     spy.mock.contexts.filter((c) => c === audio).length;
   const clock = audioClock(audio, 0);
 
-  // Shift+L on line 1, then the native scrubber jumps elsewhere: the loop is gone.
+  // Shift+L on line 1, then the audio is seeked elsewhere: the loop is gone.
   await selectWord(user, "1.1");
   press("L", { shiftKey: true });
   clock.paused = false;
@@ -1945,4 +1977,187 @@ test("↑/↓ select the first word of the previous / next line, skipping empty 
   await user.click(screen.getByLabelText("Word 1.1"));
   await user.keyboard("{ArrowDown}");
   expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+});
+
+/** Give the audio element a known duration and announce its metadata. */
+function loadDuration(audio: HTMLAudioElement, seconds: number) {
+  Object.defineProperty(audio, "duration", { configurable: true, get: () => seconds });
+  fireEvent.loadedMetadata(audio);
+}
+
+test("the transport replaces the native audio bar: play/pause, Back 2 s, progress bar, mm:ss.cc time and speed", async () => {
+  const user = userEvent.setup();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  const video = container.querySelector("video")!;
+  // The audio element stays the clock but shows no native bar.
+  expect(audio).not.toHaveAttribute("controls");
+  const transport = screen.getByRole("group", { name: "Transport" });
+  const button = (name: string) => within(transport).getByRole("button", { name });
+  const time = within(transport).getByTestId("transport-time");
+  const slider = within(transport).getByRole("slider", { name: "Seek" });
+  expect(time).toHaveTextContent("00:00.00 / --:--.--");
+  expect(slider).toHaveAttribute("aria-disabled", "true");
+  // One readout: the progress bar's own m:ss row is left out.
+  expect(within(transport).queryByTestId("player-seek-elapsed")).toBeNull();
+  await waitFor(() => expect(button("Play")).toBeEnabled());
+
+  const clock = audioClock(audio, 0);
+  loadDuration(audio, 168);
+  expect(time).toHaveTextContent("00:00.00 / 02:48.00");
+  expect(slider).not.toHaveAttribute("aria-disabled");
+  clock.now = 64.5;
+  fireEvent.timeUpdate(audio);
+  expect(time).toHaveTextContent("01:04.50 / 02:48.00");
+  expect(slider).toHaveAttribute("aria-valuetext", "1:04 of 2:48");
+
+  // Play / Pause drive the audio element and follow its state.
+  await user.click(button("Play"));
+  expect(play.mock.contexts.filter((c) => c === audio)).toHaveLength(1);
+  clock.paused = false;
+  fireEvent.play(audio);
+  await user.click(button("Pause"));
+  expect(pause.mock.contexts.filter((c) => c === audio)).toHaveLength(1);
+  clock.paused = true;
+  fireEvent.pause(audio);
+  expect(button("Play")).toBeInTheDocument();
+
+  // Back 2 s goes back two seconds, never below 0.
+  await user.click(button("Back 2 s"));
+  expect(clock.seeks.at(-1)).toBe(62.5);
+  clock.now = 1.2;
+  await user.click(button("Back 2 s"));
+  expect(clock.seeks.at(-1)).toBe(0);
+
+  // Speed chips set the audio clock's rate (kept across a metadata reload); the video follows.
+  const speed = within(transport).getByRole("group", { name: "Speed" });
+  const chipFor = (name: string) => within(speed).getByRole("button", { name });
+  expect(chipFor("1×")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.loadedMetadata(video);
+  await user.click(chipFor("0.75×"));
+  expect(chipFor("0.75×")).toHaveAttribute("aria-pressed", "true");
+  expect(chipFor("1×")).toHaveAttribute("aria-pressed", "false");
+  expect([audio.playbackRate, audio.defaultPlaybackRate]).toEqual([0.75, 0.75]);
+  expect(video.playbackRate).toBe(0.75);
+  audio.playbackRate = 1;
+  loadDuration(audio, 168);
+  expect(audio.playbackRate).toBe(0.75);
+  await user.click(chipFor("0.5×"));
+  fireEvent.timeUpdate(audio);
+  expect([audio.playbackRate, video.playbackRate]).toEqual([0.5, 0.5]);
+});
+
+test("the progress bar keeps its own keys: arrows seek without moving the word selection; only Space and Ctrl/⌘+S run", async () => {
+  const user = userEvent.setup();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  fetchMock.mockImplementation(() => json({ success: true, versionId: "v2" }));
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  const clock = audioClock(audio, 0);
+  loadDuration(audio, 168);
+
+  await selectWord(user, "1.1");
+  await user.click(screen.getByRole("button", { name: "Start later 1.1" })); // unsaved edit
+  const start = () => (screen.getByLabelText("Start 1.1") as HTMLInputElement).value;
+  expect(start()).toBe("00:01.05");
+
+  const slider = screen.getByRole("slider", { name: "Seek" });
+  slider.focus();
+  press("ArrowRight");
+  expect(clock.seeks.at(-1)).toBe(6); // the word start (1) + 5 s
+  expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /^Select word 1.2:/ })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  clock.now = 7;
+  press("s");
+  expect(start()).toBe("00:01.05");
+  // Space still plays/pauses (and is prevented, so the page does not scroll).
+  expect(fireEvent.keyDown(slider, { key: " " })).toBe(false);
+  expect(fireEvent.keyUp(slider, { key: " " })).toBe(false);
+  expect(play).toHaveBeenCalledTimes(1);
+  press("z", { ctrlKey: true }); // undo is not run from the progress bar
+  expect(start()).toBe("00:01.05");
+  press("s", { ctrlKey: true });
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith("/resources/karaoke/save-edit", expect.anything()),
+  );
+});
+
+test("the preview always reserves three rows, so the player keeps its height on first play", async () => {
+  const { container } = renderEditor();
+  const preview = screen.getByTestId("preview-lines");
+  const rows = () => Array.from(preview.querySelectorAll("[data-preview-row]"));
+  expect(rows()).toHaveLength(3);
+  expect(rows().every((row) => row.getAttribute("aria-hidden") === "true")).toBe(true);
+
+  const audio = container.querySelector("audio")!;
+  audioClock(audio, 1.2);
+  fireEvent.play(audio);
+  fireEvent.timeUpdate(audio);
+  expect(rows()).toHaveLength(3);
+  const [first, second, third] = rows();
+  expect(first).toHaveTextContent(/hello\s*big/);
+  expect(first).not.toHaveAttribute("aria-hidden");
+  expect(second).toHaveTextContent("bye");
+  expect(third).toHaveAttribute("aria-hidden", "true");
+});
+
+test("playing the editor audio pauses the app's player when it is playing, and nothing more", async () => {
+  const appPlayer = {
+    isPlaying: true,
+    isBuffering: false,
+    pauseTrack: vi.fn(),
+  } as unknown as AudioPlayerContextType & { isPlaying: boolean };
+  const { container } = renderEditor({}, "v0", {}, { appPlayer });
+  const audio = container.querySelector("audio")!;
+  fireEvent.play(audio);
+  expect(appPlayer.pauseTrack).toHaveBeenCalledTimes(1);
+  fireEvent.pause(audio);
+  appPlayer.isPlaying = false;
+  fireEvent.play(audio);
+  expect(appPlayer.pauseTrack).toHaveBeenCalledTimes(1);
+  // Buffering counts as busy too.
+  fireEvent.pause(audio);
+  (appPlayer as { isBuffering: boolean }).isBuffering = true;
+  fireEvent.play(audio);
+  expect(appPlayer.pauseTrack).toHaveBeenCalledTimes(2);
+});
+
+test("a seek from the progress bar or Back 2 s ends a Play line range", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const { container } = renderEditor();
+  const audio = container.querySelector("audio")!;
+  const pauses = () => pause.mock.contexts.filter((c) => c === audio).length;
+  const clock = audioClock(audio, 0);
+  loadDuration(audio, 168);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Back 2 s" })).toBeEnabled());
+
+  // Play line 1 (1 s to 2 s), then seek with the progress bar: no pause at the line end.
+  await selectWord(user, "1.1");
+  press("l");
+  clock.paused = false;
+  fireEvent.play(audio);
+  const slider = screen.getByRole("slider", { name: "Seek" });
+  slider.focus();
+  press("ArrowRight");
+  expect(clock.seeks.at(-1)).toBe(6);
+  clock.now = 2.1;
+  fireEvent.timeUpdate(audio);
+  expect(pauses()).toBe(0);
+
+  // Again, ended by Back 2 s.
+  chip("1.1").focus();
+  press("l");
+  expect(clock.seeks.at(-1)).toBe(1);
+  await user.click(screen.getByRole("button", { name: "Back 2 s" }));
+  expect(clock.seeks.at(-1)).toBe(0);
+  clock.now = 2.1;
+  fireEvent.timeUpdate(audio);
+  expect(pauses()).toBe(0);
 });
