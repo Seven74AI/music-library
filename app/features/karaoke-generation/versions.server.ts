@@ -8,6 +8,7 @@ import {
   assertEditLockInTransaction,
   EditLockTransactionError,
   findWriteBlockedLock,
+  getLockStatus,
 } from "#app/utils/locks.server.ts";
 
 /**
@@ -20,29 +21,46 @@ export function jsonError(error: string, status: number) {
   return data({ success: false, error }, { status });
 }
 
-/** Take (or extend) the track's karaoke edit lock; error response if someone else holds it. */
+/** Fallback holder name when the lock vanished between the check and the read. */
+const UNKNOWN_HOLDER = "Someone else";
+
+/** 409 text naming the lock holder (display name = `user.name || user.username`). */
+export function lockedMessage(name: string) {
+  return `${name} is editing this karaoke`;
+}
+
+/** Take (or extend) the track's karaoke edit lock; error response naming the holder otherwise. */
 export async function requireKaraokeEditLock(trackId: string, userId: string) {
   const lock = await acquireLock(KARAOKE_LOCK_TYPE, trackId, userId);
-  if (!lock) return jsonError("Karaoke is being edited by someone else", 409);
-  return null;
+  if (lock) return null;
+  const holder = await getLockStatus(KARAOKE_LOCK_TYPE, trackId);
+  return jsonError(lockedMessage(holder?.lockedByName ?? UNKNOWN_HOLDER), 409);
 }
 
 /**
- * Non-acquiring: does someone other than `userId` hold the track's karaoke edit
- * lock? Never creates or extends a lock; the holder's identity is not returned.
+ * Non-acquiring: the display name of whoever other than `userId` holds the
+ * track's karaoke edit lock, or null when nobody else does. Never creates or
+ * extends a lock.
  */
-export async function isKaraokeLockedByOther(trackId: string, userId: string): Promise<boolean> {
+export async function karaokeLockHolderName(
+  trackId: string,
+  userId: string,
+): Promise<string | null> {
   const blocked = await findWriteBlockedLock(userId, [
     { entityType: KARAOKE_LOCK_TYPE, entityId: trackId },
   ]);
-  return Boolean(blocked);
+  return blocked?.lockedByName ?? null;
+}
+
+/** Non-acquiring: does someone other than `userId` hold the track's karaoke edit lock? */
+export async function isKaraokeLockedByOther(trackId: string, userId: string): Promise<boolean> {
+  return (await karaokeLockHolderName(trackId, userId)) !== null;
 }
 
 /** Non-acquiring check used by publish/restore. */
 export async function karaokeLockBlocker(trackId: string, userId: string) {
-  return (await isKaraokeLockedByOther(trackId, userId))
-    ? jsonError("Karaoke is being edited by someone else", 409)
-    : null;
+  const holder = await karaokeLockHolderName(trackId, userId);
+  return holder === null ? null : jsonError(lockedMessage(holder), 409);
 }
 
 class CasLostError extends Error {}
@@ -55,7 +73,8 @@ function isConflict(error: unknown): boolean {
 
 export type RepointResult =
   | { ok: true; previousVersionId: string | null }
-  | { ok: false; reason: "conflict" | "job_incomplete" | "locked" };
+  | { ok: false; reason: "conflict" | "job_incomplete" }
+  | { ok: false; reason: "locked"; lockedByName: string | null };
 
 /**
  * Compare-and-swap the track's `currentVersionId` to `versionId` and mark that
@@ -95,7 +114,10 @@ export async function casRepointCurrentVersion(
     });
   } catch (error) {
     if (error instanceof JobIncompleteError) return { ok: false, reason: "job_incomplete" };
-    if (error instanceof EditLockTransactionError) return { ok: false, reason: "locked" };
+    if (error instanceof EditLockTransactionError) {
+      const lockedByName = error.violation.kind === "other" ? error.violation.lockedByName : null;
+      return { ok: false, reason: "locked", lockedByName };
+    }
     if (error instanceof CasLostError || isConflict(error))
       return { ok: false, reason: "conflict" };
     throw error;
@@ -134,6 +156,8 @@ export type EditorVersion = {
   jobStatus: string | null;
   /** The version's video; `fileName` is null for a YouTube attach. Null when it has none. */
   video: { fileName: string | null } | null;
+  /** When the generation job started (its `createdAt`, ISO), or null without a job. */
+  jobStartedAt: string | null;
 };
 
 /**
@@ -147,7 +171,7 @@ export async function loadEditorVersion(
   const row = await prisma.trackKaraokeVersion.findUnique({
     where: { id: versionId },
     include: {
-      generationJob: { select: { status: true } },
+      generationJob: { select: { status: true, createdAt: true } },
       videoFile: { select: { fileName: true } },
     },
   });
@@ -162,6 +186,7 @@ export async function loadEditorVersion(
     lines: parseKaraokeLines(row.lines) ?? [],
     jobStatus: row.generationJob?.status ?? null,
     video: row.videoFile ? { fileName: row.videoFile.fileName } : null,
+    jobStartedAt: row.generationJob?.createdAt.toISOString() ?? null,
   };
 }
 
@@ -190,7 +215,7 @@ export async function publishVersionAction(request: Request) {
     if (result.reason === "job_incomplete")
       return jsonError("Version generation has not completed", 409);
     if (result.reason === "locked")
-      return jsonError("Karaoke is being edited by someone else", 409);
+      return jsonError(lockedMessage(result.lockedByName ?? UNKNOWN_HOLDER), 409);
     return jsonError("Karaoke changed concurrently; retry", 409);
   }
   return data({

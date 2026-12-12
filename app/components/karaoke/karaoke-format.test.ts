@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  formatElapsed,
   formatTime,
   formatVersionDate,
   languageName,
@@ -54,4 +55,11 @@ test("version dates use the viewer's locale, not an ISO string", () => {
     ),
   );
   expect(shown).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+});
+
+test("elapsed time reads as seconds, then minutes and seconds", () => {
+  expect(formatElapsed(42)).toBe("42 s");
+  expect(formatElapsed(65.9)).toBe("1 min 5 s");
+  expect(formatElapsed(120)).toBe("2 min");
+  expect(formatElapsed(-3)).toBe("0 s");
 });

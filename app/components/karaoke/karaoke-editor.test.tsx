@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider, useLoaderData, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -34,14 +34,11 @@ async function selectWord(user: ReturnType<typeof userEvent.setup>, id: string) 
   await user.click(screen.getByRole("button", { name: new RegExp(`^Select word ${id}:`) }));
 }
 
-/** Open a header sheet ("Re-align…" or "Versions") and return its region. */
-async function openSheet(
-  user: ReturnType<typeof userEvent.setup>,
-  which: "Re-align…" | "Versions",
-) {
+/** Open a header sheet ("Re-time…" or "Versions") and return its region. */
+async function openSheet(user: ReturnType<typeof userEvent.setup>, which: "Re-time…" | "Versions") {
   await user.click(screen.getByRole("button", { name: which }));
   return screen.findByRole("region", {
-    name: which === "Versions" ? "Version history" : "Re-align",
+    name: which === "Versions" ? "Version history" : "Re-time",
   });
 }
 
@@ -78,7 +75,7 @@ const versions: KaraokeVersionSummary[] = [
     createdAt: "2026-01-02T00:00:00.000Z",
     language: "en",
     source: "paste",
-    createdBy: "u1",
+    author: "You",
   },
   {
     id: "v0",
@@ -86,7 +83,15 @@ const versions: KaraokeVersionSummary[] = [
     createdAt: "2026-01-01T00:00:00.000Z",
     language: "en",
     source: "whisper",
-    createdBy: "u1",
+    author: "Ann",
+  },
+  {
+    id: "v2",
+    status: "draft",
+    createdAt: "2025-12-31T00:00:00.000Z",
+    language: "en",
+    source: "paste",
+    author: "Unknown",
   },
 ];
 
@@ -101,10 +106,10 @@ function Where() {
 /** Mimics the editor route: loader picks the version per `:versionId`, keyed by id + job status. */
 function EditorRoute({
   currentVersionId,
-  editLocked,
+  editLockedBy,
 }: {
   currentVersionId: string | null;
-  editLocked?: boolean;
+  editLockedBy?: string | null;
 }) {
   const v = useLoaderData() as KaraokeEditorVersion;
   return (
@@ -116,7 +121,7 @@ function EditorRoute({
         version={v}
         versions={versions}
         currentVersionId={currentVersionId}
-        editLocked={editLocked}
+        editLockedBy={editLockedBy}
       />
       <Where />
     </>
@@ -133,10 +138,10 @@ function renderEditor(
   currentVersionId: string | null = "v0",
   db: Record<string, KaraokeEditorVersion> = {},
   {
-    editLocked = false,
+    editLockedBy = null,
     appPlayer,
   }: {
-    editLocked?: boolean;
+    editLockedBy?: string | null;
     /** Render inside the app's player provider with this (stub) value. */
     appPlayer?: AudioPlayerContextType;
   } = {},
@@ -150,7 +155,7 @@ function renderEditor(
         id: "editor",
         path: "/library/:trackId/karaoke/:versionId",
         loader: ({ params }) => loadVersion(params.versionId!),
-        element: <EditorRoute currentVersionId={currentVersionId} editLocked={editLocked} />,
+        element: <EditorRoute currentVersionId={currentVersionId} editLockedBy={editLockedBy} />,
       },
       { path: "/library/:trackId", element: <Where /> },
     ],
@@ -261,11 +266,11 @@ test("the video takes no space until it loads, can be hidden, and is removed on 
   expect(screen.queryByRole("button", { name: /^(hide|show) video$/i })).toBeNull();
 });
 
-test("header opens Re-align and Version history sheets; the pinned player holds audio, preview and timeline", async () => {
+test("header opens Re-time and Version history sheets; the pinned player holds audio, preview and timeline", async () => {
   const user = userEvent.setup();
   const { container } = renderEditor();
   // Neither is an inline section of the page.
-  expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Version history" })).toBeNull();
 
   const player = screen.getByRole("region", { name: "Player" });
@@ -286,10 +291,10 @@ test("header opens Re-align and Version history sheets; the pinned player holds 
   expect(within(player).getByTestId("preview-lines")).toHaveTextContent("bye");
   expect(within(player).queryAllByTestId("word-chip")).toHaveLength(0);
 
-  const realign = await openSheet(user, "Re-align…");
+  const realign = await openSheet(user, "Re-time…");
   expect(within(realign).getByLabelText("Lyrics text")).toHaveValue("hello big\nbye");
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull());
 
   // Header: plain language/source names, no version id or raw codes; the status badge
   // sits in the pinned player's top row instead.
@@ -302,7 +307,7 @@ test("header opens Re-align and Version history sheets; the pinned player holds 
   // Version history: local friendly dates and plain words.
   const history = await openSheet(user, "Versions");
   const [newer, older] = within(history).getAllByRole("listitem");
-  expect([newer, older]).toHaveLength(2);
+  expect(within(history).getAllByRole("listitem")).toHaveLength(3);
   expect(
     within(newer!).getByRole("link", { name: formatVersionDate(versions[0]!.createdAt) }),
   ).toBeInTheDocument();
@@ -774,19 +779,19 @@ test("a line-level validation issue shows in that line's box, posts nothing and 
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-test("someone else's edit lock is shown on open; the actions still post and explain why they may be refused", async () => {
+test("someone else's edit lock is shown on open, naming the holder; the actions still post and explain why they may be refused", async () => {
   fetchMock.mockImplementation(() =>
-    json({ success: false, error: "Karaoke is being edited by someone else" }, 409),
+    json({ success: false, error: "Ann is editing this karaoke" }, 409),
   );
   const user = userEvent.setup();
-  const { unmount } = renderEditor({}, "v0", {}, { editLocked: true });
+  const { unmount } = renderEditor({}, "v0", {}, { editLockedBy: "Ann" });
   const player = screen.getByRole("region", { name: "Player" });
   const lockStatus = within(player)
     .getAllByRole("status")
-    .find((el) => /someone else/i.test(el.textContent ?? ""));
+    .find((el) => /^Ann is editing/.test(el.textContent ?? ""));
   expect(lockStatus).toBeDefined();
-  // Never names the holder; lists every refused action.
-  for (const action of ["Save", "Mark ready", "Re-align", "Re-transcribe", "Restore"]) {
+  // Names the holder; lists every refused action.
+  for (const action of ["Save", "Mark ready", "Re-time", "Transcribe from audio", "Restore"]) {
     expect(lockStatus).toHaveTextContent(action);
   }
 
@@ -797,20 +802,20 @@ test("someone else's edit lock is shown on open; the actions still post and expl
   expect(save).toBeEnabled();
   expect(markReady).toBeEnabled();
   for (const button of [save, markReady]) {
-    expect(button).toHaveAttribute("title");
+    expect(button.title).toMatch(/Ann/);
     expect(button).toHaveAccessibleDescription(lockStatus!.textContent!);
   }
-  const realign = await openSheet(user, "Re-align…");
-  for (const name of ["Re-align", "Re-transcribe"]) {
+  const realign = await openSheet(user, "Re-time…");
+  for (const name of ["Re-time", "Transcribe from audio"]) {
     const button = within(realign).getByRole("button", { name });
     expect(button).toBeEnabled();
     expect(button).toHaveAttribute("title");
     expect(button).toHaveAccessibleDescription(lockStatus!.textContent!);
   }
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull());
   const history = await openSheet(user, "Versions");
-  const restore = within(history).getByRole("button", { name: restoreName(versions[0]!) });
+  const restore = within(history).getByRole("button", { name: restoreName(versions[2]!) });
   expect(restore).toBeEnabled();
   expect(restore).toHaveAccessibleDescription(lockStatus!.textContent!);
   await user.keyboard("{Escape}");
@@ -820,14 +825,14 @@ test("someone else's edit lock is shown on open; the actions still post and expl
   await deleteWord(user, "2.1");
   expect(save).toBeEnabled();
   await user.click(save);
-  expect(await within(player).findByRole("alert")).toBeInTheDocument();
+  expect(await within(player).findByRole("alert")).toHaveTextContent(/Ann/);
   expect(fetchMock).toHaveBeenCalledTimes(1);
 
   // Unsaved edits: Mark ready gives its own reason, not the lock's; clean again, the lock's is back.
   expect(screen.getByRole("button", { name: "Mark ready" })).not.toHaveAttribute(
     "aria-describedby",
   );
-  expect(screen.getByRole("button", { name: "Mark ready" }).title).not.toMatch(/someone else/i);
+  expect(screen.getByRole("button", { name: "Mark ready" }).title).not.toMatch(/Ann/);
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(screen.getByRole("button", { name: "Mark ready" })).toHaveAccessibleDescription(
     lockStatus!.textContent!,
@@ -836,7 +841,7 @@ test("someone else's edit lock is shown on open; the actions still post and expl
 
   // No lock (or the viewer's own): no lock text, no extra title or description.
   renderEditor();
-  expect(screen.queryByText(/someone else/i)).toBeNull();
+  expect(screen.queryByText(/is editing this karaoke/i)).toBeNull();
   for (const name of ["Save", "Mark ready"]) {
     const button = screen.getByRole("button", { name });
     expect(button).not.toHaveAttribute("title");
@@ -844,17 +849,41 @@ test("someone else's edit lock is shown on open; the actions still post and expl
   }
 });
 
-test("version history lists versions, marks current, restore posts", async () => {
-  fetchMock.mockImplementation(() => json({ success: true, currentVersionId: "v1" }));
+test("version history names authors, marks the current and the open version, restore posts", async () => {
+  fetchMock.mockImplementation(() => json({ success: true, currentVersionId: "v2" }));
   const user = userEvent.setup();
+  const { unmount } = renderEditor({}, "v1");
+  // The open version that is also current shows both marks and no Restore.
+  let history = await openSheet(user, "Versions");
+  let [open] = within(history).getAllByRole("listitem");
+  expect(within(open!).getByText("Current")).toBeInTheDocument();
+  expect(within(open!).getByText("Viewing")).toBeInTheDocument();
+  expect(within(open!).queryByRole("button", { name: /^Restore/ })).toBeNull();
+  unmount();
+
   renderEditor();
-  const history = await openSheet(user, "Versions");
-  expect(within(history).getAllByRole("listitem")).toHaveLength(2);
-  expect(within(history).getByText(/current/i)).toBeInTheDocument();
-  expect(within(history).queryByRole("button", { name: restoreName(versions[1]!) })).toBeNull();
-  await user.click(within(history).getByRole("button", { name: restoreName(versions[0]!) }));
+  history = await openSheet(user, "Versions");
+  const rows = within(history).getAllByRole("listitem");
+  expect(rows).toHaveLength(3);
+  open = rows[0];
+  const [, current, other] = rows;
+  // The open version: Viewing (the link is the current page), no Restore.
+  expect(within(open!).getByText("Viewing")).toBeInTheDocument();
+  expect(within(open!).getByRole("link")).toHaveAttribute("aria-current", "page");
+  expect(within(open!).queryByRole("button", { name: /^Restore/ })).toBeNull();
+  expect(within(open!).queryByText("Current")).toBeNull();
+  // The current version: Current, no Restore.
+  expect(within(current!).getByText("Current")).toBeInTheDocument();
+  expect(within(current!).queryByText("Viewing")).toBeNull();
+  expect(within(current!).getByRole("link")).not.toHaveAttribute("aria-current");
+  expect(within(current!).queryByRole("button", { name: /^Restore/ })).toBeNull();
+  // Every row names its author.
+  expect(open).toHaveTextContent("by You");
+  expect(current).toHaveTextContent("by Ann");
+  expect(other).toHaveTextContent("by Unknown");
+  await user.click(within(other!).getByRole("button", { name: restoreName(versions[2]!) }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-  expect(bodyOf("/resources/karaoke/restore").get("versionId")).toBe("v1");
+  expect(bodyOf("/resources/karaoke/restore").get("versionId")).toBe("v2");
   // The sheet closes so the outcome shows on the page.
   expect(await screen.findByText("Restored")).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Version history" })).toBeNull();
@@ -1005,11 +1034,32 @@ test("Mark ready without a video asks first and posts only on Mark ready anyway"
   expect(bodyOf("/resources/karaoke/mark-ready").get("versionId")).toBe("v1");
 });
 
-test("mark ready is disabled while generating, and editing is replaced by a status", () => {
+test("mark ready is disabled while generating, and editing is replaced by a status that says how long the job has run", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    vi.setSystemTime(new Date("2026-06-01T12:01:05.000Z"));
+    renderEditor({
+      jobStatus: "processing",
+      lines: [],
+      jobStartedAt: "2026-06-01T12:00:00.000Z",
+    });
+    const elapsed = screen.getByTestId("generation-elapsed");
+    expect(elapsed).toHaveTextContent("Running for 1 min 5 s");
+    // The ticking time sits outside the live status, so it is not re-announced every second.
+    expect(elapsed.closest('[role="status"]')).toBeNull();
+    expect(screen.getByText(/generating word timings/i)).toHaveAttribute("role", "status");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(elapsed).toHaveTextContent("Running for 1 min 6 s");
+    expect(screen.queryByRole("button", { name: "Open Re-time…" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
+  } finally {
+    vi.useRealTimers();
+  }
+  cleanup();
+  // No job start known: no elapsed time.
   renderEditor({ jobStatus: "processing", lines: [] });
-  expect(screen.getByText(/generating/i)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Open Re-align…" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
+  expect(screen.getByText(/generating word timings/i)).toBeInTheDocument();
+  expect(screen.queryByTestId("generation-elapsed")).toBeNull();
 });
 
 test("mark ready is disabled with unsaved changes", async () => {
@@ -1020,15 +1070,15 @@ test("mark ready is disabled with unsaved changes", async () => {
   expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
 });
 
-test("re-align posts the text; re-transcribe posts an explicit empty text", async () => {
+test("re-time posts the text; transcribe from audio posts an explicit empty text", async () => {
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v3", jobId: "j1" }));
   const user = userEvent.setup();
   renderEditor();
-  await openSheet(user, "Re-align…");
+  await openSheet(user, "Re-time…");
   const text = screen.getByLabelText("Lyrics text");
   await user.clear(text);
   await user.type(text, "new words");
-  await user.click(screen.getByRole("button", { name: "Re-align" }));
+  await user.click(screen.getByRole("button", { name: "Re-time" }));
   await waitFor(() =>
     expect(screen.getByTestId("where").textContent).toBe("/library/t1/karaoke/v3"),
   );
@@ -1038,8 +1088,8 @@ test("re-align posts the text; re-transcribe posts an explicit empty text", asyn
   expect(body.get("text")).toBe("new words");
 
   fetchMock.mockClear();
-  await openSheet(user, "Re-align…");
-  await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
+  await openSheet(user, "Re-time…");
+  await user.click(screen.getByRole("button", { name: "Transcribe from audio" }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   expect(screen.queryByRole("alertdialog")).toBeNull();
   const body2 = bodyOf("/resources/karaoke/re-align");
@@ -1073,17 +1123,17 @@ test("preview audio surfaces an error when the source cannot be resolved", async
   expect(screen.getByTestId("karaoke-waveform")).not.toHaveAttribute("aria-busy");
 });
 
-test("re-align, re-transcribe and restore are disabled while generating", async () => {
+test("re-time, transcribe from audio and restore are disabled while generating", async () => {
   const user = userEvent.setup();
   renderEditor({ jobStatus: "dispatched", lines: [] });
   expect(screen.queryByTestId("karaoke-waveform")).toBeNull();
-  const realign = await openSheet(user, "Re-align…");
-  expect(within(realign).getByRole("button", { name: "Re-align" })).toBeDisabled();
-  expect(within(realign).getByRole("button", { name: "Re-transcribe" })).toBeDisabled();
+  const realign = await openSheet(user, "Re-time…");
+  expect(within(realign).getByRole("button", { name: "Re-time" })).toBeDisabled();
+  expect(within(realign).getByRole("button", { name: "Transcribe from audio" })).toBeDisabled();
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull());
   const history = await openSheet(user, "Versions");
-  expect(within(history).getByRole("button", { name: restoreName(versions[0]!) })).toBeDisabled();
+  expect(within(history).getByRole("button", { name: restoreName(versions[2]!) })).toBeDisabled();
 });
 
 test("with no lines, Mark ready is disabled and Add first word starts a line at the playhead", async () => {
@@ -1092,22 +1142,24 @@ test("with no lines, Mark ready is disabled and Add first word starts a line at 
   stubAudioTime(container.querySelector("audio")!, 7.5);
   expect(screen.getByRole("button", { name: "Mark ready" })).toBeDisabled();
   expect(screen.getByText("No lines yet.")).toBeInTheDocument();
-  // The prompt explains how to get lines and opens the Re-align sheet.
+  // The prompt explains how to get lines and opens the Re-time sheet.
   const lines = screen.getByRole("region", { name: "Lines" });
-  expect(lines).toHaveTextContent(/Re-align/);
-  expect(lines).toHaveTextContent(/Re-transcribe/);
-  await user.click(within(lines).getByRole("button", { name: "Open Re-align…" }));
-  const realign = await screen.findByRole("region", { name: "Re-align" });
-  expect(within(realign).getByRole("button", { name: "Re-transcribe" })).toBeInTheDocument();
+  expect(lines).toHaveTextContent(/Re-time/);
+  expect(lines).toHaveTextContent(/Transcribe from audio/);
+  await user.click(within(lines).getByRole("button", { name: "Open Re-time…" }));
+  const realign = await screen.findByRole("region", { name: "Re-time" });
+  expect(
+    within(realign).getByRole("button", { name: "Transcribe from audio" }),
+  ).toBeInTheDocument();
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull());
   await user.type(screen.getByLabelText("First word text"), "hi");
   await user.click(screen.getByRole("button", { name: "Add first word" }));
   expect(screen.getAllByTestId("word-chip").map((c) => c.textContent)).toEqual(["hi"]);
   expect(chip("1.1")).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByLabelText("Start 1.1")).toHaveValue("00:07.50");
   expect(screen.queryByText("No lines yet.")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Open Re-align…" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open Re-time…" })).toBeNull();
 });
 
 test("time inputs show mm:ss.cc, commit typed times on blur or Enter, and revert invalid text", async () => {
@@ -1558,20 +1610,20 @@ test("same-path navigations (restore) are never blocked by unsaved edits", async
   renderEditor();
   await deleteWord(user, "2.1");
   const history = await openSheet(user, "Versions");
-  await user.click(within(history).getByRole("button", { name: restoreName(versions[0]!) }));
+  await user.click(within(history).getByRole("button", { name: restoreName(versions[2]!) }));
   expect(await screen.findByText("Restored")).toBeInTheDocument();
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
 });
 
-test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps edits", async () => {
+test("re-time and transcribe from audio with unsaved edits confirm first; Cancel keeps edits", async () => {
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v3", jobId: "j1" }));
   const user = userEvent.setup();
   renderEditor();
   await deleteWord(user, "2.1");
 
-  await openSheet(user, "Re-align…");
-  await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
+  await openSheet(user, "Re-time…");
+  await user.click(screen.getByRole("button", { name: "Transcribe from audio" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
   );
@@ -1579,11 +1631,11 @@ test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps 
   expect(fetchMock).not.toHaveBeenCalled();
   expect(screen.getAllByTestId("word-chip")).toHaveLength(2);
 
-  await openSheet(user, "Re-align…");
-  await user.click(screen.getByRole("button", { name: "Re-align" }));
+  await openSheet(user, "Re-time…");
+  await user.click(screen.getByRole("button", { name: "Re-time" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
-      name: /discard edits and re-align/i,
+      name: /discard edits and re-time/i,
     }),
   );
   await waitFor(() =>
@@ -1593,15 +1645,15 @@ test("re-align and re-transcribe with unsaved edits confirm first; Cancel keeps 
   // The editor's own navigation does not trigger the leave prompt.
   expect(screen.queryByRole("alertdialog")).toBeNull();
 
-  // Confirming re-transcribe posts an explicit empty text and navigates, also unprompted.
+  // Confirming transcribe from audio posts an explicit empty text and navigates, also unprompted.
   fetchMock.mockClear();
   fetchMock.mockImplementation(() => json({ success: true, versionId: "v4", jobId: "j2" }));
   await deleteWord(user, "2.1");
-  await openSheet(user, "Re-align…");
-  await user.click(screen.getByRole("button", { name: "Re-transcribe" }));
+  await openSheet(user, "Re-time…");
+  await user.click(screen.getByRole("button", { name: "Transcribe from audio" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
-      name: /discard edits and re-transcribe/i,
+      name: /discard edits and transcribe from audio/i,
     }),
   );
   await waitFor(() =>
@@ -1712,12 +1764,12 @@ test("keyboard: Space plays/pauses, arrows walk words across lines, S/E/[ ] { } 
   await user.type(word, " se[[]{{}t?");
   expect(word).toHaveValue("big se[]{}t?");
   await user.type(screen.getByLabelText("End 1.2"), "t");
-  await user.click(screen.getByRole("button", { name: "Re-align…" }));
+  await user.click(screen.getByRole("button", { name: "Re-time…" }));
   const lyrics = await screen.findByLabelText("Lyrics text");
   await user.type(lyrics, " t?");
   expect(lyrics).toHaveValue("hello big\nbye t?");
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-align" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Re-time" })).toBeNull());
   expect(play).toHaveBeenCalledTimes(1);
   expect(start()).toBe("00:01.00");
   expect(screen.getByRole("button", { name: "Tap mode" })).toHaveAttribute("aria-pressed", "false");
@@ -2366,4 +2418,42 @@ test("a seek from the progress bar or Back 2 s ends a Play line range", async ()
   clock.now = 2.1;
   fireEvent.timeUpdate(audio);
   expect(pauses()).toBe(0);
+});
+
+test("Lines: a pause of more than 2 s widens the gap; on a wide window the one selected-word editor sits beside Lines", async () => {
+  const user = userEvent.setup();
+  const lines = [
+    [{ word: "a", start: 1, end: 1.5 }],
+    [],
+    [{ word: "b", start: 4, end: 4.5 }],
+    [{ word: "c", start: 5, end: 5.5 }],
+  ];
+  const { unmount } = renderEditor({ lines });
+  const gapped = () =>
+    screen.getAllByTestId("karaoke-line").map((row) => row.hasAttribute("data-gap-before"));
+  // Measured from the previous sung line's end; empty lines never get the gap.
+  expect(gapped()).toEqual([false, false, true, false]);
+  // Narrow (and jsdom): the editor opens under the selected word's line.
+  await selectWord(user, "3.1");
+  expect(
+    within(screen.getAllByTestId("karaoke-line")[2]!).getByTestId("selected-word-editor"),
+  ).toBeInTheDocument();
+  unmount();
+
+  const matchMedia = vi.fn((query: string) => ({
+    matches: query === "(min-width: 1280px)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.stubGlobal("matchMedia", matchMedia);
+  renderEditor({ lines });
+  await selectWord(user, "3.1");
+  const editors = screen.getAllByTestId("selected-word-editor");
+  expect(editors).toHaveLength(1);
+  for (const row of screen.getAllByTestId("karaoke-line")) {
+    expect(within(row).queryByTestId("selected-word-editor")).toBeNull();
+  }
+  // It still edits the selected word, and the selected line's Join stays a tab stop.
+  expect(within(editors[0]!).getByLabelText("Word 3.1")).toHaveValue("b");
+  expect(screen.getByRole("button", { name: "Join line 3 with next" }).tabIndex).toBe(0);
 });

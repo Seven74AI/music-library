@@ -2,7 +2,7 @@ import { data, Link, useRevalidator } from "react-router";
 import { useEffect } from "react";
 import { KaraokeEditor } from "#app/components/karaoke/karaoke-editor.tsx";
 import {
-  isKaraokeLockedByOther,
+  karaokeLockHolderName,
   loadEditorVersion,
 } from "#app/features/karaoke-generation/versions.server.ts";
 import { requireUserId } from "#app/utils/auth.server.ts";
@@ -19,7 +19,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   if (!track) throw data("Track not found", { status: 404 });
   const version = await loadEditorVersion(track.id, params.versionId);
   if (!version) throw data("Version not found", { status: 404 });
-  const [versions, pointer, editLocked] = await Promise.all([
+  const [versions, pointer, editLockedBy] = await Promise.all([
     prisma.trackKaraokeVersion.findMany({
       where: { trackId: track.id },
       orderBy: { createdAt: "desc" },
@@ -30,6 +30,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         createdAt: true,
         language: true,
         source: true,
+        creator: { select: { name: true, username: true } },
       },
     }),
     prisma.trackKaraoke.findUnique({
@@ -38,7 +39,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     }),
     // Non-acquiring (never takes the lock); like every lock check it first prunes expired
     // locks. A lock the viewer holds counts as none.
-    isKaraokeLockedByOther(track.id, userId),
+    karaokeLockHolderName(track.id, userId),
   ]);
   return {
     track: { id: track.id, title: track.title, artist: track.artist.name },
@@ -46,19 +47,25 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     versions: versions.map((v) => ({
       id: v.id,
       status: v.status,
-      createdBy: v.createdBy,
+      // Label only (computed here, where the viewer is known); no other user ids.
+      author:
+        v.createdBy === null || v.creator === null
+          ? "Unknown"
+          : v.createdBy === userId
+            ? "You"
+            : v.creator.name || v.creator.username,
       language: v.language,
       source: v.source,
       createdAt: v.createdAt.toISOString(),
     })),
     currentVersionId: pointer?.currentVersionId ?? null,
-    // Boolean only: the holder's id/name never reaches the client.
-    editLocked,
+    // The holder's display name (never their id), or null when nobody else holds it.
+    editLockedBy,
   };
 }
 
 export default function KaraokeEditorRoute({ loaderData }: Route.ComponentProps) {
-  const { track, version, versions, currentVersionId, editLocked } = loaderData;
+  const { track, version, versions, currentVersionId, editLockedBy } = loaderData;
   const revalidator = useRevalidator();
   const generating =
     version.jobStatus !== null &&
@@ -74,22 +81,23 @@ export default function KaraokeEditorRoute({ loaderData }: Route.ComponentProps)
   }, [generating]);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4">
-      <div>
-        <Link className="text-sm underline" to={`/library/${track.id}`}>
-          ← {track.title}
-        </Link>
-        <h1 className="heading-page">
-          Karaoke editor — {track.title} · {track.artist}
-        </h1>
-      </div>
+    <div className="pb-4">
       <KaraokeEditor
         key={`${version.id}:${version.jobStatus}`}
         trackId={track.id}
         version={version}
         versions={versions}
         currentVersionId={currentVersionId}
-        editLocked={editLocked}
+        editLockedBy={editLockedBy}
+        heading={
+          <>
+            <Link className="text-sm underline" to={`/library/${track.id}`}>
+              ← {track.title}
+            </Link>
+            <h1 className="heading-page">{track.title}</h1>
+            <p className="text-muted-foreground text-sm">{track.artist}</p>
+          </>
+        }
       />
     </div>
   );

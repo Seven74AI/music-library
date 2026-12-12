@@ -22,6 +22,22 @@ import {
 import { formatTime, parseTime } from "./karaoke-format.ts";
 
 const NUDGE = 0.05;
+/** A line starting more than this many seconds after the previous sung line ends gets a wider gap. */
+const LINE_GAP_SECONDS = 2;
+
+/**
+ * For each line: does it start more than `LINE_GAP_SECONDS` after the end of the
+ * nearest previous non-empty line? Empty lines never do.
+ */
+function gapsBefore(lines: KaraokeLines): boolean[] {
+  let prevEnd: number | null = null;
+  return lines.map((line) => {
+    if (line.length === 0) return false;
+    const gap = prevEnd !== null && line[0]!.start - prevEnd > LINE_GAP_SECONDS;
+    prevEnd = line[line.length - 1]!.end;
+    return gap;
+  });
+}
 
 /** Height for every selected-word editor control: roomy on phones and touch, compact on desktop. */
 const CONTROL_H = "h-11 sm:h-8 pointer-coarse:h-11";
@@ -211,6 +227,7 @@ export function KaraokeLineList({
   playingWord = null,
   playingLine = null,
   onPlayLine,
+  editorBeside = false,
 }: {
   lines: KaraokeLines;
   selected: { l: number; w: number } | null;
@@ -230,8 +247,13 @@ export function KaraokeLineList({
   /** Current audio time, where a first word starts. */
   getPlayhead: () => number;
   disabled?: boolean;
-  /** A validation problem to show inside line `l`'s box (word `w` when word-level). */
+  /** A validation problem to show inside line `l`'s row (word `w` when word-level). */
   problem?: { l: number; w?: number; message: string } | null;
+  /**
+   * Wide window: render the one selected-word editor in a sticky column beside
+   * Lines instead of under the selected line.
+   */
+  editorBeside?: boolean;
 }) {
   const sel = selected && lines[selected.l]?.[selected.w] ? selected : null;
   /** Which side of the selected word the new-word form adds to; closes when the selection moves. */
@@ -257,6 +279,8 @@ export function KaraokeLineList({
   const firstLine = lines.findIndex((line) => line.length > 0);
   const tabStop = sel ?? (firstLine >= 0 ? { l: firstLine, w: 0 } : null);
 
+  const gaps = gapsBefore(lines);
+
   function renderEditor(l: number, w: number) {
     const line = lines[l]!;
     const word = line[w]!;
@@ -264,7 +288,7 @@ export function KaraokeLineList({
     return (
       <div
         data-testid="selected-word-editor"
-        className="bg-muted/40 mt-2 flex flex-wrap items-start gap-x-6 gap-y-3 rounded p-2"
+        className={`bg-muted/40 flex flex-wrap items-start gap-x-6 gap-y-3 rounded p-2 ${editorBeside ? "" : "mt-2"}`}
       >
         <EditorGroup name="Timing">
           {(["start", "end"] as const).map((field) => {
@@ -458,47 +482,42 @@ export function KaraokeLineList({
     );
   }
 
-  return (
-    <div ref={listRef} className="space-y-1">
-      {lines.length === 0 ? <p className="text-muted-foreground text-sm">No lines yet.</p> : null}
-      {!hasWords ? (
-        <NewWordForm
-          label="First word text"
-          submitLabel="Add first word"
-          disabled={disabled}
-          onAdd={(text) =>
-            onEdit(addFirstWord(lines, text, getPlayhead()), undefined, { l: 0, w: 0 })
-          }
-        />
-      ) : null}
+  const rows = (
+    <div data-testid="karaoke-line-list" className="divide-y">
       {lines.map((line, l) => {
         const n = l + 1;
         const lineSelected = sel?.l === l;
+        const gap = gaps[l]!;
         return (
           <div
             key={l}
             data-testid="karaoke-line"
             data-line-index={l}
-            className="rounded border px-2 py-1"
+            data-gap-before={gap ? "" : undefined}
+            className={`group ${gap ? "pt-6 pb-1.5" : "py-1.5"}`}
           >
             <div className="flex items-start gap-2">
-              <div className="flex w-28 shrink-0 flex-wrap items-center gap-1 pt-0.5 text-xs">
+              {/* Narrow gutter: the line number (a Play line button) and the playing marker. */}
+              <div className="flex w-16 shrink-0 items-center gap-1 text-xs">
                 {line.length > 0 ? (
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className={`gap-1 px-1.5 text-xs font-medium ${CONTROL_H}`}
+                    className={`gap-1 px-1.5 text-xs font-medium tabular-nums ${CONTROL_H}`}
                     aria-label={`Play line ${n}`}
                     title="Play this line (L; Shift+L loops)"
                     // Like Join: only the selected line's button is a tab stop.
                     tabIndex={lineSelected ? 0 : -1}
                     onClick={() => onPlayLine?.(l)}
                   >
-                    <Icon>▶</Icon> Line {n}
+                    <Icon>▶</Icon> {n}
                   </Button>
                 ) : (
-                  <span className="font-medium">Line {n}</span>
+                  <span className="text-muted-foreground px-1.5 font-medium tabular-nums">
+                    <span className="sr-only">Line </span>
+                    {n}
+                  </span>
                 )}
                 {playingLine === l ? (
                   <span data-testid="playing-line-marker">
@@ -508,30 +527,8 @@ export function KaraokeLineList({
                     <span className="sr-only">Playing</span>
                   </span>
                 ) : null}
-                <EditorButton
-                  label={`Join line ${n} with next`}
-                  title="Join this line with the next one"
-                  className="h-7"
-                  disabled={disabled || line.length === 0 || !lines[l + 1]?.length}
-                  // Only the selected line's Join is a tab stop, so tab order doesn't grow with the song.
-                  tabIndex={lineSelected ? 0 : -1}
-                  onClick={() => onEdit(joinWithNextLine(lines, l))}
-                >
-                  Join
-                </EditorButton>
-                {line.length === 0 ? (
-                  <EditorButton
-                    label={`Remove line ${n}`}
-                    title="Remove this empty line"
-                    className="h-7"
-                    disabled={disabled}
-                    onClick={() => onEdit(removeLine(lines, l))}
-                  >
-                    Remove
-                  </EditorButton>
-                ) : null}
               </div>
-              <div className="flex flex-wrap gap-1">
+              <div className="flex min-w-0 flex-1 flex-wrap gap-1 pt-1">
                 {line.map((word, w) => {
                   const isSel = sel?.l === l && sel.w === w;
                   // Selected wins; playing differs from selected by its underline, not only colour.
@@ -567,16 +564,71 @@ export function KaraokeLineList({
                   );
                 })}
               </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <EditorButton
+                  label={`Join line ${n} with next`}
+                  title="Join this line with the next one"
+                  // Shown on the selected line; elsewhere only on hover or keyboard focus within the row.
+                  className={`${CONTROL_H} ${lineSelected ? "" : "invisible group-focus-within:visible group-hover:visible pointer-coarse:visible"}`}
+                  disabled={disabled || line.length === 0 || !lines[l + 1]?.length}
+                  // Only the selected line's Join is a tab stop, so tab order doesn't grow with the song.
+                  tabIndex={lineSelected ? 0 : -1}
+                  onClick={() => onEdit(joinWithNextLine(lines, l))}
+                >
+                  Join
+                </EditorButton>
+                {line.length === 0 ? (
+                  <EditorButton
+                    label={`Remove line ${n}`}
+                    title="Remove this empty line"
+                    disabled={disabled}
+                    onClick={() => onEdit(removeLine(lines, l))}
+                  >
+                    Remove
+                  </EditorButton>
+                ) : null}
+              </div>
             </div>
             {problem?.l === l ? (
               <p role="alert" className="text-destructive mt-1 text-sm">
                 {problem.message}
               </p>
             ) : null}
-            {lineSelected ? renderEditor(sel!.l, sel!.w) : null}
+            {lineSelected && !editorBeside ? renderEditor(sel!.l, sel!.w) : null}
           </div>
         );
       })}
+    </div>
+  );
+
+  return (
+    <div ref={listRef} className="space-y-1">
+      {lines.length === 0 ? <p className="text-muted-foreground text-sm">No lines yet.</p> : null}
+      {!hasWords ? (
+        <NewWordForm
+          label="First word text"
+          submitLabel="Add first word"
+          disabled={disabled}
+          onAdd={(text) =>
+            onEdit(addFirstWord(lines, text, getPlayhead()), undefined, { l: 0, w: 0 })
+          }
+        />
+      ) : null}
+      {editorBeside ? (
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,70ch)_minmax(0,1fr)]">
+          {rows}
+          {/* One editor instance, sticky just below the pinned player. */}
+          <div className="sticky top-[calc(var(--karaoke-player-h,0px)+0.5rem)] max-h-[calc(100vh-var(--karaoke-player-h,0px)-1rem)] self-start overflow-y-auto">
+            {sel ? (
+              renderEditor(sel.l, sel.w)
+            ) : (
+              <p className="text-muted-foreground text-sm">Select a word to edit it here.</p>
+            )}
+          </div>
+        </div>
+      ) : (
+        rows
+      )}
     </div>
   );
 }

@@ -271,6 +271,7 @@ export function KaraokeWaveform({
   onWordTimeChange,
   onDragStart,
   status = null,
+  controls = null,
 }: {
   peaks: number[];
   duration: number;
@@ -287,6 +288,8 @@ export function KaraokeWaveform({
   onDragStart?: () => void;
   /** Why the timeline is not fully usable yet (audio or waveform still loading, or audio failed). */
   status?: TimelineStatus | null;
+  /** Rendered at the start of the zoom row (the editor's transport), so they share one row. */
+  controls?: React.ReactNode;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -565,21 +568,24 @@ export function KaraokeWaveform({
 
   return (
     <div className="space-y-1">
-      <div role="group" aria-label="Timeline zoom" className="flex items-center gap-1">
-        <span className="text-muted-foreground mr-1 text-xs">Zoom</span>
-        {ZOOMS.map(({ zoom: z, label }) => (
-          <Button
-            key={label}
-            type="button"
-            size="sm"
-            variant={zoom === z ? "secondary" : "outline"}
-            className="h-7 px-2 text-xs"
-            aria-pressed={zoom === z}
-            onClick={() => setZoom(z)}
-          >
-            {label}
-          </Button>
-        ))}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {controls}
+        <div role="group" aria-label="Timeline zoom" className="flex items-center gap-1">
+          <span className="text-muted-foreground mr-1 text-xs">Zoom</span>
+          {ZOOMS.map(({ zoom: z, label }) => (
+            <Button
+              key={label}
+              type="button"
+              size="sm"
+              variant={zoom === z ? "secondary" : "outline"}
+              className="h-8 px-2 text-xs"
+              aria-pressed={zoom === z}
+              onClick={() => setZoom(z)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
       </div>
       {/* The status overlays the timeline box so it never adds height to the pinned player. */}
       <div className="relative">

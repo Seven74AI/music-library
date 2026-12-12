@@ -42,6 +42,7 @@ import {
 } from "#app/features/track-video/karaoke-lines.ts";
 import { errorMessage, postBody, postForm } from "./karaoke-api.ts";
 import {
+  formatElapsed,
   formatTime,
   formatVersionDate,
   languageName,
@@ -62,6 +63,8 @@ export type KaraokeEditorVersion = {
   jobStatus: string | null;
   /** The version's video (`fileName` null for a YouTube attach); null when it has none. */
   video: { fileName: string | null } | null;
+  /** When the generation job started (ISO); null or absent without a job. */
+  jobStartedAt?: string | null;
 };
 
 export type KaraokeVersionSummary = {
@@ -70,7 +73,8 @@ export type KaraokeVersionSummary = {
   createdAt: string;
   language: string;
   source: string;
-  createdBy: string | null;
+  /** Who saved it, as a label: "You", the author's display name, or "Unknown". */
+  author: string;
 };
 
 const VIDEO_DRIFT_SECONDS = 0.3;
@@ -146,7 +150,8 @@ const HAND_SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End"]);
 
 /** Id of the lock status; lock-affected buttons point at it with `aria-describedby`. */
 const LOCK_MESSAGE_ID = "karaoke-lock-message";
-const LOCK_TITLE = "Someone else is editing this karaoke";
+/** From this width the selected-word editor sits beside Lines instead of under its line. */
+const EDITOR_BESIDE_QUERY = "(min-width: 1280px)";
 
 /**
  * Editor place carried across the remount that follows a successful Save (the
@@ -204,14 +209,20 @@ export function KaraokeEditor({
   version,
   versions,
   currentVersionId,
-  editLocked = false,
+  editLockedBy = null,
+  heading = null,
 }: {
   trackId: string;
   version: KaraokeEditorVersion;
   versions: KaraokeVersionSummary[];
   currentVersionId: string | null;
-  /** Someone else holds the track's karaoke edit lock (checked on load; never taken). */
-  editLocked?: boolean;
+  /**
+   * Display name of whoever else holds the track's karaoke edit lock (checked on
+   * load; never taken), or null when nobody else does.
+   */
+  editLockedBy?: string | null;
+  /** The page's title block (back link, h1, artist), shown at the start of the header row. */
+  heading?: React.ReactNode;
 }) {
   const navigate = useNavigate();
   // Read (not consumed) during render so StrictMode's double render sees the
@@ -297,6 +308,34 @@ export function KaraokeEditor({
   const savingRef = useRef(false);
   /** The field Ctrl/⌘+S blurred; refocused when nothing ends up saved. */
   const shortcutBlurredRef = useRef<HTMLElement | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** Wide window: the selected-word editor sits beside Lines. Client-only (false on SSR and jsdom). */
+  const [editorBeside, setEditorBeside] = useState(false);
+  /** Wall clock for the generating status; null until mounted, so SSR never shows elapsed time. */
+  const [now, setNow] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(EDITOR_BESIDE_QUERY);
+    setEditorBeside(query.matches);
+    const onChange = (e: MediaQueryListEvent) => setEditorBeside(e.matches);
+    query.addEventListener?.("change", onChange);
+    return () => query.removeEventListener?.("change", onChange);
+  }, []);
+
+  // The pinned player's height, as a CSS variable, so the side editor sticks just below it.
+  useLayoutEffect(() => {
+    const player = playerRef.current;
+    const root = rootRef.current;
+    if (!player || !root) return;
+    const measure = () =>
+      root.style.setProperty("--karaoke-player-h", `${player.getBoundingClientRect().height}px`);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(player);
+    return () => ro.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     // Any editor mount ends the post-Save handoff, so a place left behind by a
@@ -372,6 +411,18 @@ export function KaraokeEditor({
     version.jobStatus !== null &&
     version.jobStatus !== "completed" &&
     version.jobStatus !== "failed";
+  const jobStartedAt = version.jobStartedAt ?? null;
+  useEffect(() => {
+    if (!generating || !jobStartedAt) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [generating, jobStartedAt]);
+  const jobStartMs = jobStartedAt ? Date.parse(jobStartedAt) : Number.NaN;
+  const elapsed =
+    generating && now !== null && Number.isFinite(jobStartMs)
+      ? formatElapsed((now - jobStartMs) / 1000)
+      : null;
   const dirty = useMemo(
     () => JSON.stringify(lines) !== JSON.stringify(version.lines),
     [lines, version.lines],
@@ -953,7 +1004,7 @@ export function KaraokeEditor({
     void run(
       "/resources/karaoke/re-align",
       { versionId: version.id, text: kind === "realign" ? text : "" },
-      kind === "realign" ? "Could not re-align" : "Could not re-transcribe",
+      kind === "realign" ? "Could not re-time" : "Could not transcribe from audio",
       (json) => {
         leavingRef.current = true;
         void navigate(versionPath(json.versionId));
@@ -1054,7 +1105,10 @@ export function KaraokeEditor({
   // Drags replace `lines` directly, so binding to the reference clears it on any change.
   const shownProblem = problem?.lines === lines ? problem : null;
   /** Lock-affected buttons stay enabled (the lock may expire; a 409 is the fallback) but say why. */
-  const lockProps = editLocked ? { title: LOCK_TITLE, "aria-describedby": LOCK_MESSAGE_ID } : {};
+  const lockProps =
+    editLockedBy !== null
+      ? { title: `${editLockedBy} is editing this karaoke`, "aria-describedby": LOCK_MESSAGE_ID }
+      : {};
   const timelineStatus: TimelineStatus | null = audioError
     ? "unavailable"
     : !(duration > 0)
@@ -1063,44 +1117,112 @@ export function KaraokeEditor({
         ? "loading-peaks"
         : null;
 
+  /** Play/Pause, Back 2 s, progress, time and speed; shares the timeline's zoom row when it shows. */
+  const transport = (
+    <div
+      role="group"
+      aria-label="Transport"
+      className="flex min-w-[min(100%,28rem)] flex-1 flex-wrap items-center gap-2"
+    >
+      <Button
+        type="button"
+        size="sm"
+        className="w-9 px-0"
+        aria-label={playing ? "Pause" : "Play"}
+        disabled={!audioSrc || audioError !== null}
+        onClick={togglePlay}
+      >
+        <Icon name={playing ? "pause" : "play"} className="size-4" />
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        title="Jump back 2 seconds"
+        disabled={!audioSrc || audioError !== null}
+        onClick={back}
+      >
+        Back 2 s
+      </Button>
+      <PlayerSeekSlider
+        currentTime={playhead ?? 0}
+        duration={duration}
+        onSeekTo={seek}
+        hideTimes
+        label="Seek"
+        className="min-w-32 flex-1"
+      />
+      <span data-testid="transport-time" className="text-sm tabular-nums">
+        {formatTime(playhead ?? 0)} / {duration > 0 ? formatTime(duration) : "--:--.--"}
+      </span>
+      <div role="group" aria-label="Speed" className="flex items-center gap-1">
+        {SPEEDS.map((rate) => (
+          <Button
+            key={rate}
+            type="button"
+            size="sm"
+            variant={speed === rate ? "secondary" : "outline"}
+            className="h-8 px-2 text-xs"
+            aria-pressed={speed === rate}
+            onClick={() => setSpeed(rate)}
+          >
+            {rate}×
+          </Button>
+        ))}
+      </div>
+      {video === "ready" ? (
+        <Button type="button" size="sm" variant="outline" onClick={() => setVideoHidden((h) => !h)}>
+          {videoHidden ? "Show video" : "Hide video"}
+        </Button>
+      ) : null}
+    </div>
+  );
+
   return (
-    <div className="space-y-6">
-      <div data-testid="karaoke-header" className="flex flex-wrap items-center gap-2">
-        <span className="text-sm">
-          {languageName(version.language)} · {sourceName(version.source)}
-        </span>
-        <span
-          data-testid="karaoke-video-state"
-          className={
-            version.video ? "min-w-0 text-sm break-all" : "text-muted-foreground min-w-0 text-sm"
-          }
-        >
-          {version.video
-            ? `Video: ${version.video.fileName ?? "YouTube video"}`
-            : "No video — this version cannot be sung yet"}
-        </span>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy || generating}
-          {...lockProps}
-          onClick={requestVideo}
-        >
-          {videoAction}
-        </Button>
-        <Button type="button" variant="outline" onClick={() => setSheet("realign")}>
-          Re-align…
-        </Button>
-        <Button type="button" variant="outline" onClick={() => setSheet("versions")}>
-          Versions
-        </Button>
+    <div ref={rootRef} className="space-y-3">
+      <div
+        data-testid="karaoke-header"
+        className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2"
+      >
+        {heading ? <div className="min-w-0">{heading}</div> : null}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="text-sm">
+            {languageName(version.language)} · {sourceName(version.source)}
+          </span>
+          <span
+            data-testid="karaoke-video-state"
+            className={
+              version.video ? "min-w-0 text-sm break-all" : "text-muted-foreground min-w-0 text-sm"
+            }
+          >
+            {version.video
+              ? `Video: ${version.video.fileName ?? "YouTube video"}`
+              : "No video — this version cannot be sung yet"}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy || generating}
+            {...lockProps}
+            onClick={requestVideo}
+          >
+            {videoAction}
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setSheet("realign")}>
+            Re-time…
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setSheet("versions")}>
+            Versions
+          </Button>
+        </div>
       </div>
 
       {/* Pinned workspace: stays at the top of the viewport while lines scroll under it. */}
       <section
         ref={playerRef}
         aria-label="Player"
-        className="bg-background sticky top-0 z-10 space-y-2 border-b py-2"
+        className="bg-background sticky top-0 z-10 space-y-1.5 border-b py-1.5"
       >
         {/* Status, save state and the save actions stay in view however far Lines scrolls. */}
         <div data-testid="karaoke-save-bar" className="flex flex-wrap items-center gap-2">
@@ -1111,6 +1233,53 @@ export function KaraokeEditor({
           >
             {dirty ? "Unsaved edits" : "Saved"}
           </span>
+          {!generating ? (
+            <div role="group" aria-label="Editing" className="flex flex-wrap items-center gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 px-2 text-xs"
+                disabled={busy || past.length === 0}
+                onClick={undo}
+              >
+                Undo
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 px-2 text-xs"
+                disabled={busy || future.length === 0}
+                onClick={redo}
+              >
+                Redo
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={tapMode ? "secondary" : "outline"}
+                className="h-8 px-2 text-xs"
+                aria-pressed={tapMode}
+                title="S sets the start and selects the next word (T)"
+                onClick={() => setTapMode((on) => !on)}
+              >
+                Tap mode
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 px-2 text-xs"
+                onClick={() => setSheet("shortcuts")}
+              >
+                Shortcuts
+              </Button>
+              {tapMode ? (
+                <span className="text-sm font-medium">Tap mode: press S as each word starts</span>
+              ) : null}
+            </div>
+          ) : null}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -1156,21 +1325,29 @@ export function KaraokeEditor({
             {notice}
           </p>
         ) : null}
-        {editLocked ? (
+        {editLockedBy !== null ? (
           <p id={LOCK_MESSAGE_ID} role="status" className="text-sm font-medium">
-            Someone else is editing this karaoke. Save, Mark ready, Re-align, Re-transcribe, Restore
-            and {videoAction} will be refused until they finish (an idle edit lock expires after 30
-            minutes).
+            {editLockedBy} is editing this karaoke. Save, Mark ready, Re-time, Transcribe from
+            audio, Restore and {videoAction} will be refused until they finish (an idle edit lock
+            expires after 30 minutes).
           </p>
         ) : null}
         {generating ? (
-          <p role="status" className="text-sm font-medium">
-            Generating word timings… this page will update when it finishes.
-          </p>
+          <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+            <p role="status" className="font-medium">
+              Generating word timings… this page will update when it finishes.
+            </p>
+            {/* Outside the live region, so the per-second tick is not re-announced. */}
+            {elapsed ? (
+              <p data-testid="generation-elapsed" className="text-muted-foreground tabular-nums">
+                Running for {elapsed}
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {version.jobStatus === "failed" ? (
           <p role="status" className="text-destructive text-sm">
-            Generation failed. Edit the text and re-align, or re-transcribe.
+            Generation failed. Edit the text and re-time, or transcribe from audio.
           </p>
         ) : null}
         {audioError ? (
@@ -1198,7 +1375,7 @@ export function KaraokeEditor({
           ) : null}
           <div className="min-w-0 flex-1 space-y-2">
             {/* Always three rows, so the pinned player keeps its height on first play. */}
-            <div data-testid="preview-lines" className="space-y-0.5">
+            <div data-testid="preview-lines" className="leading-snug">
               {Array.from({ length: PREVIEW_ROWS }, (_, row) => {
                 const entry = view?.visible[row];
                 const words = entry ? lines[entry.index]! : [];
@@ -1284,113 +1461,9 @@ export function KaraokeEditor({
                 if (audioSrc) setAudioError("Audio failed to load. You may not have access to it.");
               }}
             />
-            <div role="group" aria-label="Transport" className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                className="w-9 px-0"
-                aria-label={playing ? "Pause" : "Play"}
-                disabled={!audioSrc || audioError !== null}
-                onClick={togglePlay}
-              >
-                <Icon name={playing ? "pause" : "play"} className="size-4" />
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                title="Jump back 2 seconds"
-                disabled={!audioSrc || audioError !== null}
-                onClick={back}
-              >
-                Back 2 s
-              </Button>
-              <PlayerSeekSlider
-                currentTime={playhead ?? 0}
-                duration={duration}
-                onSeekTo={seek}
-                hideTimes
-                label="Seek"
-                className="min-w-32 flex-1"
-              />
-              <span data-testid="transport-time" className="text-sm tabular-nums">
-                {formatTime(playhead ?? 0)} / {duration > 0 ? formatTime(duration) : "--:--.--"}
-              </span>
-              <div role="group" aria-label="Speed" className="flex items-center gap-1">
-                {SPEEDS.map((rate) => (
-                  <Button
-                    key={rate}
-                    type="button"
-                    size="sm"
-                    variant={speed === rate ? "secondary" : "outline"}
-                    className="h-8 px-2 text-xs"
-                    aria-pressed={speed === rate}
-                    onClick={() => setSpeed(rate)}
-                  >
-                    {rate}×
-                  </Button>
-                ))}
-              </div>
-              {video === "ready" ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setVideoHidden((h) => !h)}
-                >
-                  {videoHidden ? "Show video" : "Hide video"}
-                </Button>
-              ) : null}
-            </div>
+            {generating ? transport : null}
           </div>
         </div>
-        {!generating ? (
-          <div role="group" aria-label="Editing" className="flex flex-wrap items-center gap-1">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 px-2 text-xs"
-              disabled={busy || past.length === 0}
-              onClick={undo}
-            >
-              Undo
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 px-2 text-xs"
-              disabled={busy || future.length === 0}
-              onClick={redo}
-            >
-              Redo
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={tapMode ? "secondary" : "outline"}
-              className="h-7 px-2 text-xs"
-              aria-pressed={tapMode}
-              title="S sets the start and selects the next word (T)"
-              onClick={() => setTapMode((on) => !on)}
-            >
-              Tap mode
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 px-2 text-xs"
-              onClick={() => setSheet("shortcuts")}
-            >
-              Shortcuts
-            </Button>
-            {tapMode ? (
-              <span className="text-sm font-medium">Tap mode: press S as each word starts</span>
-            ) : null}
-          </div>
-        ) : null}
         {!generating ? (
           <KaraokeWaveform
             peaks={peaks}
@@ -1403,6 +1476,7 @@ export function KaraokeEditor({
             onSeek={seek}
             onSelect={selectWord}
             status={timelineStatus}
+            controls={transport}
             onDragStart={() => {
               dragBaseRef.current = lines;
             }}
@@ -1426,17 +1500,18 @@ export function KaraokeEditor({
           ref={linesSectionRef}
           aria-label="Lines"
           // Keep focused controls clear of the pinned player when tabbing backwards.
-          className="space-y-3 [&_button]:scroll-mt-80 [&_input]:scroll-mt-80"
+          className="space-y-2 [&_button]:scroll-mt-80 [&_input]:scroll-mt-80"
         >
-          <h2 className="heading-section">Lines</h2>
+          {/* The heading is for screen readers; the list right under the player needs no label. */}
+          <h2 className="sr-only">Lines</h2>
           {lines.length === 0 ? (
             <div className="space-y-2 text-sm">
               <p>
-                This version has no lines yet. Re-align times the lyrics text, Re-transcribe
+                This version has no lines yet. Re-time times the lyrics text, Transcribe from audio
                 transcribes the audio; or add a first word below.
               </p>
               <Button type="button" size="sm" variant="outline" onClick={() => setSheet("realign")}>
-                Open Re-align…
+                Open Re-time…
               </Button>
             </div>
           ) : null}
@@ -1451,15 +1526,16 @@ export function KaraokeEditor({
             playingWord={playingWord}
             playingLine={playingLine}
             onPlayLine={(l) => playLine(l, false)}
+            editorBeside={editorBeside}
           />
         </section>
       ) : null}
 
       <Sheet open={sheet === "realign"} onOpenChange={(open) => setSheet(open ? "realign" : null)}>
         <SheetContent side="right" className="overflow-y-auto">
-          <section aria-label="Re-align" className="space-y-3">
+          <section aria-label="Re-time" className="space-y-3">
             <SheetHeader>
-              <SheetTitle>Re-align</SheetTitle>
+              <SheetTitle>Re-time</SheetTitle>
               <SheetDescription>
                 Regenerates all word timings from the text below as a new draft. Edits in Lines are
                 not carried over.
@@ -1480,7 +1556,7 @@ export function KaraokeEditor({
                 {...lockProps}
                 onClick={() => requestRegenerate("realign")}
               >
-                Re-align
+                Re-time
               </Button>
               <Button
                 type="button"
@@ -1489,7 +1565,7 @@ export function KaraokeEditor({
                 {...lockProps}
                 onClick={() => requestRegenerate("retranscribe")}
               >
-                Re-transcribe
+                Transcribe from audio
               </Button>
             </div>
           </section>
@@ -1508,25 +1584,36 @@ export function KaraokeEditor({
                 Open a version, or restore one to make it the version rooms play.
               </SheetDescription>
             </SheetHeader>
-            <ul className="space-y-1">
+            <ul className="divide-y">
               {versions.map((v) => {
                 // The sheet only renders on the client, so local time can't mismatch hydration.
                 const date = formatVersionDate(v.createdAt);
+                const viewing = v.id === version.id;
+                const current = v.id === currentVersionId;
                 return (
-                  <li key={v.id} className="flex flex-wrap items-center gap-2 text-sm">
-                    <Link
-                      className="underline"
-                      to={versionPath(v.id)}
-                      onClick={() => setSheet(null)}
-                    >
-                      {date}
-                    </Link>
-                    <span>
-                      {statusLabel(v.status)} · {languageName(v.language)} · {sourceName(v.source)}
-                    </span>
-                    {v.id === currentVersionId ? (
-                      <span className="font-semibold">Current</span>
-                    ) : (
+                  <li
+                    key={v.id}
+                    data-testid="version-row"
+                    className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        className="underline"
+                        to={versionPath(v.id)}
+                        aria-current={viewing ? "page" : undefined}
+                        onClick={() => setSheet(null)}
+                      >
+                        {date}
+                      </Link>
+                      <p className="text-muted-foreground">
+                        {statusLabel(v.status)} · {languageName(v.language)} ·{" "}
+                        {sourceName(v.source)}
+                      </p>
+                      <p className="text-muted-foreground">by {v.author}</p>
+                    </div>
+                    {current ? <Badge variant="secondary">Current</Badge> : null}
+                    {viewing ? <Badge variant="outline">Viewing</Badge> : null}
+                    {current || viewing ? null : (
                       <Button
                         type="button"
                         size="sm"
@@ -1672,8 +1759,8 @@ export function KaraokeEditor({
               }}
             >
               {confirmRegen === "retranscribe"
-                ? "Discard edits and re-transcribe"
-                : "Discard edits and re-align"}
+                ? "Discard edits and transcribe from audio"
+                : "Discard edits and re-time"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

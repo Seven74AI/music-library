@@ -91,3 +91,41 @@ test.describe("karaoke editor: selected-word controls", () => {
     });
   });
 });
+
+test.describe("karaoke editor: desktop layout", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("the editor uses the full width and the selected-word editor sits beside Lines", async ({
+    page,
+    login,
+    insertNewTrack,
+  }) => {
+    await login();
+    const path = await seedEditor(insertNewTrack);
+    await page.goto(path);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Karaoke Editor Sizes" }),
+    ).toBeVisible();
+
+    // Full width: the timeline spans the page, and the first line is on the first screen.
+    const timeline = await page.getByTestId("karaoke-waveform").boundingBox();
+    expect(timeline!.width).toBeGreaterThan(1300);
+    const firstLine = page.getByTestId("karaoke-line").first();
+    expect((await firstLine.boundingBox())!.y).toBeLessThan(600);
+
+    // Selecting a word opens its editor in the side column, right of a ~70ch Lines column.
+    const chip = page.getByRole("button", { name: /^Select word 1\.2:/ });
+    const editor = page.getByTestId("selected-word-editor");
+    await expect(async () => {
+      await chip.click();
+      await expect(editor).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await expect(editor).toHaveCount(1);
+    const line = (await firstLine.boundingBox())!;
+    const list = (await page.getByTestId("karaoke-line-list").boundingBox())!;
+    const box = (await editor.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(line.x + line.width);
+    // 70ch of the 14 px body text is well under 800 px.
+    expect(list.width).toBeLessThanOrEqual(800);
+  });
+});
