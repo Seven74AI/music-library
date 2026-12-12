@@ -189,17 +189,15 @@ test.describe("Track detail layout", () => {
       "Curator notes",
     ]);
 
-    // Your history facts sit in two columns: the first two share a row.
-    const historyTerms = page
-      .locator("section:visible", { has: page.getByRole("heading", { name: "Your history" }) })
-      .locator("dt");
-    await expect(historyTerms.first()).toHaveText("Added");
-    const [firstTerm, secondTerm] = await Promise.all([
-      historyTerms.nth(0).boundingBox(),
-      historyTerms.nth(1).boundingBox(),
-    ]);
-    expect(Math.abs(firstTerm!.y - secondTerm!.y)).toBeLessThan(2);
-    expect(secondTerm!.x).toBeGreaterThan(firstTerm!.x);
+    // Your history is one sentence, with no facts grid and no playlist count.
+    const history = page.locator("section:visible", {
+      has: page.getByRole("heading", { name: "Your history" }),
+    });
+    await expect(history.locator("p")).toHaveText(
+      /^Added to your library .+ · (Not played yet|Played )/,
+    );
+    await expect(history.locator("dl")).toHaveCount(0);
+    await expect(history).not.toContainText(/In \d+ playlists?/);
 
     const row = page.getByTestId("track-detail-actions");
     const lyricsBox = (await page.getByRole("heading", { name: "Lyrics" }).boundingBox())!;

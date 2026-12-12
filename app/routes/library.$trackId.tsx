@@ -370,7 +370,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       playCount: plays.playCount,
       lastPlayedAt: plays.lastPlayedAt,
       addedAt: userTracks[0]?.createdAt ?? null,
-      playlistCount: containingPlaylists.length,
     },
     related: chooseRelatedTracks({
       album: track.albumRecord ? { id: track.albumRecord.id, name: track.albumRecord.name } : null,
@@ -551,7 +550,6 @@ type TrackHistory = {
   playCount: number;
   lastPlayedAt: string | Date | null;
   addedAt: string | Date | null;
-  playlistCount: number;
 };
 
 function YourHistory({ history, className }: { history: TrackHistory; className?: string }) {
@@ -559,7 +557,9 @@ function YourHistory({ history, className }: { history: TrackHistory; className?
   const plays =
     history.playCount === 0
       ? "Not played yet"
-      : `${history.playCount} ${history.playCount === 1 ? "play" : "plays"}`;
+      : history.playCount === 1
+        ? "Played once"
+        : `Played ${history.playCount} times`;
   const lastPlayedAt =
     history.playCount > 0 && history.lastPlayedAt ? new Date(history.lastPlayedAt) : null;
   // Within a week: relative time. Older: the same en-US UTC date format as Added.
@@ -569,37 +569,27 @@ function YourHistory({ history, className }: { history: TrackHistory; className?
       ? formatRelativeTime(lastPlayedAt)
       : formatTrackDate(lastPlayedAt)
     : null;
+  // One sentence of the facts that exist; never added and never played reads as two gentle facts.
+  const facts = [
+    added
+      ? `Added to your library ${added}`
+      : history.playCount === 0
+        ? "Not in your library yet"
+        : null,
+    plays,
+  ].filter((fact): fact is string => fact !== null);
   return (
     <section className={className}>
       <h2 className="heading-section mb-4">Your history</h2>
-      <dl className="grid grid-cols-2 gap-4">
-        {added ? (
-          <div>
-            <dt className={factLabel}>Added</dt>
-            <dd className="text-base">{added}</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt className={factLabel}>Plays</dt>
-          <dd className="text-base">{plays}</dd>
-        </div>
+      <p className="text-base">
+        {facts.join(" · ")}
         {lastPlayed ? (
-          <div>
-            <dt className={factLabel}>Last played</dt>
-            <dd className="text-base" suppressHydrationWarning={lastPlayedIsRecent}>
-              {lastPlayed}
-            </dd>
-          </div>
+          <>
+            {" · Last played "}
+            <span suppressHydrationWarning={lastPlayedIsRecent}>{lastPlayed}</span>
+          </>
         ) : null}
-        {history.playlistCount > 0 ? (
-          <div>
-            <dt className={factLabel}>Playlists</dt>
-            <dd className="text-base">
-              In {history.playlistCount} {history.playlistCount === 1 ? "playlist" : "playlists"}
-            </dd>
-          </div>
-        ) : null}
-      </dl>
+      </p>
     </section>
   );
 }

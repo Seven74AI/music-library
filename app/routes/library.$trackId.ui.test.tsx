@@ -177,7 +177,6 @@ type LoaderData = {
     playCount: number;
     lastPlayedAt: string | null;
     addedAt: string | null;
-    playlistCount: number;
   } | null;
   related: {
     source: "album" | "artist";
@@ -277,7 +276,6 @@ function makeData(overrides: Partial<LoaderData> = {}): LoaderData {
       playCount: 0,
       lastPlayedAt: null,
       addedAt: null,
-      playlistCount: containingPlaylists.length,
     },
     playlists: [
       {
@@ -873,20 +871,18 @@ test("a track with a video but no playable audio shows its Video section with Pl
   expect(screen.queryByRole("heading", { name: "Video" })).not.toBeInTheDocument();
 });
 
-/** Term → description pairs of the Your history card inside `container`. */
-function historyFacts(container: HTMLElement) {
+/** The one-sentence summary of the Your history card inside `container`. */
+function historySentence(container: HTMLElement) {
   const section = within(container)
     .getByRole("heading", { name: "Your history" })
     .closest("section")!;
-  const list = section.querySelector("dl");
-  expect(list).not.toBeNull();
-  return Array.from(list!.querySelectorAll("dt")).map((term) => [
-    term.textContent,
-    term.nextElementSibling?.textContent,
-  ]);
+  // A sentence, not a facts grid: no `<dl>` and no "In {n} playlists" row.
+  expect(section.querySelector("dl")).toBeNull();
+  expect(section).not.toHaveTextContent(/In \d+ playlists?/);
+  return section.querySelector("p")?.textContent;
 }
 
-test("Your history leads the rail and the mobile column with the listener's facts", () => {
+test("Your history leads the rail and the mobile column as one sentence", () => {
   vi.useFakeTimers({ now: new Date("2024-06-10T12:00:00.000Z"), toFake: ["Date"] });
   onTestFinished(() => {
     vi.useRealTimers();
@@ -898,29 +894,26 @@ test("Your history leads the rail and the mobile column with the listener's fact
         playCount: 3,
         lastPlayedAt: "2024-06-10T09:00:00.000Z",
         addedAt: "2024-01-02T00:00:00.000Z",
-        playlistCount: 2,
       },
     }),
   );
 
   const rail = screen.getByRole("complementary", { name: "Track facts" });
   expect(sectionNames(rail)[0]).toBe("Your history");
-  expect(historyFacts(rail)).toEqual([
-    ["Added", "Jan 2, 2024"],
-    ["Plays", "3 plays"],
-    ["Last played", "3h ago"],
-    ["Playlists", "In 2 playlists"],
-  ]);
+  expect(historySentence(rail)).toBe(
+    "Added to your library Jan 2, 2024 · Played 3 times · Last played 3h ago",
+  );
+  // The playlists stay listed once, in their own section below.
+  expect(sectionNames(rail)).toContain("In your playlists");
 
-  // Mobile: first section under the header, facts in two columns.
+  // Mobile: first section under the header, the same sentence.
   const main = rail.previousElementSibling as HTMLElement;
   expect(sectionNames(main)[0]).toBe("Your history (mobile)");
-  expect(historyFacts(main)).toEqual(historyFacts(rail));
-  expect(main.querySelector("section dl")).toHaveClass("grid-cols-2");
+  expect(historySentence(main)).toBe(historySentence(rail));
 });
 
-test("Your history uses singular forms and leaves out rows without data", () => {
-  const history = { playCount: 1, lastPlayedAt: null, addedAt: null, playlistCount: 1 };
+test("Your history reads 'Played once' and leaves out facts without data", () => {
+  const history = { playCount: 1, lastPlayedAt: null, addedAt: null };
   const one = renderTrack(
     makeData({
       history: {
@@ -932,23 +925,37 @@ test("Your history uses singular forms and leaves out rows without data", () => 
   );
   const rail = () => screen.getByRole("complementary", { name: "Track facts" });
   // A play older than a week reads as a date in the same format as Added.
-  expect(historyFacts(rail())).toEqual([
-    ["Added", "Jan 2, 2024"],
-    ["Plays", "1 play"],
-    ["Last played", "Mar 5, 2024"],
-    ["Playlists", "In 1 playlist"],
-  ]);
+  expect(historySentence(rail())).toBe(
+    "Added to your library Jan 2, 2024 · Played once · Last played Mar 5, 2024",
+  );
   one.unmount();
 
-  // Never played, not in the library and in no playlist.
-  renderTrack(
-    makeData({ containingPlaylists: [], history: { ...history, playCount: 0, playlistCount: 0 } }),
+  // Played but not in the library: no Added, no "Not in your library yet".
+  const played = renderTrack(makeData({ history: { ...history, playCount: 2 } }));
+  expect(historySentence(rail())).toBe("Played 2 times");
+  played.unmount();
+
+  // In the library, never played.
+  const added = renderTrack(
+    makeData({ history: { ...history, playCount: 0, addedAt: "2024-01-02T00:00:00.000Z" } }),
   );
-  expect(historyFacts(rail())).toEqual([["Plays", "Not played yet"]]);
+  expect(historySentence(rail())).toBe("Added to your library Jan 2, 2024 · Not played yet");
+  added.unmount();
+});
+
+test("Your history keeps a friendly line for a track never added and never played", () => {
+  renderTrack(
+    makeData({
+      containingPlaylists: [],
+      history: { playCount: 0, lastPlayedAt: null, addedAt: null },
+    }),
+  );
+  const rail = screen.getByRole("complementary", { name: "Track facts" });
+  expect(sectionNames(rail)[0]).toBe("Your history");
+  expect(historySentence(rail)).toBe("Not in your library yet · Not played yet");
   expect(screen.queryByText(/0 plays/)).not.toBeInTheDocument();
-  expect(screen.queryByText("Last played")).not.toBeInTheDocument();
-  expect(screen.queryByText("Added")).not.toBeInTheDocument();
-  expect(screen.queryByText("Playlists")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Added/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Last played/)).not.toBeInTheDocument();
 });
 
 test("leaves out empty sections and the rail on a sparse track without audio", () => {

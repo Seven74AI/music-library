@@ -150,7 +150,6 @@ async function loadHistory(userId: string, trackId: string) {
         playCount: number;
         lastPlayedAt: Date | null;
         addedAt: Date | null;
-        playlistCount: number;
       };
     }
   ).history;
@@ -253,12 +252,12 @@ describe("library.$trackId loader history", () => {
     expect(history.playCount).toBe(3);
     expect(history.lastPlayedAt).toEqual(new Date("2024-03-05T18:30:00.000Z"));
     expect(history.addedAt).toEqual(entry.createdAt);
-    expect(history.playlistCount).toBe(2);
+    // The playlist count is not part of the history: "In your playlists" lists them.
+    expect(history).not.toHaveProperty("playlistCount");
 
     const otherHistory = await loadHistory(other.id, track.id);
     expect(otherHistory.playCount).toBe(5);
     expect(otherHistory.addedAt).toBeNull();
-    expect(otherHistory.playlistCount).toBe(1);
   });
 
   test("reports no plays from starts alone and no added date outside the library", async () => {
@@ -280,7 +279,6 @@ describe("library.$trackId loader history", () => {
       playCount: 0,
       lastPlayedAt: null,
       addedAt: null,
-      playlistCount: 0,
     });
     expect((await loadHistory(listener.id, removed.id)).addedAt).toBeNull();
   });
