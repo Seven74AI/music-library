@@ -1193,16 +1193,26 @@ test("hides curator tools from listeners", () => {
   expect(screen.queryByLabelText("Add a note")).not.toBeInTheDocument();
 });
 
-test("desktop row holds Play, Add to playlist, Download and More actions in order", async () => {
+test("desktop header shows a prominent Play above Add to playlist, Download and More actions", async () => {
   const user = userEvent.setup();
   renderTrack(makeData({ isInUserLibrary: false, canDownload: true }));
 
   const row = screen.getByTestId("track-detail-actions");
+  const play = within(row).getByRole("button", { name: "Play" });
+  const secondary = within(row).getByTestId("track-detail-secondary-actions");
+  // Tier 1: Play stands alone as the primary (indigo) action, taller than the rest.
+  expect(secondary).not.toContainElement(play);
+  expect(play.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(play).toHaveClass("bg-primary", "h-12");
+  // Tier 2: the lighter outline row beneath it, in order.
+  const secondaryButtons = within(secondary).getAllByRole("button");
   expect(
-    within(row)
-      .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label") ?? button.textContent),
-  ).toEqual(["Play", "Add to playlist", "Download", "More actions"]);
+    secondaryButtons.map((button) => button.getAttribute("aria-label") ?? button.textContent),
+  ).toEqual(["Add to playlist", "Download", "More actions"]);
+  for (const button of secondaryButtons) {
+    expect(button.className).not.toMatch(/bg-primary/);
+    expect(button).toHaveClass("border");
+  }
 
   await user.click(screen.getByRole("button", { name: "More actions" }));
   const menu = screen.getByRole("menu");

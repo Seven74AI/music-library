@@ -88,12 +88,15 @@ export function TrackDetailSkeleton() {
                   <Skeleton className="h-5 w-56 max-w-full" />
                   <Skeleton className="h-5 w-40 max-w-full" />
                 </div>
-                <div data-skeleton-actions className="flex w-full items-center gap-2">
-                  {/* Play, Add to playlist, Download (from md), More actions: sized like the real row. */}
-                  <Skeleton className="h-11 flex-1 rounded-md md:h-10 md:w-24 md:flex-none" />
-                  <Skeleton className="h-11 w-11 shrink-0 md:h-10 md:w-36" />
-                  <Skeleton className="hidden h-10 w-32 shrink-0 md:block" />
-                  <Skeleton className="h-11 w-11 shrink-0 md:h-10 md:w-10" />
+                <div data-skeleton-actions className="flex w-full flex-col gap-3">
+                  {/* Sized like the real action area: a prominent Play, then Add to playlist,
+                      Download (from md) and More actions on a lighter row below. */}
+                  <Skeleton className="h-12 w-full rounded-md md:w-44" />
+                  <div className="flex w-full items-center gap-2">
+                    <Skeleton className="h-11 flex-1 md:h-9 md:w-36 md:flex-none" />
+                    <Skeleton className="hidden h-9 w-32 shrink-0 md:block" />
+                    <Skeleton className="h-11 w-11 shrink-0 md:h-9 md:w-9" />
+                  </div>
                 </div>
               </div>
             </div>
