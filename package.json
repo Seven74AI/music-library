@@ -107,7 +107,7 @@
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^14.1.0",
     "@tailwindcss/vite": "^4.3.4",
-    "@tanstack/react-query": "^5.108.1",
+    "@tanstack/react-query": "^5.108.6",
     "@tanstack/react-virtual": "^3.14.31",
     "@tusbar/cache-control": "^3.0.1",
     "@types/ws": "^8.18.2",
