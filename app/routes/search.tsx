@@ -3,7 +3,7 @@
  * Debounced results, mixed feed, type filter, recent searches
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   data,
   useFetcher,
@@ -82,6 +82,40 @@ function removeRecentSearch(query: string) {
   if (typeof window === "undefined") return;
   const current = getRecentSearches().filter((q) => q !== query);
   localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(current));
+}
+
+/** Keyboard gap (layout minus visual viewport height) that means an overlaying keyboard is open. */
+const KEYBOARD_GAP_PX = 150;
+
+/**
+ * iOS Safari overlays the keyboard on the page instead of resizing it, which would hide
+ * the bottom search dock. While the visual viewport is much shorter than the layout
+ * viewport, return its box so the overlay can be pinned to it. Android Chrome resizes the
+ * layout viewport (`interactive-widget=resizes-content`), so the gap stays small and this
+ * returns null.
+ */
+function useKeyboardViewport() {
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      setBox(
+        // Pinch zoom also shrinks the visual viewport; only an unzoomed gap is a keyboard.
+        Math.abs(vv.scale - 1) < 0.01 && window.innerHeight - vv.height >= KEYBOARD_GAP_PX
+          ? { top: vv.offsetTop, height: vv.height }
+          : null,
+      );
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+  return box;
 }
 
 const TYPE_FILTERS = [
@@ -223,6 +257,7 @@ export default function SearchPage() {
 
   const roomOpen = party?.room?.status === "open";
   const roomBarVisible = listenerRoomBarVisible(party?.room ?? null);
+  const keyboardBox = useKeyboardViewport();
 
   // Handle input changes
   const handleInputChange = (value: string) => {
@@ -291,6 +326,32 @@ export default function SearchPage() {
 
   const showRecentSearches = !query.trim() && !isLoading;
   const showResults = query.trim().length > 0;
+  // Oldest first so the newest sits nearest the bottom dock and DOM order equals visual order.
+  const recentOldestFirst = [...recentSearches].reverse();
+
+  // Recent is bottom-aligned: when it overflows, open scrolled to the newest (nearest the dock).
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body || !showRecentSearches || recentSearches.length === 0) return;
+    body.scrollTop = body.scrollHeight;
+    // keyboardBox: an overlaying keyboard shrinks the body, so scroll to the newest again.
+    // eslint-disable-next-line react/exhaustive-effect-dependencies
+  }, [showRecentSearches, recentSearches, keyboardBox]);
+
+  const overlayStyle: React.CSSProperties | undefined = keyboardBox
+    ? { top: keyboardBox.top, height: keyboardBox.height, bottom: "auto" }
+    : roomBarVisible
+      ? { bottom: ROOM_BAR_CLEARANCE }
+      : undefined;
+
+  const pillClass = (selected: boolean) =>
+    cn(
+      "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm transition-colors",
+      selected
+        ? "bg-primary font-semibold text-primary-foreground"
+        : "bg-muted font-medium hover:bg-muted/80",
+    );
 
   return (
     <OfflineRouteBlocker>
@@ -300,136 +361,50 @@ export default function SearchPage() {
           "fixed z-52 flex flex-col bg-background",
           roomBarVisible ? "inset-x-0 top-0" : "inset-0 h-dvh",
         )}
-        style={roomBarVisible ? { bottom: ROOM_BAR_CLEARANCE } : undefined}
+        style={overlayStyle}
       >
-        {/* Header with search bar */}
-        <div className="shrink-0 border-b">
-          {roomOpen ? (
-            <div className="container flex items-center pt-3">
-              <InRoomChip />
-            </div>
-          ) : null}
-          <div className="container flex items-center gap-3 py-3">
-            {/* Back arrow */}
-            <button
-              onClick={handleCancel}
-              className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-muted"
-              aria-label="Back"
-            >
-              <Icon name="arrow-left" className="h-5 w-5" />
-            </button>
-
-            {/* Search form */}
-            <form onSubmit={handleSubmit} className="relative flex-1">
-              <Icon
-                name="magnifying-glass"
-                className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                ref={inputRef}
-                type="search"
-                name="q"
-                placeholder="What do you want to listen to?"
-                value={query}
-                onChange={(e) => handleInputChange(e.target.value)}
-                className="h-12 pl-10 pr-4 text-lg"
-                autoComplete="off"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery("");
-                    setActiveType("all");
-                    inputRef.current?.focus();
-                  }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 hover:bg-muted"
-                  aria-label="Clear search"
-                >
-                  <Icon name="cross-1" className="h-4 w-4" />
-                </button>
-              )}
-            </form>
+        {/* Top strip: informational only, stays at the top at every size */}
+        {roomOpen ? (
+          <div className="container flex shrink-0 items-center pt-3 md:order-1">
+            <InRoomChip />
           </div>
+        ) : null}
 
-          {/* Scope toggle - above type filters */}
-          <div className="container flex gap-2 border-b pb-2 pt-1">
-            <button
-              onClick={() => handleScopeChange("all")}
-              aria-label="Search all tracks"
-              className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
-                activeScope === "all"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted hover:bg-muted/80"
-              }`}
-            >
-              All Tracks
-            </button>
-            <button
-              onClick={() => handleScopeChange("library")}
-              aria-label="Search my library"
-              className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
-                activeScope === "library"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted hover:bg-muted/80"
-              }`}
-            >
-              My Library
-            </button>
-          </div>
-
-          {/* Type filter pills */}
-          <div className="container flex gap-2 overflow-x-auto pb-2 pt-1">
-            {TYPE_FILTERS.map((f) => (
-              <button
-                key={f.value}
-                onClick={() => handleTypeChange(f.value)}
-                aria-label={`Filter by ${f.label.toLowerCase()}`}
-                className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
-                  activeType === f.value
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted hover:bg-muted/80"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Scrollable content */}
-        <div className="flex-1 overflow-y-auto">
-          <div className="container py-4">
-            {/* Recent searches (only when no query is entered) */}
+        {/* Scrollable content (below the dock on md+, above it on mobile) */}
+        <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto md:order-3">
+          <div className="container flex flex-1 flex-col py-4">
+            {/* Recent searches (only when no query is entered), bottom-aligned above the dock */}
             {showRecentSearches && recentSearches.length > 0 && (
-              <div>
+              <div className="mt-auto md:mt-0">
                 <h2 className="heading-section mb-3">Recent</h2>
-                <div className="space-y-1">
-                  {recentSearches.map((q) => (
-                    <div
+                <ul aria-label="Recent searches, newest last" className="space-y-1">
+                  {recentOldestFirst.map((q) => (
+                    <li
                       key={q}
-                      className="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-muted/50"
+                      className="flex min-h-12 items-center gap-3 rounded-lg pl-3 hover:bg-muted/50"
                     >
                       <button
+                        type="button"
                         onClick={() => handleRecentClick(q)}
-                        className="flex flex-1 items-center gap-3 text-left"
+                        className="flex min-h-12 flex-1 items-center gap-3 text-left"
                       >
                         <Icon name="magnifying-glass" className="h-4 w-4 text-muted-foreground" />
                         <span className="truncate">{q}</span>
                       </button>
                       <button
+                        type="button"
                         onClick={() => {
                           removeRecentSearch(q);
                           setRecentSearches(getRecentSearches());
                         }}
-                        className="rounded-full p-1 hover:bg-muted"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-muted"
                         aria-label={`Remove "${q}" from recent searches`}
                       >
                         <Icon name="cross-1" className="h-3 w-3 text-muted-foreground" />
                       </button>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               </div>
             )}
 
@@ -473,6 +448,114 @@ export default function SearchPage() {
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
               </div>
             )}
+          </div>
+        </div>
+
+        {/* Search dock: bottom on mobile (thumb reach), top on md+ via CSS order */}
+        <div
+          role="search"
+          aria-label="Search music library"
+          className={cn(
+            "flex shrink-0 flex-col gap-2 border-t bg-background pt-2 md:order-2 md:border-t-0 md:border-b md:pb-2",
+            roomBarVisible || keyboardBox ? "pb-2" : "pb-[max(env(safe-area-inset-bottom),0.5rem)]",
+          )}
+        >
+          {/* Scope toggle - above type filters */}
+          <div
+            role="group"
+            aria-label="Search scope"
+            className="container flex flex-wrap gap-2 md:border-b md:pb-2"
+          >
+            {(
+              [
+                { value: "all", label: "All Tracks", ariaLabel: "Search all tracks" },
+                { value: "library", label: "My Library", ariaLabel: "Search my library" },
+              ] as const
+            ).map((s) => {
+              const selected = activeScope === s.value;
+              return (
+                <button
+                  key={s.value}
+                  type="button"
+                  onClick={() => handleScopeChange(s.value)}
+                  aria-label={s.ariaLabel}
+                  aria-pressed={selected}
+                  className={pillClass(selected)}
+                >
+                  {selected ? <Icon name="check" className="h-4 w-4" /> : null}
+                  {s.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Type filter pills */}
+          <div
+            role="group"
+            aria-label="Result type"
+            className="container flex scroll-px-4 gap-2 overflow-x-auto"
+          >
+            {TYPE_FILTERS.map((f) => {
+              const selected = activeType === f.value;
+              return (
+                <button
+                  key={f.value}
+                  type="button"
+                  onClick={() => handleTypeChange(f.value)}
+                  aria-label={`Filter by ${f.label.toLowerCase()}`}
+                  aria-pressed={selected}
+                  className={pillClass(selected)}
+                >
+                  {selected ? <Icon name="check" className="h-4 w-4" /> : null}
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Input row: [Back][input + Clear]; first row on md+ */}
+          <div className="container flex items-center gap-2 md:order-first md:gap-3 md:py-1">
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-muted"
+              aria-label="Back"
+            >
+              <Icon name="arrow-left" className="h-5 w-5" />
+            </button>
+
+            <form onSubmit={handleSubmit} className="relative flex-1">
+              <Icon
+                name="magnifying-glass"
+                className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                ref={inputRef}
+                type="search"
+                name="q"
+                placeholder="What do you want to listen to?"
+                value={query}
+                onChange={(e) => handleInputChange(e.target.value)}
+                className="h-12 pl-10 pr-12 text-lg [&::-webkit-search-cancel-button]:appearance-none"
+                autoComplete="off"
+                autoCapitalize="off"
+                enterKeyHint="search"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setActiveType("all");
+                    inputRef.current?.focus();
+                  }}
+                  className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full hover:bg-muted"
+                  aria-label="Clear search"
+                >
+                  <Icon name="cross-1" className="h-4 w-4" />
+                </button>
+              )}
+            </form>
           </div>
         </div>
       </div>

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 import SearchPage from "./search.tsx";
@@ -191,4 +191,138 @@ test("shows the in-room chip for the host without reserving the listener bar", a
   );
   expect(surface).toHaveClass("inset-0");
   expect(surface.style.bottom).toBe("");
+});
+
+function listenerParty(): MockParty {
+  return {
+    isHost: false,
+    room: {
+      status: "open",
+      code: "AB3K9Q",
+      me: { id: "listener-1", role: "listener" },
+      currentHostParticipantId: "host-1",
+      queue: [
+        {
+          id: "q1",
+          position: 0,
+          trackId: "t1",
+          track: {
+            id: "t1",
+            title: "Now Playing",
+            artistName: "Artist",
+            duration: 180,
+            coverObjectKey: null,
+            hasAudio: true,
+          },
+          addedByParticipantId: "host-1",
+          addedByDisplayName: "Host",
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      playback: { isPlaying: true, currentIndex: 0, currentTrackId: "t1" },
+    },
+  };
+}
+
+function mockVisualViewport(height: number, offsetTop = 0) {
+  const vv = Object.assign(new EventTarget(), { height, offsetTop, scale: 1 });
+  Object.defineProperty(window, "visualViewport", { configurable: true, value: vv });
+  return vv;
+}
+
+test("puts the search dock below recents and keeps it above an overlaying keyboard", async () => {
+  localStorage.setItem(
+    "music-library:recent-searches",
+    JSON.stringify(["newest", "middle", "oldest"]),
+  );
+  // Android resizes the layout viewport: the gap stays small and the overlay is untouched.
+  const vv = mockVisualViewport(window.innerHeight - 40);
+  try {
+    const { unmount } = renderSearch("/search");
+    const input = await screen.findByPlaceholderText(/what do you want to listen to/i);
+    const surface = overlay();
+    expect(surface.style.height).toBe("");
+    expect(surface.style.top).toBe("");
+
+    const dock = screen.getByRole("search", { name: "Search music library" });
+    expect(dock).toHaveClass("pb-[max(env(safe-area-inset-bottom),0.5rem)]");
+    const scope = screen.getByRole("group", { name: "Search scope" });
+    const type = screen.getByRole("group", { name: "Result type" });
+    for (const el of [scope, type, input]) expect(dock).toContainElement(el);
+
+    // Mobile DOM order equals visual order: recents, scope row, type row, input row.
+    const recents = screen.getByRole("list", { name: "Recent searches, newest last" });
+    const following = (a: Node, b: Node) =>
+      expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    following(recents, scope);
+    following(scope, type);
+    following(type, input);
+    expect(Array.from(recents.querySelectorAll("li"), (li) => li.textContent?.trim())).toEqual([
+      "oldest",
+      "middle",
+      "newest",
+    ]);
+    expect(screen.queryByText(/search for tracks, albums, artists/i)).not.toBeInTheDocument();
+
+    // Pills toggle aria-pressed through the existing handlers and accessible names.
+    const allTracks = screen.getByRole("button", { name: "Search all tracks" });
+    const myLibrary = screen.getByRole("button", { name: "Search my library" });
+    expect(allTracks).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(myLibrary);
+    expect(myLibrary).toHaveAttribute("aria-pressed", "true");
+    expect(allTracks).toHaveAttribute("aria-pressed", "false");
+    const albums = screen.getByRole("button", { name: "Filter by albums" });
+    fireEvent.click(albums);
+    expect(albums).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Filter by all" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    for (const button of [...dock.querySelectorAll("button")]) {
+      expect(button).toHaveAttribute("type", "button");
+    }
+
+    // Pinch zoom shrinks the visual viewport too, but it is not a keyboard.
+    act(() => {
+      vv.height = 400;
+      vv.scale = 2;
+      vv.dispatchEvent(new Event("resize"));
+    });
+    expect(surface.style.height).toBe("");
+
+    // iOS keyboard overlays the page: pin the overlay to the visual viewport.
+    act(() => {
+      vv.scale = 1;
+      vv.offsetTop = 20;
+      vv.dispatchEvent(new Event("resize"));
+    });
+    expect(surface.style.height).toBe("400px");
+    expect(surface.style.top).toBe("20px");
+    expect(surface.style.bottom).toBe("auto");
+    expect(dock).toHaveClass("pb-2");
+
+    // Removing every recent restores the centered empty state.
+    for (const q of ["oldest", "middle", "newest"]) {
+      fireEvent.click(
+        await screen.findByRole("button", { name: `Remove "${q}" from recent searches` }),
+      );
+    }
+    expect(screen.getByText(/search for tracks, albums, artists/i)).toBeInTheDocument();
+    unmount();
+
+    // With the listener room bar, the clearance already holds the safe-area inset.
+    act(() => {
+      vv.height = window.innerHeight;
+      vv.offsetTop = 0;
+    });
+    mockParty = listenerParty();
+    renderSearch("/search");
+    await screen.findByPlaceholderText(/what do you want to listen to/i);
+    expect(overlay().style.bottom).toBe(ROOM_BAR_CLEARANCE);
+    const roomDock = screen.getByRole("search", { name: "Search music library" });
+    expect(roomDock).toHaveClass("pb-2");
+    expect(roomDock.className).not.toMatch(/safe-area/);
+  } finally {
+    Reflect.deleteProperty(window, "visualViewport");
+  }
 });
