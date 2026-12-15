@@ -15,6 +15,10 @@ const mockPrisma = {
   track: {
     findUnique: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn(),
+  },
+  trackEdit: {
+    findMany: vi.fn(),
   },
   artist: {
     findMany: vi.fn(),
@@ -404,31 +408,45 @@ describe("processQueueTick", () => {
         artist: "Tagged Artist",
       });
 
-      const trackRecord = {
+      const updatedAt = new Date("2026-01-01T00:00:00Z");
+      const trackRecord: Record<string, unknown> = {
         id: "track-keep",
+        updatedAt,
         artistId: "artist-existing",
         title: "Real Title",
         duration: 180,
+        genres: [],
       };
+      mockPrisma.trackEdit.findMany.mockResolvedValue([]);
+      mockPrisma.artist.findMany.mockResolvedValue([
+        { id: "artist-tagged", name: "Tagged Artist", mergedIntoId: null },
+      ]);
       mockPrisma.track.findUnique.mockImplementation(
-        ({ where, select }: { where: { id: string }; select?: Record<string, boolean> }) => {
+        ({ where, select }: { where: { id: string }; select?: Record<string, unknown> }) => {
           if (where.id !== trackRecord.id) return Promise.resolve(null);
           if (!select) return Promise.resolve({ ...trackRecord });
           const row: Record<string, unknown> = {};
           for (const key of Object.keys(select)) {
-            if (select[key] && key in trackRecord) {
-              row[key] = trackRecord[key as keyof typeof trackRecord];
-            }
+            if (select[key] && key in trackRecord) row[key] = trackRecord[key];
           }
           return Promise.resolve(row);
         },
       );
-      mockPrisma.track.update.mockImplementation(
-        async ({ data }: { data: Record<string, unknown> }) => {
+      mockPrisma.track.updateMany.mockImplementation(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id: string; updatedAt: Date };
+          data: Record<string, unknown>;
+        }) => {
           expect(data).not.toHaveProperty("title", undefined);
           expect(data).not.toHaveProperty("duration", undefined);
+          if (where.id !== trackRecord.id || where.updatedAt !== trackRecord.updatedAt) {
+            return { count: 0 };
+          }
           Object.assign(trackRecord, data);
-          return trackRecord;
+          return { count: 1 };
         },
       );
       mockPersistTrackAudio.mockImplementation(async ({ trackId, metadata }) => {
@@ -450,8 +468,19 @@ describe("processQueueTick", () => {
       await processQueueTick();
 
       expect(mockPersistTrackAudio).toHaveBeenCalled();
+      expect(mockPrisma.track.updateMany).toHaveBeenCalledTimes(1);
+      expect(trackRecord.artistId).toBe("artist-tagged");
       expect(trackRecord.title).toBe("Real Title");
       expect(trackRecord.duration).toBe(180);
+      expect(mockPrisma.archiveJob.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ id: "job-keep" }),
+          data: { status: "completed" },
+        }),
+      );
+      expect(mockPrisma.archiveJob.updateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ status: "pending" }) }),
+      );
     });
 
     it("completes the job when persistTrackAudio succeeds", async () => {
