@@ -35,6 +35,23 @@ test.describe("Global Search", () => {
     await expect(searchInput).toBeVisible();
   });
 
+  test("the YouTube filter is hidden while audio downloads are disabled", async ({
+    page,
+    login,
+  }) => {
+    // The E2E server runs with AUDIO_ARCHIVE_ENABLED unset (downloads off).
+    const youtubeToggle = page.getByRole("button", { name: "Include YouTube results" });
+
+    await page.goto("/search");
+    await expect(page.getByRole("button", { name: "Search all tracks" })).toBeVisible();
+    await expect(youtubeToggle).toHaveCount(0);
+
+    await login();
+    await page.goto("/search");
+    await expect(page.getByRole("button", { name: "Search all tracks" })).toBeVisible();
+    await expect(youtubeToggle).toHaveCount(0);
+  });
+
   test("search page shows type filter pills", async ({ page, loginAsAdmin }) => {
     await loginAsAdmin();
     await page.goto("/search");

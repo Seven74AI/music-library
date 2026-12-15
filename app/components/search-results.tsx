@@ -25,6 +25,8 @@ interface SearchResultsProps {
   isLoading?: boolean;
   playlists?: SearchPlaylist[];
   scope?: "library" | "all";
+  /** The YouTube section follows: show a compact empty line instead of the dead end. */
+  youtubeActive?: boolean;
 }
 
 const EMPTY_RESULTS: SearchResult[] = [];
@@ -88,8 +90,16 @@ export function SearchResults({
   isLoading = false,
   playlists = EMPTY_PLAYLISTS,
   scope = "all",
+  youtubeActive = false,
 }: SearchResultsProps) {
   if (results.length === 0 && !isLoading && query.trim()) {
+    if (youtubeActive) {
+      return (
+        <p className="py-4 text-sm text-muted-foreground">
+          Nothing in the catalog for “{query.trim()}”.
+        </p>
+      );
+    }
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center">
         <Icon name="magnifying-glass" className="mb-4 h-12 w-12 text-muted-foreground" />

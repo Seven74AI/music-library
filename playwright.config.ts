@@ -90,6 +90,8 @@ export default defineConfig({
       DISABLE_SERVICE_WORKER: "true",
       PLAYWRIGHT_TEST_BASE_URL,
       YOUTUBE_MOCKS: "true",
+      // Pinned so a local .env cannot start the archive worker or show the YouTube search filter.
+      AUDIO_ARCHIVE_ENABLED: "false",
       // Use the test database created by global setup (absolute path)
       // This ensures the webServer uses the same database as the global setup
       LITEFS_DIR: "/tmp/litefs-test",

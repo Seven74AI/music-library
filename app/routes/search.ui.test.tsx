@@ -1,9 +1,9 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import SearchPage from "./search.tsx";
 
 /**
@@ -55,13 +55,60 @@ const loveAlbum = {
   relevance: 1,
 };
 
-function renderSearch(initialEntry: string) {
+vi.mock("#app/components/track-list-item.tsx", () => ({
+  TrackListItem: ({ track }: { track: { title: string } }) => (
+    <div role="listitem">{track.title}</div>
+  ),
+}));
+
+const catalogTrack = {
+  type: "track" as const,
+  id: "track-catalog",
+  title: "Catalog Song",
+  artistName: "Tester",
+  artistId: "artist-1",
+  relevance: 1,
+  audioFiles: [],
+};
+
+type YoutubeReply = (query: string) => unknown;
+
+function youtubeRows(query: string, count = 10) {
+  return Array.from({ length: count }, (_, i) => {
+    const id = `vid${String(i).padStart(8, "0")}`;
+    return {
+      id,
+      title: `${query} video ${i}`,
+      artist: `Channel ${i}`,
+      duration: 200 + i,
+      thumbnailUrl: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+      serviceUrl: `https://www.youtube.com/watch?v=${id}`,
+      publishedAt: "2026-01-01T00:00:00Z",
+    };
+  });
+}
+
+const youtubeOk: YoutubeReply = (query) => ({
+  status: "ok",
+  results: youtubeRows(query),
+  fetchedAt: new Date().toISOString(),
+  fromCache: false,
+});
+
+function renderSearch(
+  initialEntry: string,
+  options: { youtubeSearchAvailable?: boolean; youtube?: YoutubeReply } = {},
+) {
   const urls: string[] = [];
+  const youtubeUrls: string[] = [];
   const router = createMemoryRouter(
     [
       {
         path: "/search",
-        loader: () => ({ playlists: [] }),
+        loader: () => ({
+          playlists: [],
+          youtubeSearchAvailable: options.youtubeSearchAvailable ?? false,
+        }),
         HydrateFallback: () => null,
         Component: SearchPage,
       },
@@ -71,7 +118,7 @@ function renderSearch(initialEntry: string) {
           urls.push(request.url);
           const query = new URL(request.url).searchParams.get("q");
           return {
-            results: query === "love" ? [loveAlbum] : [],
+            results: query === "love" ? [loveAlbum] : query === "abc" ? [catalogTrack] : [],
             pagination: { limit: 20, hasNext: false, nextCursor: null },
           };
         },
@@ -81,13 +128,30 @@ function renderSearch(initialEntry: string) {
     { initialEntries: [initialEntry] },
   );
 
+  // The page calls /api/youtube-search with a plain fetch (not a fetcher, so it is never
+  // revalidated); answer it here and record every call.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname !== "/api/youtube-search") throw new Error(`Unexpected fetch ${url}`);
+      youtubeUrls.push(url.toString());
+      const body = await (options.youtube ?? youtubeOk)(url.searchParams.get("q") ?? "");
+      return Response.json(body);
+    }),
+  );
+
   const view = render(<RouterProvider router={router} />);
-  return { urls, router, ...view };
+  return { urls, youtubeUrls, router, ...view };
 }
 
 function overlay() {
   return screen.getByTestId("search-overlay");
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   localStorage.clear();
@@ -432,4 +496,171 @@ test("typing a query after an overflowing recent list starts the results at the 
   body.scrollTop = 50;
   expect(await screen.findByText("Love Album")).toBeInTheDocument();
   expect(body.scrollTop).toBe(50);
+});
+
+function youtubeToggle() {
+  return screen.queryByRole("button", { name: "Include YouTube results" });
+}
+
+function youtubeSection() {
+  return screen.queryByRole("region", { name: "From YouTube" });
+}
+
+async function typeAndWaitForCatalog(urls: string[], value: string) {
+  const input = await screen.findByPlaceholderText(/what do you want to listen to/i);
+  fireEvent.change(input, { target: { value } });
+  await waitFor(() =>
+    expect(urls.some((url) => new URL(url).searchParams.get("q") === value)).toBe(true),
+  );
+  return input;
+}
+
+/** Enter re-runs the catalog search through the URL; wait for it to settle. */
+async function pressEnter(input: HTMLElement, urls: string[]) {
+  const form = input.closest("form");
+  if (!form) throw new Error("search form not found");
+  const before = urls.length;
+  fireEvent.submit(form);
+  await waitFor(() => expect(urls.length).toBeGreaterThan(before));
+}
+
+test("the YouTube toggle shows only when the loader offers it, starts off, and hides in My Library", async () => {
+  // Guest, downloads off or no key: the loader flag is false and there is no toggle.
+  const first = renderSearch("/search");
+  await screen.findByPlaceholderText(/what do you want to listen to/i);
+  expect(youtubeToggle()).not.toBeInTheDocument();
+  first.unmount();
+
+  const { urls, youtubeUrls } = renderSearch("/search", { youtubeSearchAvailable: true });
+  const toggle = await screen.findByRole("button", { name: "Include YouTube results" });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  // An add-on next to the scope pills, not one of them.
+  expect(screen.getByRole("group", { name: "Search scope" })).not.toContainElement(toggle);
+  expect(localStorage.length).toBe(0);
+
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("status")).toHaveTextContent(/YouTube results on/i);
+  expect(localStorage.length).toBe(0);
+
+  // My Library: hidden, not disabled; nothing is sent while hidden.
+  await typeAndWaitForCatalog(urls, "abc");
+  expect(youtubeSection()).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Search my library" }));
+  expect(youtubeToggle()).not.toBeInTheDocument();
+  expect(youtubeSection()).not.toBeInTheDocument();
+  await pressEnter(screen.getByPlaceholderText(/what do you want to listen to/i), urls);
+  // The state survives the round trip.
+  fireEvent.click(screen.getByRole("button", { name: "Search all tracks" }));
+  expect(youtubeToggle()).toHaveAttribute("aria-pressed", "true");
+  expect(youtubeUrls).toEqual([]);
+});
+
+test("with YouTube on, typing never searches YouTube; Enter shows up to 10 linked rows under All and Tracks only", async () => {
+  const { urls, youtubeUrls } = renderSearch("/search", { youtubeSearchAvailable: true });
+  fireEvent.click(await screen.findByRole("button", { name: "Include YouTube results" }));
+
+  const input = await typeAndWaitForCatalog(urls, "abc");
+  expect(await screen.findByText("Catalog Song")).toBeInTheDocument();
+  const prompt = screen.getByRole("button", { name: /search youtube for “abc”/i });
+  expect(youtubeSection()).toContainElement(prompt);
+  expect(youtubeUrls).toEqual([]);
+
+  await pressEnter(input, urls);
+  expect(await screen.findByText("Catalog Song")).toBeInTheDocument();
+  const section = await screen.findByRole("region", { name: "From YouTube" });
+  const links = await within(section).findAllByRole("link", { name: /on youtube/i });
+  expect(youtubeUrls).toHaveLength(1);
+  expect(new URL(youtubeUrls[0]!).searchParams.get("q")).toBe("abc");
+  expect(new URL(youtubeUrls[0]!).searchParams.has("refresh")).toBe(false);
+
+  expect(links.length).toBeGreaterThan(0);
+  expect(links.length).toBeLessThanOrEqual(10);
+  for (const link of links) {
+    expect(link.getAttribute("href")).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=/);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  }
+  expect(within(section).getByText("abc video 0")).toBeInTheDocument();
+  expect(within(section).getByText("Channel 0")).toBeInTheDocument();
+
+  // Enter again on the same query keeps the rows and sends no second YouTube request.
+  await act(async () => {
+    fireEvent.submit(input.closest("form")!);
+  });
+  expect(within(section).getByText("abc video 0")).toBeInTheDocument();
+  expect(youtubeUrls).toHaveLength(1);
+  // The server already dropped the catalog track: it shows once, as a catalog row.
+  expect(screen.getAllByText("Catalog Song")).toHaveLength(1);
+  // Catalog first, YouTube after.
+  expect(
+    screen.getByText("Catalog Song").compareDocumentPosition(section) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  // Tracks keeps the section; the other types never show it.
+  fireEvent.click(screen.getByRole("button", { name: "Filter by tracks" }));
+  expect(youtubeSection()).toBeInTheDocument();
+  for (const type of ["albums", "artists", "playlists"]) {
+    fireEvent.click(screen.getByRole("button", { name: `Filter by ${type}` }));
+    expect(youtubeSection()).not.toBeInTheDocument();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Filter by all" }));
+  expect(await screen.findByRole("region", { name: "From YouTube" })).toBeInTheDocument();
+
+  // Editing the input hides the old rows behind a prompt for the new text.
+  fireEvent.change(input, { target: { value: "abcd" } });
+  expect(screen.queryByText("abc video 0")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /search youtube for “abcd”/i })).toBeInTheDocument();
+  // Retyping the submitted text brings them back without a new request.
+  fireEvent.change(input, { target: { value: "ABC " } });
+  expect(await screen.findByText("abc video 0")).toBeInTheDocument();
+
+  // Refresh bypasses the cache.
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(youtubeUrls).toHaveLength(2));
+  expect(new URL(youtubeUrls[1]!).searchParams.get("refresh")).toBe("1");
+  expect(youtubeUrls.length).toBe(2);
+
+  // Turning it off removes the section.
+  fireEvent.click(screen.getByRole("button", { name: "Include YouTube results" }));
+  expect(youtubeSection()).not.toBeInTheDocument();
+});
+
+test("the YouTube limit, error and empty states leave the catalog results in place", async () => {
+  let reply: unknown = { status: "limit-reached", reason: "daily-cap" };
+  const { urls, youtubeUrls } = renderSearch("/search", {
+    youtubeSearchAvailable: true,
+    youtube: () => reply,
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Include YouTube results" }));
+  const input = await typeAndWaitForCatalog(urls, "abc");
+
+  await pressEnter(input, urls);
+  expect(await screen.findByText("Catalog Song")).toBeInTheDocument();
+  expect(await screen.findByText("YouTube search limit reached, try later")).toBeInTheDocument();
+  const limitLink = screen.getByRole("link", { name: /search “abc” on youtube/i });
+  expect(limitLink).toHaveAttribute("href", "https://www.youtube.com/results?search_query=abc");
+  expect(limitLink).toHaveAttribute("target", "_blank");
+  expect(limitLink).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getByText("Catalog Song")).toBeInTheDocument();
+  expect(youtubeUrls).toHaveLength(1);
+
+  // A recent click is an explicit submit; an error offers Try again.
+  reply = { status: "unavailable" };
+  fireEvent.change(input, { target: { value: "" } });
+  fireEvent.click(await screen.findByRole("button", { name: "abc" }));
+  expect(await screen.findByText("YouTube search is unavailable right now")).toBeInTheDocument();
+  expect(youtubeUrls).toHaveLength(2);
+  expect(await screen.findByText("Catalog Song")).toBeInTheDocument();
+
+  reply = { status: "ok", results: [], fetchedAt: new Date().toISOString(), fromCache: true };
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("No YouTube results for “abc”.")).toBeInTheDocument();
+  expect(youtubeUrls).toHaveLength(3);
+
+  // No catalog hits: a compact line instead of the dead-end empty state.
+  fireEvent.change(input, { target: { value: "nothing here" } });
+  expect(await screen.findByText("Nothing in the catalog for “nothing here”.")).toBeInTheDocument();
+  expect(screen.queryByText("No results found")).not.toBeInTheDocument();
 });
