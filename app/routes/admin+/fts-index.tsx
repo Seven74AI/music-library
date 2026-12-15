@@ -191,8 +191,8 @@ export default function FtsIndexPage({ loaderData }: Route.ComponentProps) {
       )}
 
       {/* Summary table */}
-      <div className="mb-8 overflow-hidden rounded-lg border">
-        <table className="w-full text-sm">
+      <div className="mb-8 overflow-x-auto rounded-lg border">
+        <table className="w-full min-w-[32rem] text-sm whitespace-nowrap">
           <thead>
             <tr className="border-b bg-muted/50">
               <th className="px-4 py-3 text-left font-medium">Entity</th>

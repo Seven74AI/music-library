@@ -15,7 +15,7 @@ import { prisma } from "#app/utils/db.server.ts";
 import { authSessionStorage } from "#app/utils/session.server.ts";
 import { createUser } from "#tests/db-utils.ts";
 import { linkGenresToTrack } from "#tests/track-genre-test-utils.ts";
-import { loader } from "./database-quality.tsx";
+import { action, loader } from "./database-quality.tsx";
 
 let lastFixtureUniqueId = "";
 
@@ -202,4 +202,61 @@ test("database-quality loader requires admin role", async () => {
       pattern: "/admin/database-quality",
     }),
   ).rejects.toThrow();
+});
+
+test("refresh action drops the cached snapshot for admins and is forbidden to others", async () => {
+  const adminCookie = await createAdminSession();
+  const loaderArgs = () => {
+    const request = new Request("http://localhost/admin/database-quality", {
+      headers: { cookie: adminCookie },
+    });
+    return {
+      request,
+      params: {},
+      context: {} as never,
+      url: new URL(request.url),
+      pattern: "/admin/database-quality",
+    };
+  };
+  const actionArgs = (cookie: string) => {
+    const request = new Request("http://localhost/admin/database-quality", {
+      method: "POST",
+      headers: { cookie },
+    });
+    return {
+      request,
+      params: {},
+      context: {} as never,
+      url: new URL(request.url),
+      pattern: "/admin/database-quality",
+    };
+  };
+
+  await cache.delete(DATABASE_QUALITY_CACHE_KEY);
+  const first = await loader(loaderArgs());
+  // Cached: a second load serves the same snapshot.
+  expect((await loader(loaderArgs())).lastUpdated).toBe(first.lastUpdated);
+
+  // Non-admin cannot clear the cache.
+  const user = await prisma.user.create({ select: { id: true }, data: createUser() });
+  const session = await prisma.session.create({
+    select: { id: true },
+    data: { expirationDate: getSessionExpirationDate(), userId: user.id },
+  });
+  const authSession = await authSessionStorage.getSession();
+  authSession.set(sessionKey, session.id);
+  const parsedCookie = parseString(await authSessionStorage.commitSession(authSession))!;
+  const userCookie = `${parsedCookie.name}=${parsedCookie.value}`;
+  const forbidden = await action(actionArgs(userCookie)).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  expect((forbidden as { init?: { status?: number } } | null)?.init?.status).toBe(403);
+  expect(await cache.get(DATABASE_QUALITY_CACHE_KEY)).toBeTruthy();
+
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(await action(actionArgs(adminCookie))).toEqual({ ok: true });
+  expect(await cache.get(DATABASE_QUALITY_CACHE_KEY)).toBeFalsy();
+  const refreshed = await loader(loaderArgs());
+  expect(refreshed.lastUpdated).not.toBe(first.lastUpdated);
 });
