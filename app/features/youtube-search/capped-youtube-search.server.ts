@@ -16,7 +16,8 @@
  *   query (from users who all passed their own checks) share one YouTube call.
  * - Thrown errors are never cached. A failed YouTube call releases the reserved
  *   count: it returned no results, so it should not spend the daily allowance.
- * - Videos that are already catalog Tracks are dropped on every read.
+ * - Videos that are already catalog Tracks are dropped on every read, unless
+ *   the caller asks to keep them (the import page, gh-806).
  * - Each fresh result is also cached by video id (`youtube-video-cache`), so
  *   adding a video found here costs no extra quota.
  */
@@ -122,13 +123,21 @@ export async function searchYouTubeCapped({
   userId,
   query,
   refresh = false,
+  keepCatalogTracks = false,
   now = new Date(),
 }: {
   userId: string;
   query: string;
   refresh?: boolean;
+  /**
+   * Keep videos that are already catalog Tracks. The import page sets it: it
+   * lists every match and reports an existing Track as "already in the catalog".
+   */
+  keepCatalogTracks?: boolean;
   now?: Date;
 }): Promise<CappedYouTubeSearchResult> {
+  const filterResults = (results: VideoData[]) =>
+    keepCatalogTracks ? results : dropCatalogTracks(results);
   const normalisedQuery = normaliseYouTubeQuery(query);
   if (!normalisedQuery || !isYouTubeSearchConfigured()) return { status: "unavailable" };
 
@@ -142,7 +151,7 @@ export async function searchYouTubeCapped({
       if (cached) {
         return {
           status: "ok",
-          results: await dropCatalogTracks(cached.results),
+          results: await filterResults(cached.results),
           fetchedAt: cached.fetchedAt,
           fromCache: true,
         };
@@ -186,7 +195,11 @@ export async function searchYouTubeCapped({
           fallbackToCache: false,
           checkValue: cachedSearchSchema,
           getFreshValue: async (): Promise<CachedSearch> => {
-            const results = await searchYouTubeVideos(normalisedQuery, RESULTS_PER_SEARCH);
+            // Case is kept for YouTube: a pasted URL's video id is case-sensitive.
+            const results = await searchYouTubeVideos(
+              query.trim().replace(/\s+/g, " "),
+              RESULTS_PER_SEARCH,
+            );
             // Video-id-keyed entries so an add after this search spends no quota.
             await cacheYouTubeVideos(results);
             return { results, fetchedAt: now.toISOString() };
@@ -202,7 +215,7 @@ export async function searchYouTubeCapped({
 
     return {
       status: "ok",
-      results: await dropCatalogTracks(fresh.results),
+      results: await filterResults(fresh.results),
       fetchedAt: fresh.fetchedAt,
       fromCache: false,
     };
