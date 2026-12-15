@@ -3,7 +3,9 @@
  *
  * Sits below the catalog results. It is keyed to the submitted query: until the
  * input matches what was submitted, it only offers a prompt row, so typing never
- * spends a YouTube search. Rows link out to YouTube; there is no in-app action.
+ * spends a YouTube search. Each row links out to YouTube and carries an Add button
+ * (gh-803, PRD R9/R13); the add state lives in the page so it survives the rows
+ * unmounting when the input stops matching the submitted query.
  */
 
 import { useId } from "react";
@@ -17,6 +19,9 @@ import { type VideoData } from "#app/utils/youtube-utils.ts";
 export function normaliseYoutubeQuery(query: string): string {
   return query.trim().toLowerCase().replace(/\s+/g, " ");
 }
+
+/** Per-video add state, keyed by video id. A missing key is Idle. */
+export type YoutubeAddState = "adding" | "added" | "failed";
 
 type YoutubeSectionData =
   | { status: "ok"; results: VideoData[]; fetchedAt: string }
@@ -61,6 +66,10 @@ interface YoutubeSearchSectionProps {
   onRefresh: () => void;
   /** Re-request the submitted query after an error. */
   onRetry: () => void;
+  /** Add state per video id; ids not present are Idle. */
+  addStates: Record<string, YoutubeAddState>;
+  /** Add a video to the signed-in user's library. */
+  onAdd: (videoId: string) => void;
 }
 
 export function YoutubeSearchSection({
@@ -72,6 +81,8 @@ export function YoutubeSearchSection({
   onSearch,
   onRefresh,
   onRetry,
+  addStates,
+  onAdd,
 }: YoutubeSearchSectionProps) {
   const headingId = useId();
   const trimmed = query.trim();
@@ -172,7 +183,12 @@ export function YoutubeSearchSection({
         ) : (
           <ul aria-busy={isRefreshing} className="mt-2 divide-y divide-border/60">
             {sectionData.results.slice(0, 10).map((video) => (
-              <YoutubeResultRow key={video.id} video={video} />
+              <YoutubeResultRow
+                key={video.id}
+                video={video}
+                addState={addStates[video.id]}
+                onAdd={onAdd}
+              />
             ))}
           </ul>
         )}
@@ -199,7 +215,17 @@ export function YoutubeSearchSection({
   );
 }
 
-function YoutubeResultRow({ video }: { video: VideoData }) {
+function YoutubeResultRow({
+  video,
+  addState,
+  onAdd,
+}: {
+  video: VideoData;
+  addState: YoutubeAddState | undefined;
+  onAdd: (videoId: string) => void;
+}) {
+  const adding = addState === "adding";
+  const failed = addState === "failed";
   return (
     <li className="flex items-center gap-3 py-2">
       <a
@@ -233,8 +259,42 @@ function YoutubeResultRow({ video }: { video: VideoData }) {
             ) : null}
             <Icon name="link-2" className="h-3 w-3 shrink-0" aria-hidden />
           </p>
+          {addState === "added" ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              Added · audio processing
+            </p>
+          ) : null}
+          {failed ? (
+            <p role="alert" className="text-xs text-destructive">
+              Couldn't add this. Try again.
+            </p>
+          ) : null}
         </div>
       </a>
+      {addState === "added" ? (
+        <Icon name="check-circled" className="h-5 w-5 shrink-0 text-primary" aria-hidden />
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          className="h-10 shrink-0"
+          disabled={adding}
+          onClick={() => onAdd(video.id)}
+          aria-label={
+            failed
+              ? `Try again: add “${video.title}” to my library`
+              : adding
+                ? `Adding “${video.title}” to my library`
+                : `Add “${video.title}” to my library`
+          }
+        >
+          <Icon
+            name={adding ? "update" : "plus"}
+            className={cn("mr-1.5 h-4 w-4", adding && "animate-spin")}
+          />
+          {failed ? "Try again" : adding ? "Adding…" : "Add"}
+        </Button>
+      )}
     </li>
   );
 }
