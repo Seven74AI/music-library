@@ -1,23 +1,33 @@
 # Design decision: bottom-anchored search bar
 
-Status: DRAFT (design only, untracked). Author: Sally (UX). Date: 2026-12-15.
-Scope: `app/routes/search.tsx` (the `/search` full-screen overlay). No new dependencies, no schema or API change.
+Status: IMPLEMENTED (#795). Author: Sally (UX). Date: 2026-12-15.
+
+As built (#795), where the code differs from this design:
+
+- The input has no `aria-label`; its placeholder "What do you want to listen to?" stays its accessible name.
+- The type row has no right-edge fade.
+- Desktop order uses `md:order-1` / `md:order-2` / `md:order-3` on the strip, dock and body, with `md:order-first` on the input row inside the dock.
+- Recent is bottom-aligned with `mt-auto` (not `justify-end`), and the body is scrolled to its bottom when Recent is shown and again whenever the body resizes (a `ResizeObserver`, which also covers Android's `resizes-content` keyboard), so the newest entry stays next to the input when the list overflows. Recent and results share one scroller, so when Recent gives way to results, loading, or the empty/error state, the body returns to the top once; later result updates (load more) keep their position.
+- The `visualViewport` keyboard hook only acts when the visual viewport is unzoomed, so pinch zoom does not resize the overlay. While it is active the dock uses `pb-2`.
+- The real-device keyboard check (iOS Safari, Android Chrome) is not done yet. It is a manual follow-up.
+- The table in section 0 describes the layout before #795.
+  Scope: `app/routes/search.tsx` (the `/search` full-screen overlay). No new dependencies, no schema or API change.
 
 ## 0. Grounding: what the code does today
 
 Verified against the source, not the brief:
 
-| Fact | Where | Note |
-| --- | --- | --- |
-| Overlay is `fixed z-52 flex flex-col bg-background`, `inset-0 h-dvh`; with a listener room bar it is `inset-x-0 top-0` plus `bottom: ROOM_BAR_CLEARANCE` | `search.tsx:297-304` | |
-| `ROOM_BAR_CLEARANCE = calc(var(--bottom-bar-height, 64px) + var(--player-error-height, 0px) + env(safe-area-inset-bottom) + 4rem)` | `search.tsx:33-34` | Applied only when `listenerRoomBarVisible` |
-| Bottom nav is **z-51**, `md:hidden`, `pb-[env(safe-area-inset-bottom)]` | `bottom-nav.tsx:19` | The brief said z-50. It is z-51. Still below the overlay's z-52. |
-| Mini player / listener bar is z-50 | `audio-player.tsx:1262` | |
-| Viewport meta is `interactive-widget=resizes-content` | `root.tsx:236` | Matters for the keyboard (section 5) |
-| Header holds: `InRoomChip` (room open), back arrow, search form with clear button, then the scope row and the type row | `search.tsx:306-398` | |
-| Body: Recent list (`!query.trim() && !isLoading`), empty state, results, error, spinner | `search.tsx:401-477` | |
-| Search overlay hides the bottom nav entirely on mobile | e2e comment, `tests/e2e/bottom-nav.test.ts:90` | So the back arrow is the only in-UI exit |
-| Desktop has no bottom nav; a header link to `/search` opens the same overlay | `root.tsx:363` | Thumb reach is not a desktop concern |
+| Fact                                                                                                                                                     | Where                                          | Note                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------- |
+| Overlay is `fixed z-52 flex flex-col bg-background`, `inset-0 h-dvh`; with a listener room bar it is `inset-x-0 top-0` plus `bottom: ROOM_BAR_CLEARANCE` | `search.tsx:297-304`                           |                                                                  |
+| `ROOM_BAR_CLEARANCE = calc(var(--bottom-bar-height, 64px) + var(--player-error-height, 0px) + env(safe-area-inset-bottom) + 4rem)`                       | `search.tsx:33-34`                             | Applied only when `listenerRoomBarVisible`                       |
+| Bottom nav is **z-51**, `md:hidden`, `pb-[env(safe-area-inset-bottom)]`                                                                                  | `bottom-nav.tsx:19`                            | The brief said z-50. It is z-51. Still below the overlay's z-52. |
+| Mini player / listener bar is z-50                                                                                                                       | `audio-player.tsx:1262`                        |                                                                  |
+| Viewport meta is `interactive-widget=resizes-content`                                                                                                    | `root.tsx:236`                                 | Matters for the keyboard (section 5)                             |
+| Header holds: `InRoomChip` (room open), back arrow, search form with clear button, then the scope row and the type row                                   | `search.tsx:306-398`                           |                                                                  |
+| Body: Recent list (`!query.trim() && !isLoading`), empty state, results, error, spinner                                                                  | `search.tsx:401-477`                           |                                                                  |
+| Search overlay hides the bottom nav entirely on mobile                                                                                                   | e2e comment, `tests/e2e/bottom-nav.test.ts:90` | So the back arrow is the only in-UI exit                         |
+| Desktop has no bottom nav; a header link to `/search` opens the same overlay                                                                             | `root.tsx:363`                                 | Thumb reach is not a desktop concern                             |
 
 ## 1. Decision
 
@@ -25,13 +35,13 @@ Verified against the source, not the brief:
 
 ### Alternatives considered
 
-| Option | Thumb reach | Verdict |
-| --- | --- | --- |
-| A. Do nothing (input and filters at the top) | Worst. Input, back arrow and 7 filter targets all sit in the top 160px, a stretch on any phone over about 6". | Rejected: it is the owner's complaint. |
-| B. Input at bottom only; filters stay at top | Fixes typing but not filtering. The owner said "filter should be accessible too". | Rejected. |
-| C. Bottom dock with input and filters (**chosen**) | Every control the user touches repeatedly sits in the bottom ~150px, the natural thumb zone. The keyboard opens directly under the input, so the typing loop (type, glance at results, adjust a filter) happens in one place. | Chosen. |
-| D. Filters in a bottom sheet behind a "Filters" button | Reachable, but hides state (which scope and type are active) and adds a tap to every filter change. Filters are changed often during search. | Rejected. Revisit only if the dock is too tall (open question 3). |
-| E. Bottom dock at all breakpoints | Simplest, one layout. Moves the input away from the desktop header search link for no benefit. | Fallback (open question 1). |
+| Option                                                 | Thumb reach                                                                                                                                                                                                                   | Verdict                                                           |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| A. Do nothing (input and filters at the top)           | Worst. Input, back arrow and 7 filter targets all sit in the top 160px, a stretch on any phone over about 6".                                                                                                                 | Rejected: it is the owner's complaint.                            |
+| B. Input at bottom only; filters stay at top           | Fixes typing but not filtering. The owner said "filter should be accessible too".                                                                                                                                             | Rejected.                                                         |
+| C. Bottom dock with input and filters (**chosen**)     | Every control the user touches repeatedly sits in the bottom ~150px, the natural thumb zone. The keyboard opens directly under the input, so the typing loop (type, glance at results, adjust a filter) happens in one place. | Chosen.                                                           |
+| D. Filters in a bottom sheet behind a "Filters" button | Reachable, but hides state (which scope and type are active) and adds a tap to every filter change. Filters are changed often during search.                                                                                  | Rejected. Revisit only if the dock is too tall (open question 3). |
+| E. Bottom dock at all breakpoints                      | Simplest, one layout. Moves the input away from the desktop header search link for no benefit.                                                                                                                                | Fallback (open question 1).                                       |
 
 ### Why the order inside the dock is Scope, then Type, then Input (top to bottom)
 
@@ -67,14 +77,14 @@ Unchanged from today: back arrow, input, scope row, type row at the top, in that
 
 ### Element mapping
 
-| Element | Position in dock | Existing handler / state (unchanged) | Changes |
-| --- | --- | --- | --- |
-| **Scope toggle** (All Tracks / My Library) | Row 1 | `handleScopeChange("all" \| "library")` → `setActiveScope`, `setSearchScope`, `doSearch(query, activeType, scope)` | Move only. Pills `h-9`, `gap-2`. Wrap in `role="group" aria-label="Search scope"`. Add `aria-pressed={activeScope === …}`. Keep the existing `aria-label`s ("Search all tracks", "Search my library"): the e2e tests and the visible text both rely on them. |
-| **Type pills** (All / Tracks / Albums / Artists / Playlists) | Row 2 | `handleTypeChange(f.value)` → `setActiveType`, `doSearch(query, type, activeScope)` over `TYPE_FILTERS` | Move only. Same `h-9`, `overflow-x-auto`, `shrink-0`. Add `role="group" aria-label="Result type"` and `aria-pressed`. Keep `aria-label="Filter by …"`. Add `scroll-px` and a right-edge fade so the cut-off pill reads as scrollable. |
-| **Back arrow** | Input row, left of the form | `handleCancel` → `navigate(-1)` | Move from the top header to the dock. Button becomes `h-11 w-11` (44px). Keep `aria-label="Back"` (`tests/e2e/search.test.ts:96` uses `getByLabel("Back")`). |
-| **Search input** | Input row, `flex-1` | `handleInputChange` → `setQuery`, `doSearch`; `handleSubmit` → `addRecentSearch`, `navigate("/search?q&type", { replace })`; `inputRef` | Move only. Keep `h-12`, `type="search"`, placeholder (e2e keys on it). Add `aria-label="Search music"`, `enterKeyHint="search"`, `autoCapitalize="off"`. Keep a 16px+ font so iOS does not zoom. Keep the auto-focus effect (`focusedLocationKey`, `inputRef.current?.focus()`). |
-| **Clear button** | Inside the input, right | `setQuery("")`, `setActiveType("all")`, `inputRef.current?.focus()` | Hit area grows from `p-1` plus a 16px icon (about 24px) to `h-10 w-10` (40px) with a 16px icon. Input padding goes from `pr-4` to `pr-12`. Today the button overlaps long text, an existing defect that this change fixes. Keep `aria-label="Clear search"`. |
-| **InRoomChip** | Top strip, unchanged | n/a | Stays at the top. It is informational, not a frequent control. |
+| Element                                                      | Position in dock            | Existing handler / state (unchanged)                                                                                                    | Changes                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Scope toggle** (All Tracks / My Library)                   | Row 1                       | `handleScopeChange("all" \| "library")` → `setActiveScope`, `setSearchScope`, `doSearch(query, activeType, scope)`                      | Move only. Pills `h-9`, `gap-2`. Wrap in `role="group" aria-label="Search scope"`. Add `aria-pressed={activeScope === …}`. Keep the existing `aria-label`s ("Search all tracks", "Search my library"): the e2e tests and the visible text both rely on them.                     |
+| **Type pills** (All / Tracks / Albums / Artists / Playlists) | Row 2                       | `handleTypeChange(f.value)` → `setActiveType`, `doSearch(query, type, activeScope)` over `TYPE_FILTERS`                                 | Move only. Same `h-9`, `overflow-x-auto`, `shrink-0`. Add `role="group" aria-label="Result type"` and `aria-pressed`. Keep `aria-label="Filter by …"`. Add `scroll-px` and a right-edge fade so the cut-off pill reads as scrollable.                                            |
+| **Back arrow**                                               | Input row, left of the form | `handleCancel` → `navigate(-1)`                                                                                                         | Move from the top header to the dock. Button becomes `h-11 w-11` (44px). Keep `aria-label="Back"` (`tests/e2e/search.test.ts:96` uses `getByLabel("Back")`).                                                                                                                     |
+| **Search input**                                             | Input row, `flex-1`         | `handleInputChange` → `setQuery`, `doSearch`; `handleSubmit` → `addRecentSearch`, `navigate("/search?q&type", { replace })`; `inputRef` | Move only. Keep `h-12`, `type="search"`, placeholder (e2e keys on it). Add `aria-label="Search music"`, `enterKeyHint="search"`, `autoCapitalize="off"`. Keep a 16px+ font so iOS does not zoom. Keep the auto-focus effect (`focusedLocationKey`, `inputRef.current?.focus()`). |
+| **Clear button**                                             | Inside the input, right     | `setQuery("")`, `setActiveType("all")`, `inputRef.current?.focus()`                                                                     | Hit area grows from `p-1` plus a 16px icon (about 24px) to `h-10 w-10` (40px) with a 16px icon. Input padding goes from `pr-4` to `pr-12`. Today the button overlaps long text, an existing defect that this change fixes. Keep `aria-label="Clear search"`.                     |
+| **InRoomChip**                                               | Top strip, unchanged        | n/a                                                                                                                                     | Stays at the top. It is informational, not a frequent control.                                                                                                                                                                                                                   |
 
 The `<form>` keeps `onSubmit={handleSubmit}`. Wrap the whole dock in `<div role="search" aria-label="Search music library">`, so the controls form one landmark. The input stays in the form. The pills are not form controls, so keep `type="button"` on every pill and on the back button, so they never submit the form.
 
@@ -100,7 +110,7 @@ Why:
 Details:
 
 - Body wrapper for the Recent state: `min-h-full flex flex-col justify-end`. The `<h2>` "Recent" stays above the list.
-- **Order**: render the array reversed (oldest first, newest last) so the newest item is nearest the input **and** DOM order equals visual order. Do not use `flex-col-reverse`, which would break reading and focus order (WCAG 1.3.2, 2.4.3). Screen readers hear oldest first, so give the `<ul>` `aria-label="Recent searches, newest last"`. (If the reversed-order reading is judged too odd, fall back to the existing newest-first top-aligned list. It is the safe default.)
+- **Order**: render the array reversed (oldest first, newest last) so the newest item is nearest the input **and** DOM order equals visual order. Do not use `flex-col-reverse`, which would break reading and focus order (WCAG 1.3.2, 2.4.3). Screen readers hear oldest first, so give the `<ul>` `aria-label="Recent searches, newest last"`. (If the reversed-order reading is judged too odd, fall back to the existing newest-first top-aligned list. It is the safe default.) This reversal and the scroll-to-end apply only below `md`, where the input sits under the list; the page tracks the breakpoint live with `matchMedia`. At `md` and up, where the input is above the list, keep storage order (newest first), open the body at the top, and label the list "Recent searches".
 - Rows: `min-h-12`; the remove button grows from `p-1` plus a 12px icon (about 20px) to `h-10 w-10`. The tap target for the row stays `handleRecentClick(q)`; removal stays `removeRecentSearch(q)` + `setRecentSearches(getRecentSearches())`.
 - Empty state (no recents): keep it centered in the body. Do not bottom-align.
 - Results state: **top-aligned and scrolling as today**. Do not reverse result lists: infinite scroll (`onLoadMore`, ADR 021) assumes growth downward, and reversed lists complicate scroll anchoring.
@@ -120,12 +130,12 @@ Details:
 
 Layers on mobile: bottom nav z-51 and mini player/listener bar z-50 are both **under** the overlay (z-52); dialogs are z-53. The overlay already hides both.
 
-| Situation | Overlay geometry (unchanged) | Dock bottom padding |
-| --- | --- | --- |
-| **No room bar** (default) | `inset-0 h-dvh`; the overlay reaches the physical screen bottom | `pb-[max(env(safe-area-inset-bottom),0.5rem)]`. The dock must clear the home indicator. |
-| **Listener room bar visible** (`roomBarVisible`) | `inset-x-0 top-0`, `bottom: ROOM_BAR_CLEARANCE`. The overlay ends above the bar and the clearance **already includes** `env(safe-area-inset-bottom)`. | `pb-2` only. Adding the inset again would double-count it and leave a gap above the room bar. |
-| **Player error banner** (`--player-error-height`) | Already inside `ROOM_BAR_CLEARANCE` when the room bar shows; otherwise covered by the overlay as today | No change |
-| **Keyboard open** | See below | See below |
+| Situation                                         | Overlay geometry (unchanged)                                                                                                                          | Dock bottom padding                                                                           |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| **No room bar** (default)                         | `inset-0 h-dvh`; the overlay reaches the physical screen bottom                                                                                       | `pb-[max(env(safe-area-inset-bottom),0.5rem)]`. The dock must clear the home indicator.       |
+| **Listener room bar visible** (`roomBarVisible`)  | `inset-x-0 top-0`, `bottom: ROOM_BAR_CLEARANCE`. The overlay ends above the bar and the clearance **already includes** `env(safe-area-inset-bottom)`. | `pb-2` only. Adding the inset again would double-count it and leave a gap above the room bar. |
+| **Player error banner** (`--player-error-height`) | Already inside `ROOM_BAR_CLEARANCE` when the room bar shows; otherwise covered by the overlay as today                                                | No change                                                                                     |
+| **Keyboard open**                                 | See below                                                                                                                                             | See below                                                                                     |
 
 Implementation note: keep `ROOM_BAR_CLEARANCE` as the single source of truth for the room-bar case and do not copy its math into the dock. The dock only chooses between two padding values using the existing `roomBarVisible` boolean.
 
@@ -171,6 +181,7 @@ On a phone the search input, back arrow, scope toggle and type pills are at the 
 Below `md`, move the search dock (scope toggle, type pills, back arrow, input, clear button) to the bottom of the `/search` overlay. Bottom-align the Recent list above it. At `md` and up, keep today's top layout. No change to search behavior, API, URL params, or Recent storage.
 
 **Acceptance criteria**
+
 1. On a viewport narrower than `md`, the order top to bottom is: in-room chip (if a room is open), scrolling body, scope row, type row, input row. The input row is `[Back] [search input with Clear]`.
 2. Every control keeps its current behavior and accessible name: placeholder "What do you want to listen to?", `Back`, `Clear search`, `Search all tracks`, `Search my library`, `Filter by all|tracks|albums|artists|playlists`. Existing handlers (`handleScopeChange`, `handleTypeChange`, `handleCancel`, `handleSubmit`, `handleInputChange`) are reused.
 3. The input is auto-focused on open as today.
@@ -182,6 +193,7 @@ Below `md`, move the search dock (scope toggle, type pills, back arrow, input, c
 9. Docs: if any file in `docs/` describes the search layout, update it in the same PR (`docs/CONTEXT.md` mentions search only generally; check before editing).
 
 **Tests (follow `testingprinciples.md`)**
+
 - Update or extend `app/routes/search.ui.test.tsx` for DOM order and landmark/`aria-pressed` assertions. The existing selectors (placeholder, labels) should keep working unchanged.
 - E2E `tests/e2e/search.test.ts` and the Back step in `tests/e2e/bottom-nav.test.ts:90` should pass without selector changes. Add one mobile-viewport (375x667) smoke check that the filter pills and input are within the bottom 40% of the viewport.
 - Manual: Android Chrome and iOS Safari keyboard check (AC 5).

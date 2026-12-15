@@ -70,6 +70,92 @@ test.describe("Global Search", () => {
     await expect(page.getByText(/search for tracks, albums, artists/i)).toBeVisible();
   });
 
+  test("phone puts the search dock in the bottom of the screen and desktop keeps it on top", async ({
+    page,
+    loginAsAdmin,
+  }) => {
+    await loginAsAdmin();
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto("/search");
+    await dismissOverlays(page);
+
+    const searchInput = page.getByPlaceholder(/what do you want to listen to/i);
+    const allType = page.getByRole("button", { name: "Filter by all" });
+    const allScope = page.getByRole("button", { name: "Search all tracks" });
+    await expect(searchInput).toBeFocused();
+    for (const control of [allType, allScope, searchInput]) {
+      const box = await control.boundingBox();
+      if (!box) throw new Error("search dock control has no box");
+      expect(box.y).toBeGreaterThanOrEqual(0.6 * 667);
+      expect(box.y + box.height).toBeLessThanOrEqual(667);
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(async () => {
+      const input = await searchInput.boundingBox();
+      const scope = await allScope.boundingBox();
+      const type = await allType.boundingBox();
+      if (!input || !scope || !type) throw new Error("search dock control has no box");
+      expect(input.y + input.height).toBeLessThanOrEqual(scope.y);
+      expect(scope.y + scope.height).toBeLessThanOrEqual(type.y);
+      expect(type.y + type.height).toBeLessThanOrEqual(0.3 * 800);
+    }).toPass({ timeout: 5000 });
+  });
+
+  test("phone shows the newest recent search just above the search dock", async ({
+    page,
+    loginAsAdmin,
+  }) => {
+    await loginAsAdmin();
+    await page.setViewportSize({ width: 375, height: 667 });
+    const recents = Array.from({ length: 8 }, (_, i) => `recent query ${i + 1}`);
+    await page.addInitScript((value) => {
+      localStorage.setItem("music-library:recent-searches", value);
+    }, JSON.stringify(recents));
+    await page.goto("/search");
+    await dismissOverlays(page);
+
+    const newest = page
+      .getByRole("list", { name: "Recent searches, newest last" })
+      .getByRole("listitem")
+      .last();
+    await expect(newest).toContainText(recents[0]!);
+    await expect(newest).toBeInViewport();
+    const row = await newest.boundingBox();
+    const dockTop = await page.getByRole("button", { name: "Search all tracks" }).boundingBox();
+    if (!row || !dockTop) throw new Error("recent row or search dock has no box");
+    expect(row.y).toBeGreaterThanOrEqual(0);
+    expect(row.y + row.height).toBeLessThanOrEqual(dockTop.y);
+  });
+
+  test("desktop lists recent searches newest first from the top", async ({
+    page,
+    loginAsAdmin,
+  }) => {
+    await loginAsAdmin();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // Taller than the body, so a scroll-to-end would hide the heading.
+    const recents = Array.from({ length: 20 }, (_, i) => `recent query ${i + 1}`);
+    await page.addInitScript((value) => {
+      localStorage.setItem("music-library:recent-searches", value);
+    }, JSON.stringify(recents));
+    await page.goto("/search");
+    await dismissOverlays(page);
+
+    const list = page.getByRole("list", { name: "Recent searches", exact: true });
+    await expect(list.getByRole("listitem").first()).toContainText(recents[0]!);
+    await expect(page.getByRole("heading", { name: "Recent" })).toBeInViewport();
+    const body = page.getByTestId("search-overlay").locator(".overflow-y-auto").first();
+    expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    expect(await body.evaluate((el) => el.scrollTop)).toBe(0);
+
+    // Crossing below md flips the order live, not just on first paint.
+    await page.setViewportSize({ width: 375, height: 667 });
+    await expect(
+      page.getByRole("list", { name: "Recent searches, newest last" }).getByRole("listitem").last(),
+    ).toContainText(recents[0]!);
+  });
+
   test("search API endpoint returns results", async ({ page, loginAsAdmin }) => {
     await loginAsAdmin();
 
