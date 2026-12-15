@@ -24,9 +24,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "#app/components/ui/alert-dialog.tsx";
-import { markDuplicateGroupIntentional } from "#app/features/admin/duplicate-dashboard.server.ts";
+import {
+  loadDuplicateDashboard,
+  markDuplicateGroupIntentional,
+  parseDuplicateFilter,
+} from "#app/features/admin/duplicate-dashboard.server.ts";
 import { formatBytes } from "#app/utils/format-bytes.ts";
-import { fetchInternal } from "#app/utils/internal-fetch.server.ts";
 import { ROLES } from "#app/utils/permissions.ts";
 import { requireUserWithRole } from "#app/utils/permissions.server.ts";
 import { proxyClientActionToServer } from "#app/utils/server-proxy-client-action.ts";
@@ -77,21 +80,9 @@ interface LoaderData {
 export async function loader({ request, url }: Route.LoaderArgs): Promise<LoaderData> {
   await requireUserWithRole(request, ROLES.admin);
 
-  // Fetch data from the internal API endpoint on a trusted origin, forwarding
-  // only the session cookie (never the full incoming headers).
-  const response = await fetchInternal(request, "/api/admin/duplicates", url.search);
-
-  if (!response.ok) {
-    throw data({ error: "Failed to load duplicates" }, { status: response.status });
-  }
-
-  const apiData = (await response.json()) as LoaderData;
-
-  return {
-    stats: apiData.stats,
-    groups: apiData.groups,
-    filter: apiData.filter,
-  };
+  // Read in-process (same function the /api/admin/duplicates route uses).
+  // No server-to-server HTTP hop, so no dependency on SITE_URL being reachable.
+  return loadDuplicateDashboard(parseDuplicateFilter(url.searchParams.get("filter")));
 }
 
 export async function action({ request }: Route.ActionArgs) {
