@@ -18,6 +18,8 @@
  *   count: it returned no results, so it should not spend the daily allowance.
  * - Videos that are already catalog Tracks are dropped on every read, unless
  *   the caller asks to keep them (the import page, gh-806).
+ * - Each fresh result is also cached by video id (`youtube-video-cache`), so
+ *   adding a video found here costs no extra quota.
  */
 
 import { isExpired } from "@epic-web/cachified";
@@ -33,6 +35,7 @@ import { YouTubeError, YouTubeQuotaError } from "#app/utils/youtube-errors.ts";
 import { shouldMockYouTube } from "#app/utils/youtube-mock-utils.ts";
 import { searchYouTubeVideos } from "#app/utils/youtube-search.server.ts";
 import { type VideoData } from "#app/utils/youtube-utils.ts";
+import { cacheYouTubeVideos } from "./youtube-video-cache.server.ts";
 
 const DAILY_SEARCH_CAP = 20;
 const RESULTS_PER_SEARCH = 10;
@@ -200,14 +203,16 @@ export async function searchYouTubeCapped({
           forceFresh: refresh,
           fallbackToCache: false,
           checkValue: cachedSearchSchema,
-          getFreshValue: async (): Promise<CachedSearch> => ({
+          getFreshValue: async (): Promise<CachedSearch> => {
             // Case is kept for YouTube: a pasted URL's video id is case-sensitive.
-            results: await searchYouTubeVideos(
+            const results = await searchYouTubeVideos(
               query.trim().replace(/\s+/g, " "),
               RESULTS_PER_SEARCH,
-            ),
-            fetchedAt: now.toISOString(),
-          }),
+            );
+            // Video-id-keyed entries so an add after this search spends no quota.
+            await cacheYouTubeVideos(results);
+            return { results, fetchedAt: now.toISOString() };
+          },
         },
         // Quiet reporter: YouTube errors are expected outcomes, mapped below.
         () => () => {},
