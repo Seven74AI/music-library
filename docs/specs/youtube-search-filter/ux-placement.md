@@ -6,24 +6,24 @@ Grounded in `app/routes/search.tsx`, `app/components/search-results.tsx`, `app/c
 
 ## 0. Decisions in one screen
 
-| # | Question | Decision |
-|---|----------|----------|
-| 1 | Where does the filter live? | A separate on/off toggle button **in the scope row of the bottom dock**, right-aligned, outside the scope group. Not a third scope option, not a type pill, not a new row. Not rendered at all in My Library scope. |
-| 2 | Where do the results sit? | Their own labelled section **below** the catalog results, inside the same scrolling body. Never interleaved. A "jump to YouTube" row at the top of the results covers a long catalog list. With no catalog hits, the section moves up and replaces the dead-end empty state. |
-| 3 | How is a YouTube row different? | Tinted card container, 16:9 thumbnail with a duration chip, channel name as the subtitle, a labelled **Add** button, and a title that opens YouTube in a new tab. No play control. |
-| 4 | Badges | Reuse the existing "Archiving" chip for the not-yet-playable state (it already shows in My Library lists). Add an "Audio unavailable" chip for failed jobs. On the track page add a status line under the metadata, with the Retry button there. |
+| #   | Question                        | Decision                                                                                                                                                                                                                                                                     |
+| --- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Where does the filter live?     | A separate on/off toggle button **in the scope row of the bottom dock**, right-aligned, outside the scope group. Not a third scope option, not a type pill, not a new row. Not rendered at all in My Library scope.                                                          |
+| 2   | Where do the results sit?       | Their own labelled section **below** the catalog results, inside the same scrolling body. Never interleaved. A "jump to YouTube" row at the top of the results covers a long catalog list. With no catalog hits, the section moves up and replaces the dead-end empty state. |
+| 3   | How is a YouTube row different? | Tinted card container, 16:9 thumbnail with a duration chip, channel name as the subtitle, a labelled **Add** button, and a title that opens YouTube in a new tab. No play control.                                                                                           |
+| 4   | Badges                          | Reuse the existing "Archiving" chip for the not-yet-playable state (it already shows in My Library lists). Add an "Audio unavailable" chip for failed jobs. On the track page add a status line under the metadata, with the Retry button there.                             |
 
 ## 1. The filter control
 
 ### 1.1 Options
 
-| Option | Fits the constraints? | Verdict |
-|--------|----------------------|---------|
-| A. Third scope option ("All Tracks / My Library / +YouTube") | No. Scope is exclusive and persisted (`music-library:search-scope`). The filter is **additive** ("search ALSO returns YouTube"), OFF by default and never persisted (R1). A radio-like third choice would make YouTube replace the catalog. | Rejected |
-| B. Type pill (All / Tracks / … / YouTube) | No. Type pills are exclusive result types and "YouTube" is not a catalog type. It would vanish the moment the user picks Albums. It also adds a seventh target to a row that already scrolls sideways. | Rejected |
-| C. Its own row in the dock | Works, but costs about 44 px (dock goes from about 152 to about 196 px). With the keyboard open on 375×667 the body is about 255 px; this would take it to about 211 px. | Rejected |
-| D. Toggle in the scope row, outside the scope group (**chosen**) | The scope row has room, the control sits in the thumb zone, and its position next to scope reads correctly: it only applies to All Tracks. When scope is My Library the toggle is simply absent, so the row shrinks to two pills and nothing else moves. | Chosen |
-| E. Move to a sheet or menu behind a "Filters" button | Hides state and adds a tap. Already rejected as option D in the bottom-search-bar spec. | Rejected |
+| Option                                                           | Fits the constraints?                                                                                                                                                                                                                                    | Verdict  |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| A. Third scope option ("All Tracks / My Library / +YouTube")     | No. Scope is exclusive and persisted (`music-library:search-scope`). The filter is **additive** ("search ALSO returns YouTube"), OFF by default and never persisted (R1). A radio-like third choice would make YouTube replace the catalog.              | Rejected |
+| B. Type pill (All / Tracks / … / YouTube)                        | No. Type pills are exclusive result types and "YouTube" is not a catalog type. It would vanish the moment the user picks Albums. It also adds a seventh target to a row that already scrolls sideways.                                                   | Rejected |
+| C. Its own row in the dock                                       | Works, but costs about 44 px (dock goes from about 152 to about 196 px). With the keyboard open on 375×667 the body is about 255 px; this would take it to about 211 px.                                                                                 | Rejected |
+| D. Toggle in the scope row, outside the scope group (**chosen**) | The scope row has room, the control sits in the thumb zone, and its position next to scope reads correctly: it only applies to All Tracks. When scope is My Library the toggle is simply absent, so the row shrinks to two pills and nothing else moves. | Chosen   |
+| E. Move to a sheet or menu behind a "Filters" button             | Hides state and adds a tap. Already rejected as option D in the bottom-search-bar spec.                                                                                                                                                                  | Rejected |
 
 ### 1.2 Behaviour and constraints (from the PRD)
 
@@ -38,7 +38,9 @@ Grounded in `app/routes/search.tsx`, `app/components/search-results.tsx`, `app/c
 Restructure the scope row so the toggle is a sibling of the scope group, not a member (the group is `role="group" aria-label="Search scope"` and YouTube is not a scope):
 
 ```tsx
-{/* Scope row: scope group (exclusive) + YouTube add-on toggle (additive) */}
+{
+  /* Scope row: scope group (exclusive) + YouTube add-on toggle (additive) */
+}
 <div className="container flex flex-wrap items-center gap-2 md:border-b md:pb-2">
   <div role="group" aria-label="Search scope" className="flex gap-2">
     {/* the two existing scope pills, unchanged */}
@@ -57,11 +59,14 @@ Restructure the scope row so the toggle is a sibling of the scope group, not a m
           : "border border-input bg-background font-medium hover:bg-muted/60",
       )}
     >
-      <Icon name={youtubeOn ? "check" : "youtube"} className={cn("h-4 w-4", !youtubeOn && "text-red-500")} />
+      <Icon
+        name={youtubeOn ? "check" : "youtube"}
+        className={cn("h-4 w-4", !youtubeOn && "text-red-500")}
+      />
       YouTube
     </button>
   ) : null}
-</div>
+</div>;
 ```
 
 Why it looks the way it does:
@@ -86,12 +91,12 @@ The toggle stays visible and pressed (it is a scope-level choice, not a type-lev
 
 ### 2.1 Options
 
-| Option | Problem | Verdict |
-|--------|---------|---------|
-| Interleave by relevance | YouTube has no score comparable to FTS5 (ADR-009). Mixed rows hide that these are not in the library and the Add action would sit next to the catalog's own "add to library" icon. | Rejected |
-| Above the catalog | A 10-row section is about 640 px and pushes the catalog (the primary, as-you-type content) off screen, and it arrives later (on Enter), so the catalog would jump down after the user has started reading it. | Rejected |
-| Appended, no label | Not distinguishable; a user scanning for "the one I want" cannot tell what Add means. | Rejected |
-| **Own labelled section below the catalog (chosen)** | Catalog stays first and stable. The section arrives after submit, below the content the user is already reading, so nothing shifts. | Chosen |
+| Option                                              | Problem                                                                                                                                                                                                       | Verdict  |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Interleave by relevance                             | YouTube has no score comparable to FTS5 (ADR-009). Mixed rows hide that these are not in the library and the Add action would sit next to the catalog's own "add to library" icon.                            | Rejected |
+| Above the catalog                                   | A 10-row section is about 640 px and pushes the catalog (the primary, as-you-type content) off screen, and it arrives later (on Enter), so the catalog would jump down after the user has started reading it. | Rejected |
+| Appended, no label                                  | Not distinguishable; a user scanning for "the one I want" cannot tell what Add means.                                                                                                                         | Rejected |
+| **Own labelled section below the catalog (chosen)** | Catalog stays first and stable. The section arrives after submit, below the content the user is already reading, so nothing shifts.                                                                           | Chosen   |
 
 ### 2.2 The reachability problem and its fix
 
@@ -132,7 +137,14 @@ New component `app/components/youtube-search-section.tsx`. Suggested skeleton:
         “{submittedQuery}” · updated {relativeTime}
       </p>
     </div>
-    <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" onClick={onRefresh} disabled={isRefreshing}>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-9 shrink-0"
+      onClick={onRefresh}
+      disabled={isRefreshing}
+    >
       <Icon name="update" className={cn("mr-1.5 h-4 w-4", isRefreshing && "animate-spin")} />
       Refresh
     </Button>
@@ -150,16 +162,16 @@ New component `app/components/youtube-search-section.tsx`. Suggested skeleton:
 
 The section is keyed to the **submitted** query (normalised the same way as the server cache: trim, lower-case, collapse whitespace).
 
-| Situation | Section shows |
-|-----------|---------------|
-| Filter on, input empty | No section. Recent list (or the empty state) shows. The empty state gets one extra line: "YouTube is on. Type a song, then press Enter." |
-| Filter on, text typed, nothing submitted for this text | The **prompt row**: one full-width button, `min-h-12`, inside the tinted container: "Search YouTube for “q”  ⏎". Tapping it is the same as Enter. No quota is spent until then (R4). |
-| Submitted, loading | Header (no Refresh) + 3 skeleton rows, `aria-busy="true"`. |
-| Submitted, results | Header + rows (10 max, R7). |
-| User edits the input so it no longer equals the submitted query | Back to the prompt row for the new text. The old results are **not** left under new catalog results: a catalog list for "q2" above YouTube results for "q1" is a mismatch. Retyping the exact submitted query restores them from the held data with no new request. |
-| 0 YouTube results | Header + "No YouTube results for “q”." No link out (R24 only covers the limit state). |
-| Every YouTube hit is already in the catalog (R8 removed them all) | Header + "Everything YouTube found is already in the catalog above." |
-| Catalog has 0 hits and the section is showing | See 2.5. |
+| Situation                                                         | Section shows                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Filter on, input empty                                            | No section. Recent list (or the empty state) shows. The empty state gets one extra line: "YouTube is on. Type a song, then press Enter."                                                                                                                            |
+| Filter on, text typed, nothing submitted for this text            | The **prompt row**: one full-width button, `min-h-12`, inside the tinted container: "Search YouTube for “q” ⏎". Tapping it is the same as Enter. No quota is spent until then (R4).                                                                                 |
+| Submitted, loading                                                | Header (no Refresh) + 3 skeleton rows, `aria-busy="true"`.                                                                                                                                                                                                          |
+| Submitted, results                                                | Header + rows (10 max, R7).                                                                                                                                                                                                                                         |
+| User edits the input so it no longer equals the submitted query   | Back to the prompt row for the new text. The old results are **not** left under new catalog results: a catalog list for "q2" above YouTube results for "q1" is a mismatch. Retyping the exact submitted query restores them from the held data with no new request. |
+| 0 YouTube results                                                 | Header + "No YouTube results for “q”." No link out (R24 only covers the limit state).                                                                                                                                                                               |
+| Every YouTube hit is already in the catalog (R8 removed them all) | Header + "Everything YouTube found is already in the catalog above."                                                                                                                                                                                                |
+| Catalog has 0 hits and the section is showing                     | See 2.5.                                                                                                                                                                                                                                                            |
 
 ### 2.5 Zero catalog results
 
@@ -176,14 +188,14 @@ Today `SearchResults` shows "No results found / No tracks, albums, artists, or p
 
 ### 3.1 Distinguishing it from a catalog row
 
-| | Catalog row (`TrackListItem` compact) | YouTube row |
-|--|--------------------------------------|-------------|
-| Container | none | inside the tinted "From YouTube" card |
-| Thumbnail | square cover | **16:9** `h-[54px] w-24 rounded-md object-cover`, with a duration chip bottom-right |
-| Subtitle | artist | **channel name** · duration (text, so it survives without the chip) |
-| Tap target | plays the track | the title and thumbnail are one link that **opens YouTube in a new tab**; nothing plays in the app |
-| Action | quick-add to playlist, add to library icons | one labelled **Add** button |
-| Glyph | red YouTube icon only on tracks sourced from YouTube | none per row (the section heading carries it) |
+|            | Catalog row (`TrackListItem` compact)                | YouTube row                                                                                        |
+| ---------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Container  | none                                                 | inside the tinted "From YouTube" card                                                              |
+| Thumbnail  | square cover                                         | **16:9** `h-[54px] w-24 rounded-md object-cover`, with a duration chip bottom-right                |
+| Subtitle   | artist                                               | **channel name** · duration (text, so it survives without the chip)                                |
+| Tap target | plays the track                                      | the title and thumbnail are one link that **opens YouTube in a new tab**; nothing plays in the app |
+| Action     | quick-add to playlist, add to library icons          | one labelled **Add** button                                                                        |
+| Glyph      | red YouTube icon only on tracks sourced from YouTube | none per row (the section heading carries it)                                                      |
 
 No row has a play button and the thumbnail does not play. The PRD has no preview (out of scope), and a thumbnail that opens YouTube instead of playing is the main expectation to set, so the link carries a visible link-out glyph.
 
@@ -228,26 +240,26 @@ No row has a play button and the thumbnail does not play. The PRD has no preview
 
 ### 4.1 Row
 
-| State | Rendering |
-|-------|-----------|
-| Idle | As 3.2. |
-| Adding (R9) | Button `disabled`, label "Adding…", `update` icon spinning. The link stays active. Guards double-taps client-side; the server is idempotent anyway. |
-| **Added · audio processing (R13)** | The button is replaced by a `check-circled` icon (`h-5 w-5 text-primary`, `aria-hidden`). A third line appears under the channel: `<p role="status" className="text-xs text-muted-foreground">Added · audio processing</p>` (exact PRD string). The row never shows Add again. It does **not** move into the catalog list on its own; the row is stable and only becomes a normal catalog track on the next submit (R8). |
-| Add failed | The button comes back as "Try again" and a `text-xs text-destructive` line "Couldn't add this. Try again." with `role="alert"`. The row stays addable. |
-| Already in library but not in catalog list | Cannot happen: R8 removes any video that is a catalog Track before the list is shown. |
+| State                                      | Rendering                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Idle                                       | As 3.2.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Adding (R9)                                | Button `disabled`, label "Adding…", `update` icon spinning. The link stays active. Guards double-taps client-side; the server is idempotent anyway.                                                                                                                                                                                                                                                                      |
+| **Added · audio processing (R13)**         | The button is replaced by a `check-circled` icon (`h-5 w-5 text-primary`, `aria-hidden`). A third line appears under the channel: `<p role="status" className="text-xs text-muted-foreground">Added · audio processing</p>` (exact PRD string). The row never shows Add again. It does **not** move into the catalog list on its own; the row is stable and only becomes a normal catalog track on the next submit (R8). |
+| Add failed                                 | The button comes back as "Try again" and a `text-xs text-destructive` line "Couldn't add this. Try again." with `role="alert"`. The row stays addable.                                                                                                                                                                                                                                                                   |
+| Already in library but not in catalog list | Cannot happen: R8 removes any video that is a catalog Track before the list is shown.                                                                                                                                                                                                                                                                                                                                    |
 
 Note: the text column in the Added state gains one line (about +16 px of row height). That is the only row that grows.
 
 ### 4.2 Section (R19, R20, R21, R24)
 
-| State | Rendering |
-|-------|-----------|
-| Results, fresh | Sub-line "“q” · updated just now" (under 1 min). Refresh enabled. |
-| Results, cached (R19) | "“q” · updated 12 min ago". Refresh enabled. Relative time is computed on the client from a `cachedAt` timestamp the server returns, and recomputed on a 60 s timer while visible. |
-| Refreshing | Refresh disabled with a spinning icon, label unchanged; existing rows stay visible, `aria-busy="true"` on the `<ul>`. |
-| **Limit reached (R20/R24)** | The whole section content (header and rows) is **replaced** by this, in the same tinted container, catalog results untouched above: heading "From YouTube" (no Refresh, no sub-line), then `<p role="status">YouTube search limit reached, try later</p>`, then a link button: `<a href={"https://www.youtube.com/results?search_query=" + encodeURIComponent(query)} target="_blank" rel="noopener noreferrer">` labelled "Search “q” on YouTube" with a `link-2` icon, styled as an outline `Button` (`h-10`). Same state for the per-user cap and for a YouTube quota error (`YouTubeQuotaError`). Never retried automatically, never cached. Shown after a submit or a Refresh; the prompt row is unaffected until the user acts. |
-| Other error (R21) | Heading, then `<p role="alert">YouTube search is unavailable right now</p>` and a "Try again" outline button that re-submits. Catalog untouched. No link-out (R24 is limit-only). |
-| Filter on but audio downloads turned off or key missing | Not a section state: the toggle is not rendered (R16, R17). |
+| State                                                   | Rendering                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Results, fresh                                          | Sub-line "“q” · updated just now" (under 1 min). Refresh enabled.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Results, cached (R19)                                   | "“q” · updated 12 min ago". Refresh enabled. Relative time is computed on the client from a `cachedAt` timestamp the server returns, and recomputed on a 60 s timer while visible.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Refreshing                                              | Refresh disabled with a spinning icon, label unchanged; existing rows stay visible, `aria-busy="true"` on the `<ul>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **Limit reached (R20/R24)**                             | The whole section content (header and rows) is **replaced** by this, in the same tinted container, catalog results untouched above: heading "From YouTube" (no Refresh, no sub-line), then `<p role="status">YouTube search limit reached, try later</p>`, then a link button: `<a href={"https://www.youtube.com/results?search_query=" + encodeURIComponent(query)} target="_blank" rel="noopener noreferrer">` labelled "Search “q” on YouTube" with a `link-2` icon, styled as an outline `Button` (`h-10`). Same state for the per-user cap and for a YouTube quota error (`YouTubeQuotaError`). Never retried automatically, never cached. Shown after a submit or a Refresh; the prompt row is unaffected until the user acts. |
+| Other error (R21)                                       | Heading, then `<p role="alert">YouTube search is unavailable right now</p>` and a "Try again" outline button that re-submits. Catalog untouched. No link-out (R24 is limit-only).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Filter on but audio downloads turned off or key missing | Not a section state: the toggle is not rendered (R16, R17).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ## 5. Badges (R13, R15)
 
@@ -265,9 +277,9 @@ Note: the text column in the Added state gains one line (about +16 px of row hei
 
 Put a status line directly under the metadata block and above `TrackDetailActions` (inside the `metadata` slot of `MusicEntityHeader`, after the second `MetaLine`, before `<AvailableAs />`):
 
-| State | Line |
-|-------|------|
-| Processing | `<p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Icon name="clock" className="h-4 w-4" aria-hidden /> Audio is processing. This track will be playable when the download finishes.</p>` |
+| State             | Line                                                                                                                                                                                                                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Processing        | `<p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Icon name="clock" className="h-4 w-4" aria-hidden /> Audio is processing. This track will be playable when the download finishes.</p>`                                                                                   |
 | Audio unavailable | `<div role="alert" className="flex flex-wrap items-center gap-2 text-sm"><span className="flex items-center gap-2 text-destructive"><Icon name="speaker-x-mark" className="h-4 w-4" aria-hidden /> Audio unavailable.</span> <Button type="button" variant="outline" size="sm">Retry download</Button></div>` |
 
 - The Retry button is shown only to a signed-in user who has the track in their library (OQ-5 default). After tapping: button `disabled` with "Retrying…", then the Processing line takes over.
@@ -286,13 +298,13 @@ Put a status line directly under the metadata block and above `TrackDetailAction
 
 ## 7. Open questions (recommended defaults; only the owner can settle)
 
-| ID | Question | Recommended default |
-|----|----------|---------------------|
-| OQ-UX1 | The PRD says "processing" (R13); the shipped product says "Archiving" (list chip, home banner, profile strips). Two words for one state. | Keep **"Archiving"** on the chip (exists, tested in three places) and keep the PRD's exact sentence "Added · audio processing" on the new row, and on the track page. Flip to one word everywhere only if the owner wants; it changes tests in three files. |
-| OQ-UX2 | Does tapping a recent search count as "submit" and so spend a YouTube search when the filter is on? | **Yes.** It is an explicit choice, and the filter resets to off on each visit, so it only happens after a deliberate toggle. |
-| OQ-UX3 | With the filter on and the user on Albums, Artists or Playlists: keep the toggle visible with a note (decided above), or hide it under those pills too? | Keep visible with the one-line note (section 1.4). Hiding it would change dock content on every pill tap. |
-| OQ-UX4 | Show the user their remaining daily YouTube searches? The cap (20) is otherwise invisible until it bites. Needs one more field from the server. | Show a muted "N searches left today" in the section sub-line **only when 3 or fewer remain**. Not shown for admins (exempt). Leave out if the owner wants v1 minimal. |
-| OQ-UX5 | The 10-row section is long on a phone (about 10 × 64 = 640 px). Collapse to 5 with "Show 5 more"? | **No collapse in v1.** The jump row handles reachability; extra taps for a rare path cost more than the scroll. Revisit with usage data. |
+| ID     | Question                                                                                                                                                | Recommended default                                                                                                                                                                                                                                         |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OQ-UX1 | The PRD says "processing" (R13); the shipped product says "Archiving" (list chip, home banner, profile strips). Two words for one state.                | Keep **"Archiving"** on the chip (exists, tested in three places) and keep the PRD's exact sentence "Added · audio processing" on the new row, and on the track page. Flip to one word everywhere only if the owner wants; it changes tests in three files. |
+| OQ-UX2 | Does tapping a recent search count as "submit" and so spend a YouTube search when the filter is on?                                                     | **Yes.** It is an explicit choice, and the filter resets to off on each visit, so it only happens after a deliberate toggle.                                                                                                                                |
+| OQ-UX3 | With the filter on and the user on Albums, Artists or Playlists: keep the toggle visible with a note (decided above), or hide it under those pills too? | Keep visible with the one-line note (section 1.4). Hiding it would change dock content on every pill tap.                                                                                                                                                   |
+| OQ-UX4 | Show the user their remaining daily YouTube searches? The cap (20) is otherwise invisible until it bites. Needs one more field from the server.         | Show a muted "N searches left today" in the section sub-line **only when 3 or fewer remain**. Not shown for admins (exempt). Leave out if the owner wants v1 minimal.                                                                                       |
+| OQ-UX5 | The 10-row section is long on a phone (about 10 × 64 = 640 px). Collapse to 5 with "Show 5 more"?                                                       | **No collapse in v1.** The jump row handles reachability; extra taps for a rare path cost more than the scroll. Revisit with usage data.                                                                                                                    |
 
 ## 8. What this changes for the stories
 
@@ -309,3 +321,19 @@ Put a status line directly under the metadata block and above `TrackDetailAction
 - Row text column is narrow with the labelled Add button (about 127 px at 375). If titles read badly, take the icon-only fallback.
 - The prompt row and the jump row are new surfaces; keep their copy short and test with the on-screen keyboard open on the 375×667 case from the dock spec.
 - iOS and Android keyboard behaviour is unchanged by this work, but the real-device check from the dock spec is still outstanding and is a prerequisite for trusting any bottom-dock addition.
+
+## 10. As built (gh-802, story s4)
+
+What shipped on the search page, against the design above:
+
+- **Toggle (1.2, 1.3):** built as specified. Rendered only when the loader's `youtubeSearchAvailable` is true (signed in, `AUDIO_ARCHIVE_ENABLED === "true"`, and an API key or YouTube mocks via `isYouTubeSearchAvailable()`) and scope is All Tracks. Plain `useState(false)`; never in `localStorage` or the URL. A visually hidden polite status line announces on/off.
+- **Fetching (2.6):** a plain `fetch` (kept in component state, with an `AbortController`), not a second fetcher: React Router revalidates fetchers after any action on the page, which would silently re-run a capped search. It calls `GET /api/youtube-search?q=` only from Enter, a recent-search tap, the prompt row, Refresh (`refresh=1`) and Try again; a repeat submit of the query already shown is not re-sent. Typing, the debounce, the `?q=` deep-link effect and the toggle never call it. Nothing is fetched under Albums, Artists or Playlists, or in My Library.
+- **Section (2.3, 2.4, 2.5, 4.2):** `app/components/youtube-search-section.tsx`, below `<SearchResults>`, only under All and Tracks. States built: prompt row, loading skeleton, results (≤10 rows, header `“q” · updated just now | N min ago` computed at render, Refresh), 0 rows, limit reached (exact copy plus link to YouTube's own search), unavailable (exact copy plus Try again; a non-`status` body such as a 400 counts as unavailable). Editing the input away from the submitted query swaps the rows for the prompt row; retyping it restores them with no new request. With no catalog hits, `SearchResults` shows the compact "Nothing in the catalog for “q”." line.
+- **Rows (3.2):** thumbnail with duration chip, title, channel · duration, link-out glyph; the whole row is one link to `https://www.youtube.com/watch?v=<id>` in a new tab. No Add button (s5).
+
+Not built in this story (deferred):
+
+- Jump row (2.2), tracks-only note under Albums/Artists/Playlists (1.4), the "YouTube is on" line in the empty state (2.4), the "everything is already in the catalog" state (2.4), remaining-searches hint (OQ-UX4), 60 s timer for "updated X ago" (4.2).
+- Add, processing and failed states (s5–s7).
+- An E2E positive path: it needs `AUDIO_ARCHIVE_ENABLED=true` on the E2E server, which would start the archive worker for every E2E test. Covered by jsdom UI tests (`app/routes/search.ui.test.tsx`); E2E only checks the toggle is hidden with downloads off.
+- Real-device width check of the scope row at 320/360/375/390 px (1.3) has not been done.

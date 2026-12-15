@@ -81,7 +81,7 @@ NODE_ENV=production npm start
 
 #### YouTube Search (`app/utils/youtube-search.server.ts`)
 
-- `searchYouTubeVideos()` - Returns mock search results
+- `searchYouTubeVideos()` - Returns `maxResults` mock rows with deterministic, real-looking 11-character video ids (stable per query)
 - `getYouTubeVideoDetails()` - Returns mock video details
 
 #### Audio Archive — Storage upload (`app/utils/storage.server.ts`)

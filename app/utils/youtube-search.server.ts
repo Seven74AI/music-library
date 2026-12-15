@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { google } from "googleapis";
 import { YOUTUBE_RATE_LIMITS, YOUTUBE_API_VERSION } from "#app/config/youtube";
 import { transformYouTubeVideoToVideoData } from "#app/types/transformations";
@@ -213,17 +214,24 @@ export async function getYouTubeVideoDetails(videoId: string): Promise<VideoData
 }
 
 // Mock data functions using mock generators
+
+/** Deterministic 11-char `[A-Za-z0-9_-]` id, so mock rows pass `extractYouTubeVideoId`. */
+function mockVideoId(query: string, index: number): string {
+  return createHash("sha1").update(`${query}\u0000${index}`).digest("base64url").slice(0, 11);
+}
+
 function getMockSearchResults(query: string, maxResults: number): VideoData[] {
   const results: VideoData[] = [];
-  for (let i = 1; i <= Math.min(maxResults, 5); i++) {
+  for (let i = 1; i <= maxResults; i++) {
+    const id = mockVideoId(query, i);
     results.push({
-      id: `mock-video-${i}`,
+      id,
       title: `Mock Video ${i} - ${query}`,
       artist: "Mock Artist",
-      duration: 180 + i * 30, // 3-7 minutes
-      thumbnailUrl: `https://i.ytimg.com/vi/mock${i}/mqdefault.jpg`,
-      serviceUrl: `https://youtube.com/watch?v=mock-video-${i}`,
-      publishedAt: `2023-01-0${i}T00:00:00Z`,
+      duration: 180 + i * 30,
+      thumbnailUrl: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+      serviceUrl: `https://www.youtube.com/watch?v=${id}`,
+      publishedAt: new Date(Date.UTC(2023, 0, i)).toISOString(),
     });
   }
   return results;
