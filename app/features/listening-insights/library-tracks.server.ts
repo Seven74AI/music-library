@@ -60,6 +60,7 @@ const LIBRARY_TRACK_SELECT = {
   duration: true,
   serviceUrl: true,
   ...FULL_TRACK_INCLUDE,
+  archiveJob: { select: { status: true } },
 } as const;
 
 async function curatorNoteCountsByTrackId(trackIds: string[]) {
@@ -112,6 +113,7 @@ export type ListLibraryUserTracksResult = {
       originalDate: Date | null;
       service: { name: string; displayName: string; logoUrl: string | null } | null;
       audioFiles: Array<{ id: string; format: string | null; objectKey: string }>;
+      archiveJob: { status: string } | null;
       curatorNotesCount: number;
     };
   }>;

@@ -275,6 +275,44 @@ test("shows Archiving for missing audio, or the deleted-video label when deleted
   expect(screen.getByText(/Deleted from YouTube/)).toBeDefined();
 });
 
+test("drives the Archiving chip and its download title from the ArchiveJob status", async () => {
+  const user = userEvent.setup();
+  // Queued or running job, no audio: the chip, with its tooltip, and the row does not play.
+  for (const status of ["pending", "processing"]) {
+    const view = renderTrackListItem({ track: { ...mockTrack, archiveJob: { status } } });
+    expect(screen.getByText("Archiving")).toHaveAttribute("title", "Audio is being downloaded");
+    await user.click(screen.getByText("Test Song"));
+    expect(mockPlayTrack).not.toHaveBeenCalled();
+    view.unmount();
+  }
+
+  // No job, or a failed job, no audio: the chip stays, without the download title, and the row
+  // does not play.
+  for (const archiveJob of [null, { status: "failed" }]) {
+    const view = renderTrackListItem({ track: { ...mockTrack, archiveJob } });
+    expect(screen.getByText("Archiving")).not.toHaveAttribute("title");
+    await user.click(screen.getByText("Test Song"));
+    expect(mockPlayTrack).not.toHaveBeenCalled();
+    view.unmount();
+  }
+
+  // Completed job but still no audio file: no Archiving chip.
+  const completed = renderTrackListItem({
+    track: { ...mockTrack, archiveJob: { status: "completed" } },
+  });
+  expect(screen.queryByText("Archiving")).toBeNull();
+  completed.unmount();
+
+  // Caller gives no job state (search, playlists): legacy chip, no download title.
+  const legacy = renderTrackListItem({ track: mockTrack });
+  expect(screen.getByText("Archiving")).not.toHaveAttribute("title");
+  legacy.unmount();
+
+  // Downloaded: no chip even if the job row still says pending.
+  renderTrackListItem({ track: { ...playableTrack, archiveJob: { status: "pending" } } });
+  expect(screen.queryByText("Archiving")).toBeNull();
+});
+
 test("shows the album under the artist without starting playback", async () => {
   const user = userEvent.setup();
   renderTrackListItem({

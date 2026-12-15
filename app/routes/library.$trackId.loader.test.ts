@@ -79,6 +79,48 @@ describe("library.$trackId loader", () => {
     } as never);
     expect((response as { data: { hasAudioFile: boolean } }).data.hasAudioFile).toBe(false);
     expect((response as { data: { hasVideo: boolean } }).data.hasVideo).toBe(false);
+    expect(response).toMatchObject({ data: { archiveJobStatus: null, audioProcessing: false } });
+
+    // A queued or running ArchiveJob with no file yet: the page shows "processing".
+    type ArchiveState = { data: { archiveJobStatus: string | null; audioProcessing: boolean } };
+    const loadArchiveState = async () =>
+      (
+        (await loader({
+          request: new Request(`http://localhost/library/${silent.id}`),
+          params: { trackId: silent.id },
+        } as never)) as ArchiveState
+      ).data;
+    await prisma.archiveJob.create({ data: { trackId: silent.id, status: "pending" } });
+    expect(await loadArchiveState()).toMatchObject({
+      archiveJobStatus: "pending",
+      audioProcessing: true,
+    });
+    await prisma.archiveJob.update({
+      where: { trackId: silent.id },
+      data: { status: "processing" },
+    });
+    expect(await loadArchiveState()).toMatchObject({
+      archiveJobStatus: "processing",
+      audioProcessing: true,
+    });
+    // A failed job is not processing (the failed state is its own story).
+    await prisma.archiveJob.update({ where: { trackId: silent.id }, data: { status: "failed" } });
+    expect(await loadArchiveState()).toMatchObject({
+      archiveJobStatus: "failed",
+      audioProcessing: false,
+    });
+    // Once a file exists the track is never processing, whatever the job says.
+    await prisma.archiveJob.update({ where: { trackId: silent.id }, data: { status: "pending" } });
+    await prisma.trackAudioFile.create({
+      data: {
+        trackId: silent.id,
+        serviceId: silent.serviceId,
+        objectKey: `audio/tracks/local/${silent.id}.mp3`,
+        format: "mp3",
+      },
+    });
+    expect(await loadArchiveState()).toMatchObject({ audioProcessing: false });
+    await prisma.trackAudioFile.deleteMany({ where: { trackId: silent.id } });
 
     // A track video row: the page shows its Video section.
     await prisma.trackVideoFile.create({
