@@ -309,7 +309,7 @@ After backfill (`prisma/backfill-audio-hashes.ts`) or ingest, each `TrackAudioFi
 
 There is no separate error column — ops monitor the hash-set / fingerprint-null combination.
 
-**Admin UI:** `/music/admin/fingerprint-failures` (admin role). Summary stats plus a paginated, filterable list (format, service, file-size bucket). API: `/api/admin/fingerprint-failures`. Related: `/music/admin/duplicates`.
+**Admin UI:** `/music/admin/fingerprint-failures` (admin role). Summary stats plus a paginated, filterable list (format, service, file-size bucket). The page and the API (`/api/admin/fingerprint-failures`) share `loadFingerprintFailures` in `app/features/admin/fingerprint-failures.server.ts`; the page reads in-process, with no HTTP call to its own API. Related: `/music/admin/duplicates`.
 
 ## Architecture Decisions
 
