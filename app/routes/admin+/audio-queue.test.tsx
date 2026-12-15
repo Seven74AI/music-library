@@ -4,7 +4,7 @@
  * Unit tests for the audio-queue admin page.
  * Pattern follows youtube-cookies.test.tsx.
  */
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { createRoutesStub } from "react-router";
 import { parseString } from "set-cookie-parser";
 import { test, expect } from "vitest";
@@ -77,6 +77,11 @@ test("The audio-queue admin page renders all three sections", async () => {
   await screen.findByRole("heading", { level: 1, name: /audio archive queue/i }, { timeout: 5000 });
   await screen.findByRole("heading", { level: 2, name: /worker control/i }, { timeout: 5000 });
   await screen.findByRole("heading", { level: 2, name: /track queue/i }, { timeout: 5000 });
+  expect(screen.getByText(/sorted by: created, newest first/i)).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: /created/i })).toHaveAttribute(
+    "aria-sort",
+    "descending",
+  );
 });
 
 test("The audio-queue admin page shows queue statistics", async () => {
@@ -242,7 +247,10 @@ test("Non-admin users get 403 error", async () => {
 
 const createdArtistIds: string[] = [];
 
-async function createQueuedTrack(status: "failed" | "completed" | "processing" | "pending") {
+async function createQueuedTrack(
+  status: "failed" | "completed" | "processing" | "pending",
+  overrides: { priority?: boolean; createdAt?: Date; lastAttemptAt?: Date | null } = {},
+) {
   const service = await prisma.service.upsert({
     where: { name: "audio-queue-test" },
     update: {},
@@ -270,7 +278,9 @@ async function createQueuedTrack(status: "failed" | "completed" | "processing" |
     data: {
       trackId: track.id,
       status,
-      priority: false,
+      priority: overrides.priority ?? false,
+      createdAt: overrides.createdAt,
+      lastAttemptAt: overrides.lastAttemptAt,
       retryCount: 4,
       errorHistory: JSON.stringify([
         { category: "UNKNOWN", message: "boom", timestamp: "2026-01-01T00:00:00.000Z" },
@@ -471,3 +481,207 @@ test("enqueue is idempotent when an ArchiveJob already exists", async () => {
     await cleanupQueuedTracks();
   }
 });
+
+async function loadQueue(cookieHeader: string, search: string) {
+  const url = new URL(`http://localhost/admin/audio-queue${search}`);
+  const request = new Request(url, { headers: { cookie: cookieHeader } });
+  return loader({ request, url, params: {}, context: {} as never } as never);
+}
+
+test("The track table orders by the chosen sort and keeps priority jobs first", async () => {
+  const neverAttempted = await createQueuedTrack("failed", {
+    createdAt: new Date("2099-01-01T00:00:00Z"),
+    lastAttemptAt: null,
+  });
+  const attemptedLatest = await createQueuedTrack("failed", {
+    createdAt: new Date("2099-01-02T00:00:00Z"),
+    lastAttemptAt: new Date("2099-02-01T00:00:00Z"),
+  });
+  const createdNewest = await createQueuedTrack("failed", {
+    createdAt: new Date("2099-01-03T00:00:00Z"),
+    lastAttemptAt: new Date("2099-01-15T00:00:00Z"),
+  });
+  const priorityOldest = await createQueuedTrack("pending", {
+    priority: true,
+    createdAt: new Date("2000-01-01T00:00:00Z"),
+    lastAttemptAt: null,
+  });
+  const ours = new Set(
+    [neverAttempted, attemptedLatest, createdNewest, priorityOldest].map((j) => j.id),
+  );
+
+  try {
+    const cookieHeader = await createAdminSession();
+    const orderFor = async (search: string) => {
+      const result = await loadQueue(cookieHeader, search);
+      return {
+        sort: result.sort,
+        ids: result.jobs.filter((j) => ours.has(j.id)).map((j) => j.id),
+      };
+    };
+
+    const byDefault = await orderFor("");
+    expect(byDefault.sort).toBe("created-desc");
+    expect(byDefault.ids).toEqual([
+      priorityOldest.id,
+      createdNewest.id,
+      attemptedLatest.id,
+      neverAttempted.id,
+    ]);
+
+    const oldestFirst = await orderFor("?sort=created-asc");
+    expect(oldestFirst.ids).toEqual([
+      priorityOldest.id,
+      neverAttempted.id,
+      attemptedLatest.id,
+      createdNewest.id,
+    ]);
+
+    const latestAttemptFirst = await orderFor("?sort=attempt-desc");
+    expect(latestAttemptFirst.ids).toEqual([
+      priorityOldest.id,
+      attemptedLatest.id,
+      createdNewest.id,
+      neverAttempted.id,
+    ]);
+
+    const earliestAttemptFirst = await orderFor("?sort=attempt-asc");
+    expect(earliestAttemptFirst.ids).toEqual([
+      priorityOldest.id,
+      createdNewest.id,
+      attemptedLatest.id,
+      neverAttempted.id,
+    ]);
+
+    const bogus = await orderFor("?sort=bogus");
+    expect(bogus).toEqual(byDefault);
+
+    const combined = await loadQueue(cookieHeader, "?status=failed&sort=created-asc");
+    expect(combined.filter).toBe("failed");
+    expect(combined.sort).toBe("created-asc");
+    expect(combined.jobs.filter((j) => ours.has(j.id)).map((j) => j.id)).toEqual([
+      neverAttempted.id,
+      attemptedLatest.id,
+      createdNewest.id,
+    ]);
+  } finally {
+    await cleanupQueuedTracks();
+  }
+}, 20_000);
+
+test("The track table states its order and keeps sort and status across controls", async () => {
+  const cookieHeader = await createAdminSession();
+  const App = createRoutesStub([
+    {
+      id: "root",
+      path: "/",
+      loader: async (args) => {
+        args.request.headers.set("cookie", cookieHeader);
+        return rootLoader({ ...args, context: args.context });
+      },
+      HydrateFallback: () => <div>Loading...</div>,
+      children: [
+        {
+          path: "admin/audio-queue",
+          Component: AudioQueueRoute,
+          ErrorBoundary,
+          loader: async (args) => {
+            args.request.headers.set("cookie", cookieHeader);
+            return loader({ ...args, context: args.context });
+          },
+        },
+      ],
+    },
+  ]);
+
+  render(<App initialEntries={["/admin/audio-queue?status=failed&sort=created-asc"]} />);
+
+  await screen.findByText(/sorted by: created, oldest first/i, {}, { timeout: 5000 });
+
+  const createdHeader = screen.getByRole("columnheader", { name: /created/i });
+  expect(createdHeader).toHaveAttribute("aria-sort", "ascending");
+  // Toggling the active column back to newest first drops the default sort from the URL.
+  expect(within(createdHeader).getByRole("link")).toHaveAttribute(
+    "href",
+    "/admin/audio-queue?status=failed",
+  );
+
+  const attemptHeader = screen.getByRole("columnheader", { name: /last attempt/i });
+  expect(attemptHeader).not.toHaveAttribute("aria-sort");
+  expect(within(attemptHeader).getByRole("link")).toHaveAttribute(
+    "href",
+    "/admin/audio-queue?status=failed&sort=attempt-desc",
+  );
+
+  for (const name of [/^all$/i, /^pending$/i, /^failed$/i]) {
+    const form = screen.getByRole("button", { name }).closest("form")!;
+    expect(form.querySelector('input[name="sort"]')).toHaveValue("created-asc");
+  }
+}, 20_000);
+
+test("Sort is kept across pages and the default sort links to the bare route", async () => {
+  // PAGE_SIZE is 20: 22 failed jobs gives a second page under status=failed.
+  const seeded = [];
+  for (let i = 0; i < 22; i++) {
+    seeded.push(
+      await createQueuedTrack("failed", {
+        createdAt: new Date(Date.UTC(1990, 0, 1 + i)),
+        lastAttemptAt: null,
+      }),
+    );
+  }
+  const ours = new Set(seeded.map((j) => j.id));
+
+  try {
+    const cookieHeader = await createAdminSession();
+
+    const page1 = await loadQueue(cookieHeader, "?status=failed&sort=created-asc");
+    const page2 = await loadQueue(cookieHeader, "?status=failed&page=2&sort=created-asc");
+    expect(page2.page).toBe(2);
+    expect(page2.filter).toBe("failed");
+    expect(page2.sort).toBe("created-asc");
+    const acrossPages = [...page1.jobs, ...page2.jobs]
+      .filter((j) => ours.has(j.id))
+      .map((j) => j.id);
+    expect(acrossPages).toEqual(seeded.map((j) => j.id));
+
+    const App = createRoutesStub([
+      {
+        id: "root",
+        path: "/",
+        loader: async (args) => {
+          args.request.headers.set("cookie", cookieHeader);
+          return rootLoader({ ...args, context: args.context });
+        },
+        HydrateFallback: () => <div>Loading...</div>,
+        children: [
+          {
+            path: "admin/audio-queue",
+            Component: AudioQueueRoute,
+            ErrorBoundary,
+            loader: async (args) => {
+              args.request.headers.set("cookie", cookieHeader);
+              return loader({ ...args, context: args.context });
+            },
+          },
+        ],
+      },
+    ]);
+
+    render(<App initialEntries={["/admin/audio-queue?status=failed&page=2&sort=created-asc"]} />);
+    await screen.findByText(/page 2 of/i, {}, { timeout: 5000 });
+    for (const name of [/previous/i, /next/i]) {
+      const form = screen.getByRole("button", { name }).closest("form")!;
+      expect(form.querySelector('input[name="sort"]')).toHaveValue("created-asc");
+      expect(form.querySelector('input[name="status"]')).toHaveValue("failed");
+    }
+    cleanup();
+
+    render(<App initialEntries={["/admin/audio-queue?sort=created-asc"]} />);
+    await screen.findByText(/sorted by: created, oldest first/i, {}, { timeout: 5000 });
+    const createdHeader = screen.getByRole("columnheader", { name: /created/i });
+    expect(within(createdHeader).getByRole("link")).toHaveAttribute("href", "/admin/audio-queue");
+  } finally {
+    await cleanupQueuedTracks();
+  }
+}, 30_000);

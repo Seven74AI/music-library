@@ -46,6 +46,38 @@ const PAGE_SIZE = 20;
 const STATUS_FILTERS = ["all", "pending", "processing", "completed", "failed"] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number];
 
+const SORT_OPTIONS = ["created-desc", "created-asc", "attempt-desc", "attempt-asc"] as const;
+type SortOption = (typeof SORT_OPTIONS)[number];
+type SortColumn = "created" | "attempt";
+type SortDirection = "asc" | "desc";
+const DEFAULT_SORT: SortOption = "created-desc";
+
+function parseSort(value: string | null): SortOption {
+  return SORT_OPTIONS.includes(value as SortOption) ? (value as SortOption) : DEFAULT_SORT;
+}
+
+function splitSort(sort: SortOption): { column: SortColumn; direction: SortDirection } {
+  const [column, direction] = sort.split("-") as [SortColumn, SortDirection];
+  return { column, direction };
+}
+
+/**
+ * Priority jobs always come first; the chosen column orders rows inside each
+ * priority group. Never-attempted jobs (null lastAttemptAt) sort last, and ties
+ * fall back to newest created, then id, so pagination stays stable.
+ */
+function buildJobOrderBy(sort: SortOption) {
+  const { column, direction } = splitSort(sort);
+  return [
+    { priority: "desc" as const },
+    column === "attempt"
+      ? { lastAttemptAt: { sort: direction, nulls: "last" as const } }
+      : { createdAt: direction },
+    { createdAt: "desc" as const },
+    { id: "desc" as const },
+  ];
+}
+
 interface LoaderData {
   workerState: {
     status: string;
@@ -81,6 +113,7 @@ interface LoaderData {
     artistName: string;
   } | null;
   filter: StatusFilter;
+  sort: SortOption;
   page: number;
   totalPages: number;
 }
@@ -93,6 +126,7 @@ export async function loader({ request, url }: Route.LoaderArgs): Promise<Loader
     ? (filterParam as StatusFilter)
     : "all";
   const page = parsePageParam(url.searchParams.get("page"));
+  const sort = parseSort(url.searchParams.get("sort"));
 
   // Get worker state (ADR-002: Prisma directly, not via import)
   const workerState = await prisma.workerState.upsert({
@@ -133,7 +167,7 @@ export async function loader({ request, url }: Route.LoaderArgs): Promise<Loader
 
   const jobs = await prisma.archiveJob.findMany({
     where: whereClause,
-    orderBy: [{ priority: "desc" }, { createdAt: "desc" }],
+    orderBy: buildJobOrderBy(sort),
     skip: (page - 1) * PAGE_SIZE,
     take: PAGE_SIZE,
     include: {
@@ -197,6 +231,7 @@ export async function loader({ request, url }: Route.LoaderArgs): Promise<Loader
     })),
     currentlyProcessingTrack,
     filter,
+    sort,
     page,
     totalPages,
   };
@@ -424,12 +459,63 @@ function getLatestError(errorHistoryJson: string): string {
   return "—";
 }
 
+const SORT_COLUMN_LABELS: Record<SortColumn, string> = {
+  created: "Created",
+  attempt: "Last Attempt",
+};
+
+function buildSortHref(column: SortColumn, activeSort: SortOption, filter: StatusFilter): string {
+  const active = splitSort(activeSort);
+  // Clicking the active column toggles direction; another column starts newest first.
+  const direction: SortDirection =
+    active.column === column && active.direction === "desc" ? "asc" : "desc";
+  const nextSort: SortOption = `${column}-${direction}`;
+  const params = new URLSearchParams();
+  if (filter !== "all") params.set("status", filter);
+  if (nextSort !== DEFAULT_SORT) params.set("sort", nextSort);
+  const query = params.toString();
+  return query ? `?${query}` : ".";
+}
+
+function SortableHead({
+  column,
+  activeSort,
+  filter,
+}: {
+  column: SortColumn;
+  activeSort: SortOption;
+  filter: StatusFilter;
+}) {
+  const active = splitSort(activeSort);
+  const isActive = active.column === column;
+  return (
+    <TableHead
+      aria-sort={isActive ? (active.direction === "asc" ? "ascending" : "descending") : undefined}
+    >
+      <Link
+        to={buildSortHref(column, activeSort, filter)}
+        className="inline-flex items-center gap-1 hover:underline"
+      >
+        {SORT_COLUMN_LABELS[column]}
+        {isActive && (
+          <Icon name={active.direction === "asc" ? "chevron-up" : "chevron-down"} aria-hidden />
+        )}
+      </Link>
+    </TableHead>
+  );
+}
+
+function SortHiddenInput({ sort }: { sort: SortOption }) {
+  return sort === DEFAULT_SORT ? null : <input type="hidden" name="sort" value={sort} />;
+}
+
 export default function AudioQueueRoute({ loaderData }: Route.ComponentProps) {
   const [searchParams] = useSearchParams();
   const activeFilter = (searchParams.get("status") ?? "all") as StatusFilter;
   const currentPage = Number(searchParams.get("page") ?? "1");
 
-  const { workerState, queueStats, jobs, currentlyProcessingTrack, totalPages } = loaderData;
+  const { workerState, queueStats, jobs, currentlyProcessingTrack, totalPages, sort } = loaderData;
+  const activeSort = splitSort(sort);
 
   const isPaused = workerState.status === "paused";
   const isLongBreak = workerState.status === "long_break";
@@ -578,6 +664,7 @@ export default function AudioQueueRoute({ loaderData }: Route.ComponentProps) {
             {STATUS_FILTERS.map((s) => (
               <Form key={s} method="get" className="inline">
                 {s !== "all" && <input type="hidden" name="status" value={s} />}
+                <SortHiddenInput sort={sort} />
                 <Button
                   type="submit"
                   variant={activeFilter === s ? "default" : "outline"}
@@ -590,6 +677,11 @@ export default function AudioQueueRoute({ loaderData }: Route.ComponentProps) {
           </div>
         </div>
 
+        <p className="text-sm text-muted-foreground mb-2">
+          Sorted by: {SORT_COLUMN_LABELS[activeSort.column]},{" "}
+          {activeSort.direction === "desc" ? "newest first" : "oldest first"}
+        </p>
+
         <Table>
           <TableHeader>
             <TableRow>
@@ -599,14 +691,15 @@ export default function AudioQueueRoute({ loaderData }: Route.ComponentProps) {
               <TableHead>Status</TableHead>
               <TableHead>Retries</TableHead>
               <TableHead>Latest Error</TableHead>
-              <TableHead>Last Attempt</TableHead>
+              <SortableHead column="created" activeSort={sort} filter={loaderData.filter} />
+              <SortableHead column="attempt" activeSort={sort} filter={loaderData.filter} />
               <TableHead>Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {jobs.length === 0 ? (
               <TableRow>
-                <td colSpan={8} className="text-center text-muted-foreground py-8">
+                <td colSpan={9} className="text-center text-muted-foreground py-8">
                   No {activeFilter === "all" ? "" : activeFilter} jobs found.
                 </td>
               </TableRow>
@@ -635,6 +728,9 @@ export default function AudioQueueRoute({ loaderData }: Route.ComponentProps) {
                   <TableCell className="font-mono">{job.retryCount}</TableCell>
                   <TableCell className="max-w-[200px] truncate text-sm text-muted-foreground">
                     {getLatestError(job.errorHistory)}
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground font-mono">
+                    {formatDateTime(job.createdAt)}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground font-mono">
                     {formatDateTime(job.lastAttemptAt)}
@@ -686,6 +782,7 @@ export default function AudioQueueRoute({ loaderData }: Route.ComponentProps) {
                 {activeFilter !== "all" && (
                   <input type="hidden" name="status" value={activeFilter} />
                 )}
+                <SortHiddenInput sort={sort} />
                 {currentPage > 1 && <input type="hidden" name="page" value={currentPage - 1} />}
                 <Button type="submit" variant="outline" size="sm" disabled={currentPage <= 1}>
                   <Icon name="chevron-double-left" />
@@ -696,6 +793,7 @@ export default function AudioQueueRoute({ loaderData }: Route.ComponentProps) {
                 {activeFilter !== "all" && (
                   <input type="hidden" name="status" value={activeFilter} />
                 )}
+                <SortHiddenInput sort={sort} />
                 {currentPage < totalPages && (
                   <input type="hidden" name="page" value={currentPage + 1} />
                 )}
