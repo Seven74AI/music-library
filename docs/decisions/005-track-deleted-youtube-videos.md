@@ -74,6 +74,7 @@ Added to `ServicePlaylistTrack` model:
 2. **`shouldPreserveTrackData(existingTrack, newItem): boolean`**
    - Determines if we should keep existing track data vs. update it
    - Preserves data when video is deleted and we have a real title (not "Deleted video")
+   - Amended (YouTube search filter PRD, R11): an existing track now always keeps its title, artist, album, duration and release date on sync, deleted or not, so curator edits are never overwritten. Only a track whose title is still a placeholder ("Deleted video", "Private video", "Unknown Title", ...) is updated from the playlist item. A restored video therefore keeps its stored metadata; its deletion status is still cleared.
 
 #### Sync Process
 

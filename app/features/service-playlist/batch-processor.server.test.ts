@@ -352,6 +352,100 @@ describe("processTracksInBatches - archived metadata", () => {
   });
 });
 
+describe("processTracksInBatches - curator metadata", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function txWithExistingTrack(row: { title: string; artistId: string; duration: number | null }) {
+    const trackUpsert = vi
+      .fn()
+      .mockImplementation(({ create }: { create: Record<string, unknown> }) =>
+        Promise.resolve({ id: "track-existing", ...create }),
+      );
+    const dbRow = {
+      title: row.title,
+      artistId: row.artistId,
+      albumId: null,
+      releaseDate: null,
+      duration: row.duration,
+      coverImageId: null,
+      audioFiles: [],
+    };
+    const tx = {
+      track: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([{ id: "track-existing", ...dbRow, externalId: "video-existing" }]),
+        findUnique: vi.fn().mockResolvedValue(dbRow),
+        upsert: trackUpsert,
+      },
+      artist: {
+        findMany: vi.fn().mockResolvedValue([]),
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "artist-yt", name: "YouTube Channel" }),
+      },
+      servicePlaylistTrack: {
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn().mockResolvedValue({ id: "spt-1" }),
+      },
+    } as unknown as Prisma.TransactionClient;
+    return { tx, trackUpsert };
+  }
+
+  const item = {
+    snippet: {
+      title: "Real Song Title",
+      resourceId: { videoId: "video-existing" },
+      videoOwnerChannelTitle: "YouTube Channel",
+    },
+  };
+
+  it("keeps a curator-edited title, artist and duration on a track without audio", async () => {
+    const { tx, trackUpsert } = txWithExistingTrack({
+      title: "Curator Title",
+      artistId: "artist-curator",
+      duration: 215,
+    });
+
+    await processTracksInBatches(
+      [item],
+      "service-1",
+      "playlist-1",
+      tx,
+      createYouTubeTrackSyncProcessor(),
+      noopArchiveEnqueueAdapter,
+    );
+
+    const update = trackUpsert.mock.calls[0]![0].update as Record<string, unknown>;
+    expect(update.title).toBe("Curator Title");
+    expect(update.artistId).toBe("artist-curator");
+    expect(update.duration).toBe(215);
+    expect(update.serviceUrl).toBe("https://youtube.com/watch?v=video-existing");
+  });
+
+  it("refreshes a track whose title is still a placeholder from the playlist item", async () => {
+    const { tx, trackUpsert } = txWithExistingTrack({
+      title: "Unknown Title",
+      artistId: "artist-unknown",
+      duration: null,
+    });
+
+    await processTracksInBatches(
+      [item],
+      "service-1",
+      "playlist-1",
+      tx,
+      createYouTubeTrackSyncProcessor(),
+      noopArchiveEnqueueAdapter,
+    );
+
+    const update = trackUpsert.mock.calls[0]![0].update as Record<string, unknown>;
+    expect(update.title).toBe("Real Song Title");
+    expect(update.artistId).toBe("artist-yt");
+  });
+});
+
 describe("processTracksInBatches - artist naming", () => {
   beforeEach(() => {
     vi.clearAllMocks();
