@@ -19,10 +19,11 @@ import { useIsMobile } from "#app/utils/use-mobile.ts";
 type Playlist = ComponentProps<typeof AddToPlaylistMenu>["playlists"];
 
 /**
- * Why Play is disabled: the track has no audio file yet, or the listener cannot reach its
- * audio (not in their library or a playlist). `null` when Play works.
+ * Why Play is disabled: the track has no audio file yet, its audio is still being downloaded
+ * by the archive worker, or the listener cannot reach its audio (not in their library or a
+ * playlist). `null` when Play works.
  */
-export type PlayBlocked = null | "no-audio" | "no-access";
+export type PlayBlocked = null | "no-audio" | "processing" | "no-access";
 
 type TrackDetailActionsProps = {
   track: { id: string; title: string };
@@ -30,6 +31,11 @@ type TrackDetailActionsProps = {
   hasAudio: boolean;
   /** Set when Play is disabled for a reason the listener should see. */
   playBlocked?: PlayBlocked;
+  /**
+   * Id of the caller's line that explains a `"processing"` block; Play is described by it.
+   * This component renders no reason of its own for `"processing"`.
+   */
+  playBlockedDescriptionId?: string;
   canDownload: boolean;
   inLibrary: boolean;
   libraryPending: boolean;
@@ -92,6 +98,7 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
     playlists,
     hasAudio,
     playBlocked = null,
+    playBlockedDescriptionId,
     canDownload,
     inLibrary,
     libraryPending,
@@ -154,7 +161,13 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
           type="button"
           onClick={onPlay}
           disabled={!hasAudio || isLoadingNext}
-          aria-describedby={playBlocked ? reasonId : undefined}
+          aria-describedby={
+            playBlocked === "processing"
+              ? playBlockedDescriptionId
+              : playBlocked
+                ? reasonId
+                : undefined
+          }
           className="h-12 w-full text-base md:w-auto md:min-w-44 md:self-start md:px-8"
         >
           <Icon
@@ -222,7 +235,7 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
         </div>
       </div>
 
-      {playBlocked ? (
+      {playBlocked && playBlocked !== "processing" ? (
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 md:justify-start">
           <p id={reasonId} className="text-sm text-muted-foreground">
             {playBlocked === "no-access"

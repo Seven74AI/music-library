@@ -1,4 +1,12 @@
-import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import {
   data,
   isRouteErrorResponse,
@@ -28,6 +36,7 @@ import { Icon } from "#app/components/ui/icon.tsx";
 import { ToastAction } from "#app/components/ui/toast.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { selectBestAudioFile } from "#app/domain/audio-format.ts";
+import { isAudioProcessing } from "#app/features/audio-archive/audio-processing.ts";
 import { useOptionalPartyRoom } from "#app/features/party-room/party-room-provider.tsx";
 import { hasReadyKaraokeVersion, singReason } from "#app/features/track-video/karaoke-ready.ts";
 import { useTrackVideoRemovedSignal } from "#app/features/track-video/video-presence.ts";
@@ -52,6 +61,10 @@ import { useOptionalUser, userIsCuratorOrAdmin } from "#app/utils/user.ts";
 import { type Route } from "./+types/library.$trackId.ts";
 
 const RELATED_TRACK_LIMIT = 8;
+/** How often the track page checks the audio-status resource while the track's audio is processing. */
+const AUDIO_PROCESSING_POLL_MS = 15_000;
+/** How long the one-off "Audio ready." announcement stays before it is removed. */
+const AUDIO_READY_ANNOUNCE_MS = 5_000;
 
 export const handle: BreadcrumbHandle = {
   breadcrumb: ({ loaderData }) => getTrackTitle(loaderData),
@@ -273,6 +286,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           sampleRate: true,
         },
       },
+      archiveJob: { select: { status: true } },
       userTracks: {
         where: { userId, isActive: true, deletedAt: null },
         select: { id: true, createdAt: true },
@@ -342,7 +356,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       prisma.trackVideoFile.findUnique({ where: { trackId: trackRaw.id }, select: { id: true } }),
     ]);
 
-  const { userTracks, servicePlaylistTracks, audioFiles, ...trackRest } = trackRaw;
+  const { userTracks, servicePlaylistTracks, audioFiles, archiveJob, ...trackRest } = trackRaw;
+  const archiveJobStatus = archiveJob?.status ?? null;
   const isInUserLibrary = userTracks.length > 0;
   const canAccessAudio =
     isInUserLibrary || containingPlaylists.length > 0 || servicePlaylistTracks.length > 0;
@@ -357,6 +372,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     canDownload: canAccessAudio,
     // Before the access filter: tells "no audio yet" apart from "add it to play it".
     hasAudioFile: audioFiles.length > 0,
+    archiveJobStatus,
+    // Before the access filter too: no audio file yet, and the archive worker still owes one.
+    audioProcessing: isAudioProcessing({ hasAudioFile: audioFiles.length > 0, archiveJobStatus }),
     // Music video presence for this page (docs/music-videos.md); the player asks on demand.
     hasVideo: video !== null,
     karaokeVersionId: karaoke.editorVersionId,
@@ -921,11 +939,16 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const lyrics = track.lyrics?.trim() ? track.lyrics.trim() : null;
   const libraryPending = libraryFetcher.state !== "idle";
   const hasAudioFile = loaderData.hasAudioFile ?? false;
+  const audioProcessing = loaderData.audioProcessing ?? false;
   const playBlocked: PlayBlocked = hasAudio
     ? null
     : hasAudioFile && !canDownload
       ? "no-access"
-      : "no-audio";
+      : audioProcessing && canDownload
+        ? "processing"
+        : "no-audio";
+  const isProcessing = playBlocked === "processing";
+  const processingLineId = useId();
 
   const playable = {
     id: track.id,
@@ -1026,6 +1049,72 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
     setVideoHiddenFor(loaderData);
     void revalidator.revalidate();
   }, [videoRemovedSignal, loaderData, revalidator]);
+  // Audio processing (gh-804): while the processing line shows, ask the audio-status resource
+  // every poll interval (and once when the page becomes visible again). Only when it says the
+  // audio is no longer processing does the page revalidate its loader, so a failed poll never
+  // reaches the route ErrorBoundary: it keeps the current state and the next tick tries again.
+  // A check is skipped while the page is hidden or a check or revalidation is in flight.
+  const latestRevalidator = useRef(revalidator);
+  useEffect(() => {
+    latestRevalidator.current = revalidator;
+  });
+  const shownTrackId = track.id;
+  useEffect(() => {
+    if (!isProcessing) return;
+    const controller = new AbortController();
+    let checking = false;
+    async function check() {
+      if (checking || controller.signal.aborted) return;
+      if (document.visibilityState !== "visible") return;
+      if (latestRevalidator.current.state !== "idle") return;
+      checking = true;
+      try {
+        const response = await fetch(
+          `/resources/track-audio-status?trackId=${encodeURIComponent(shownTrackId)}`,
+          { signal: controller.signal, headers: { Accept: "application/json" } },
+        );
+        if (!response.ok) return;
+        const body = (await response.json()) as { audioProcessing?: unknown };
+        if (body.audioProcessing === false && !controller.signal.aborted) {
+          void latestRevalidator.current.revalidate();
+        }
+      } catch {
+        // Network or parse failure: keep the processing line; the next tick retries.
+      } finally {
+        checking = false;
+      }
+    }
+    const interval = window.setInterval(() => void check(), AUDIO_PROCESSING_POLL_MS);
+    function onVisibilityChange() {
+      if (document.visibilityState === "visible") void check();
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [isProcessing, shownTrackId]);
+  // "Audio ready." only on a real processing → playable change for the same track.
+  const wasProcessing = useRef({ shownTrackId, processing: isProcessing });
+  const [audioReadyFor, setAudioReadyFor] = useState<string | null>(null);
+  useEffect(() => {
+    const previous = wasProcessing.current;
+    wasProcessing.current = { shownTrackId, processing: isProcessing };
+    if (
+      previous.shownTrackId === shownTrackId &&
+      previous.processing &&
+      !isProcessing &&
+      hasAudio
+    ) {
+      setAudioReadyFor(shownTrackId);
+    }
+  }, [isProcessing, hasAudio, shownTrackId]);
+  useEffect(() => {
+    if (!audioReadyFor) return;
+    const timeout = window.setTimeout(() => setAudioReadyFor(null), AUDIO_READY_ANNOUNCE_MS);
+    return () => window.clearTimeout(timeout);
+  }, [audioReadyFor]);
   const showVideo =
     Boolean(loaderData.hasVideo) &&
     videoHiddenFor !== loaderData &&
@@ -1089,12 +1178,27 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
                   ]}
                 />
               </div>
+              {isProcessing ? (
+                <p
+                  id={processingLineId}
+                  role="status"
+                  className="flex items-center gap-2 text-sm text-muted-foreground"
+                >
+                  <Icon name="clock" className="h-4 w-4" aria-hidden />
+                  Audio is processing. This track will be playable when the download finishes.
+                </p>
+              ) : null}
+              {/* Always present so screen readers pick up the text when it arrives. */}
+              <p role="status" className="sr-only">
+                {audioReadyFor === track.id ? "Audio ready." : ""}
+              </p>
               <AvailableAs {...availableAs} className="hidden md:flex" />
               <TrackDetailActions
                 track={{ id: track.id, title: track.title }}
                 playlists={playlists}
                 hasAudio={hasAudio}
                 playBlocked={playBlocked}
+                playBlockedDescriptionId={processingLineId}
                 canDownload={canDownload}
                 inLibrary={inLibrary}
                 libraryPending={libraryPending}

@@ -77,6 +77,7 @@ type UserTrack = {
       format: string | null;
       objectKey: string;
     }>;
+    archiveJob?: { status: string } | null;
     curatorNotesCount?: number;
   };
 };

@@ -55,6 +55,7 @@ import {
   subscribeRestoredDialogs,
 } from "#app/features/curator/session-restore.ts";
 import { useOptionalPartyRoom } from "#app/features/party-room/party-room-provider.tsx";
+import { isAudioProcessing } from "#app/features/audio-archive/audio-processing.ts";
 
 interface TrackListItemData {
   id: string;
@@ -66,6 +67,12 @@ interface TrackListItemData {
   serviceUrl: string | null;
   service?: { displayName: string; logoUrl: string | null } | null;
   audioFiles?: Array<{ id: string; format: string | null; objectKey: string }>;
+  /**
+   * ArchiveJob state. Omitted (undefined) keeps the legacy rule: "Archiving" whenever no audio.
+   * Given, a `completed` job with no audio file hides the chip; any other state (none, failed,
+   * pending, processing) keeps it.
+   */
+  archiveJob?: { status: string } | null;
   album?: { id: string; name: string } | null;
   isInUserLibrary?: boolean;
   releaseDate?: string | Date | null;
@@ -354,7 +361,12 @@ export const TrackListItem = memo(function TrackListItem({
   }, [canFlagForReview, restoredTrackDialog, track.id]);
 
   const hasAudioFiles = isPlayableTrack({ audioFiles: track.audioFiles, isDeleted });
-  const showArchiving = !isDeleted && (track.audioFiles?.length ?? 0) === 0;
+  const hasNoAudioFile = (track.audioFiles?.length ?? 0) === 0;
+  const showArchiving = !isDeleted && hasNoAudioFile && track.archiveJob?.status !== "completed";
+  const isDownloadInFlight = isAudioProcessing({
+    hasAudioFile: !hasNoAudioFile,
+    archiveJobStatus: track.archiveJob?.status,
+  });
   const showLibraryButton = showAddToLibrary && track.isInUserLibrary === false && !addedToLibrary;
   const canDownloadAudio = showAudioFileDownload || addedToLibrary;
 
@@ -612,7 +624,10 @@ export const TrackListItem = memo(function TrackListItem({
                 {isCurrentTrack ? <span className="sr-only">Now playing</span> : null}
                 <NotesBadge count={curatorNotesCount} onClick={() => setIsNotesOpen(true)} />
                 {showArchiving ? (
-                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  <span
+                    className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                    title={isDownloadInFlight ? "Audio is being downloaded" : undefined}
+                  >
                     Archiving
                   </span>
                 ) : null}
