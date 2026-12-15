@@ -3,8 +3,10 @@ import { type RoomTransportAction } from "#app/features/party-room/types.ts";
 import { toast } from "#app/components/ui/use-toast.ts";
 import {
   createSleepTimerEndAt,
+  formatSleepTimerMinutes,
   formatSleepTimerRemaining,
   isSleepTimerExpired,
+  isValidSleepTimerMinutes,
 } from "#app/utils/sleep-timer.ts";
 
 type UseAudioPlayerSleepTimerOptions = {
@@ -79,10 +81,12 @@ export function useAudioPlayerSleepTimer({
   ]);
 
   const startSleepTimer = useCallback((minutes: number) => {
+    // The menu validates entries; anything else reaching here is ignored.
+    if (!isValidSleepTimerMinutes(minutes)) return;
     setSleepTimerEndAt(createSleepTimerEndAt(minutes));
     toast({
       title: "Sleep timer set",
-      description: `Playback will stop in ${minutes} minutes.`,
+      description: `Playback will stop in ${formatSleepTimerMinutes(minutes)}.`,
     });
   }, []);
 
