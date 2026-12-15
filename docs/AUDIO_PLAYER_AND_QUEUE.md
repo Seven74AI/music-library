@@ -27,7 +27,8 @@ The audio player is a persistent, bottom-fixed control bar that appears when a u
 - **Seek Bar**: Interactive progress bar showing current position and total duration
   - Users can click or drag to jump to any point in the track
   - Displays current time and total duration in MM:SS format
-- **Close Player**: Stops playback and clears the queue. On desktop it is the X in the bottom bar. On mobile the mini player has no close button (it is dismissed only from the full player or the queue): use the "Close player" row at the foot of the queue sheet.
+- **Close Player**: Pauses playback and hides the player. The current track, the queue after it, the play context and the position in the track are kept, so the saved player state is not emptied. On desktop it is the X in the bottom bar. On mobile the mini player has no close button (it is dismissed only from the full player or the queue): use the "Close player" row at the foot of the queue sheet. Closing is ignored while this device is a room speaker.
+- **Reopening offers the same track**: after Close Player, adding a track to Up Next, the queue, or Play next shows the player again on the same track, paused at the same position, with the same tracks after it (the new track goes where it always would). Pressing play on that same track anywhere (its row, its card on the home page) resumes it and shows the player again, as it does for any paused current track. Starting a different track from a list replaces the queue as usual. After a page reload, or opening the app again, the saved player state restores that track with its queue, paused: a restored player never starts on its own (`holdPausedRef` in `audio-player-provider.tsx`, honoured by the track-load effect in `audio-player.tsx`). Leaving room speaker mode brings a closed player's queue back still closed.
 
 ##### Mobile mini player (< 768 px)
 
