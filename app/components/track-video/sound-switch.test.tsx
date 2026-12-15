@@ -222,6 +222,7 @@ function renderApp({
           loopMode: "off",
           isShuffleEnabled: false,
           isDownloading: false,
+          sleepTimerEndAt: null,
           sleepTimerLabel: null,
           hasNext: true,
           hasPrevious: true,

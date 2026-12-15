@@ -203,36 +203,69 @@ async function renderPlayer(props: Partial<AudioPlayerTestProps> = {}) {
   return { ...view, audioEl };
 }
 
-test("sleep timer menu stacks above toasts and cancel clears the countdown", async () => {
+async function submitCustomSleepMinutes(user: ReturnType<typeof userEvent.setup>, value: string) {
+  const input = screen.getByLabelText("Custom minutes");
+  await user.clear(input);
+  if (value) await user.type(input, value);
+  await user.click(screen.getByRole("button", { name: "Start" }));
+}
+
+function expectSleepTimerToast(description: RegExp) {
+  expect(toast).toHaveBeenLastCalledWith(
+    expect.objectContaining({ description: expect.stringMatching(description) }),
+  );
+}
+
+test("desktop sleep timer: invalid custom minutes are refused, a custom timer counts down with its stop time, presets still start", async () => {
   const user = userEvent.setup();
   await renderPlayer();
 
   const playerBar = screen.getByTestId("player-desktop-bar");
-  await user.click(within(playerBar).getByRole("button", { name: "Sleep timer" }));
+  const sleepButton = () => within(playerBar).getByRole("button", { name: "Sleep timer" });
+  await user.click(sleepButton());
 
   const preset = await screen.findByRole("button", { name: "15 min" });
   const popover = preset.closest("[data-side]");
   expect(popover).toHaveClass("z-[110]");
   expect(popover).not.toHaveClass("z-54");
 
-  await user.click(preset);
-  expect(within(playerBar).getByRole("button", { name: "Sleep timer" })).toHaveTextContent(
-    /\d+:\d+/,
-  );
+  for (const invalid of ["", "   ", "0", "-3", "2.5", "abc", "721"]) {
+    await submitCustomSleepMinutes(user, invalid);
+    expect(await screen.findByRole("alert"), `"${invalid}"`).toBeInTheDocument();
+    expect(sleepButton()).not.toHaveTextContent(/\d+:\d+/);
+  }
+  expect(toast).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Cancel timer" })).not.toBeInTheDocument();
+
+  await submitCustomSleepMinutes(user, "90");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Custom minutes")).toHaveValue("");
+  expectSleepTimerToast(/\b90 minutes\b/);
+  expect(sleepButton()).toHaveTextContent(/\d:\d{2}:\d{2}/);
+  // The open menu shows time left, the stop time and Cancel.
+  expect(popover).toHaveTextContent(/\d:\d{2}:\d{2} left/);
+  expect(popover).toHaveTextContent(/Stops at \d{1,2}:\d{2}/);
 
   await user.click(screen.getByRole("button", { name: "Cancel timer" }));
-  expect(within(playerBar).getByRole("button", { name: "Sleep timer" })).not.toHaveTextContent(
-    /\d+:\d+/,
-  );
+  expect(sleepButton()).not.toHaveTextContent(/\d+:\d+/);
+  expect(popover).not.toHaveTextContent(/Stops at/);
+
+  await user.click(preset);
+  expectSleepTimerToast(/\b15 minutes\b/);
+  expect(sleepButton()).toHaveTextContent(/\d+:\d+/);
+
+  await user.click(screen.getByRole("button", { name: "Cancel timer" }));
+  expect(sleepButton()).not.toHaveTextContent(/\d+:\d+/);
 });
 
-test("mobile now playing sleep timer presets receive the tap", async () => {
+test("mobile now playing sleep timer: presets and custom minutes receive the tap and keep the sheet open", async () => {
   const user = userEvent.setup();
   await renderPlayer();
 
   await user.click(screen.getByLabelText("Open full player"));
   const sheet = await screen.findByTestId("player-now-playing-sheet");
-  await user.click(within(sheet).getByRole("button", { name: "Sleep timer" }));
+  const sleepButton = () => within(sheet).getByRole("button", { name: "Sleep timer" });
+  await user.click(sleepButton());
 
   const preset = await screen.findByRole("button", { name: "15 min" });
   const popover = preset.closest("[data-side]");
@@ -241,13 +274,26 @@ test("mobile now playing sleep timer presets receive the tap", async () => {
   expect(popover).toHaveStyle({ pointerEvents: "auto" });
 
   await user.click(preset);
-  expect(within(sheet).getByRole("button", { name: "Sleep timer" })).toHaveTextContent(/\d+:\d+/);
+  expect(sleepButton()).toHaveTextContent(/\d+:\d+/);
   expect(sheet).toHaveAttribute("data-state", "open");
 
   await user.click(screen.getByRole("button", { name: "Cancel timer" }));
-  expect(within(sheet).getByRole("button", { name: "Sleep timer" })).not.toHaveTextContent(
-    /\d+:\d+/,
-  );
+  expect(sleepButton()).not.toHaveTextContent(/\d+:\d+/);
+  expect(sheet).toHaveAttribute("data-state", "open");
+
+  await submitCustomSleepMinutes(user, "721");
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(sleepButton()).not.toHaveTextContent(/\d+:\d+/);
+
+  await submitCustomSleepMinutes(user, "1");
+  expectSleepTimerToast(/\b1 minute\b/);
+  expect(sleepButton()).toHaveTextContent(/\d+:\d+/);
+  expect(popover).toHaveTextContent(/left/);
+  expect(popover).toHaveTextContent(/Stops at/);
+  expect(sheet).toHaveAttribute("data-state", "open");
+
+  await user.click(screen.getByRole("button", { name: "Cancel timer" }));
+  expect(sleepButton()).not.toHaveTextContent(/\d+:\d+/);
   expect(sheet).toHaveAttribute("data-state", "open");
 });
 

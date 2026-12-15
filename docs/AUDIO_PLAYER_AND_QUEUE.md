@@ -363,7 +363,7 @@ On mobile, the expanded now-playing view is a bottom sheet sized to its content 
 - **Loop** (3-state cycle: Off → All → One)
 - **Shuffle** (toggle)
 - **Add to Playlist** — opens `AddToPlaylistMenu`. The menu self-fetches the user's playlists from `GET /resources/playlists` when opened (no playlist data passed through the player component tree). Supports inline creation of a new playlist via `POST /resources/create-playlist-with-track` and adding to an existing playlist via `POST /resources/add-track-to-playlist`.
-- **Sleep Timer** — sets a timer to stop playback
+- **Sleep Timer** — sets a timer to stop playback (see [Sleep timer](#sleep-timer))
 - **…** (overflow) — opens a secondary bottom sheet
 
 **Overflow Sheet** (opened by the "…" button):
@@ -375,6 +375,15 @@ On mobile, the expanded now-playing view is a bottom sheet sized to its content 
 - **Track Details** — opens a `TrackDetailsDialog` modal. Track metadata (service name, source URL, added date, duration, genre, album) is fetched on-demand from `GET /resources/track-details?trackId=...` when the dialog opens. The `FullTrack` data model is not enriched — the dialog fetches its own data so the player stays lightweight.
 
 The desktop bar keeps the one-row layout (its cover has the record disc behind it, as in the full player) with `TrackListItem` dropdown menus for playlist and queue actions.
+
+### Sleep timer
+
+`SleepTimerControl` (`app/components/sleep-timer-control.tsx`) is the same menu in the Now playing sheet and the desktop bar. Rules live in `app/utils/sleep-timer.ts`; the timer itself is component state in `useAudioPlayerSleepTimer` (no persistence, gone on reload).
+
+- **Start**: presets 15, 30, 45 and 60 minutes, or a custom whole number of minutes from 1 to 720 typed in "Custom minutes" and confirmed with Start. An empty entry, or anything that is not a whole number in range (0, negatives, fractions, text, 721+), shows a message under the field and starts nothing. A toast confirms "Playback will stop in N minutes" ("1 minute" when singular). The menu stays open after starting.
+- **Display**: the button shows time left as `m:ss`, or `h:mm:ss` once it is an hour or more (60 minutes reads `1:00:00`). While a timer runs, the open menu shows "{time} left · Stops at {local time}" and Cancel timer.
+- **Expiry**: in a party room the speaker requests a room pause; on video sound the heard video is paused; otherwise the audio pauses. A "Sleep timer ended" toast follows.
+- The menu is portaled at `z-[110]` (above the toast viewport) with inline `pointer-events: auto` so taps work while the Now playing sheet holds `pointer-events: none` on `body`.
 
 ### Queue Sheet UI
 

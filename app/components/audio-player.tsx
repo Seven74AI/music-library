@@ -916,15 +916,16 @@ export function AudioPlayer(props: AudioPlayerProps) {
     heardSource: heard.source,
   });
 
-  const { sleepTimerLabel, startSleepTimer, clearSleepTimer } = useAudioPlayerSleepTimer({
-    audioRef,
-    roomSpeaker,
-    roomTransportRef,
-    requestRoomTransport,
-    keepPlayingRef,
-    setIsPlaying,
-    pauseHeard: heardControls.pause,
-  });
+  const { sleepTimerEndAt, sleepTimerLabel, startSleepTimer, clearSleepTimer } =
+    useAudioPlayerSleepTimer({
+      audioRef,
+      roomSpeaker,
+      roomTransportRef,
+      requestRoomTransport,
+      keepPlayingRef,
+      setIsPlaying,
+      pauseHeard: heardControls.pause,
+    });
 
   const handleVolumeChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const nextVolume = Number.parseFloat(event.target.value);
@@ -1231,6 +1232,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     loopMode,
     isShuffleEnabled,
     isDownloading,
+    sleepTimerEndAt,
     sleepTimerLabel,
     hasNext: transportHasNext,
     hasPrevious: transportHasPrevious,
