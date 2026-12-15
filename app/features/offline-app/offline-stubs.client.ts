@@ -33,6 +33,7 @@ export const OFFLINE_ADMIN_AUDIO_QUEUE = {
   filter: "all" as const,
   page: 1,
   totalPages: 1,
+  sort: "created-desc" as const,
 };
 
 export const OFFLINE_YOUTUBE_PLAYLISTS = {

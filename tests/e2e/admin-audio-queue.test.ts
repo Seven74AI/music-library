@@ -98,7 +98,7 @@ test.describe("Audio Queue Admin Page", { tag: "@slow" }, () => {
     // (we just verify the filter worked, not the button style)
   });
 
-  test("table columns are visible", async ({ page, loginAsAdmin }) => {
+  test("table columns are visible and the table can be sorted", async ({ page, loginAsAdmin }) => {
     await loginAsAdmin();
     await page.goto("/admin/audio-queue");
     await page.waitForLoadState("domcontentloaded");
@@ -109,7 +109,20 @@ test.describe("Audio Queue Admin Page", { tag: "@slow" }, () => {
     await expect(page.getByRole("columnheader", { name: /status/i })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: /retries/i })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: /latest error/i })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: /created/i })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: /last attempt/i })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: /actions/i })).toBeVisible();
+
+    // Sorting: default order is stated, header click re-sorts, filter keeps the sort.
+    await expect(page.getByText(/sorted by: created, newest first/i)).toBeVisible();
+
+    await page.getByRole("link", { name: /^created$/i }).click();
+    await expect(page).toHaveURL(/sort=created-asc/);
+    await expect(page.getByText(/sorted by: created, oldest first/i)).toBeVisible();
+
+    await page.getByRole("button", { name: /^pending$/i }).click();
+    await expect(page).toHaveURL(/status=pending/);
+    await expect(page).toHaveURL(/sort=created-asc/);
+    await expect(page.getByText(/sorted by: created, oldest first/i)).toBeVisible();
   });
 });
