@@ -28,11 +28,11 @@ Both features work together to prevent duplicate storage and warn users about si
 
 **Perceptual Similarity Detection:**
 
-- `generateAudioFingerprint()` function using Chromaprint (via `fpcalc` package)
+- `generateAudioFingerprint()` function using Chromaprint (runs the `fpcalc` command-line tool)
 - `calculateFingerprintSimilarity()` function to compare fingerprints (0-1 scale)
 - Similarity threshold: 0.90 (90% match)
 
-**System requirement:** the `fpcalc` npm package only wraps the Chromaprint `fpcalc` command-line tool, which must be on the `PATH`. The deploy image installs it with `libchromaprint-tools` (`other/Dockerfile`, base stage), and the CI job `deploy-image-tools` (required before deploy) checks inside that image that `fpcalc` prints a version and that `scripts/check-audio-fingerprint.ts` fingerprints an MP3 and a FLAC of one clip with the app's own code and rates them as Similar audio. Without the tool every fingerprint is `null`: Similar audio never matches and every hashed file shows up as a fingerprint failure. Locally, install it with `apt install libchromaprint-tools` or `brew install chromaprint`.
+**System requirement:** fingerprints come from the Chromaprint `fpcalc` command-line tool, which must be on the `PATH`; `generateAudioFingerprint` runs it on a temporary copy of the upload and reads its `FINGERPRINT=` line. The deploy image installs it with `libchromaprint-tools` (`other/Dockerfile`, base stage). That Debian build (fpcalc 1.5.1 with FFmpeg 5) ends every file with `ERROR: Error decoding audio frame (End of file)` and exit code 3 after printing the full fingerprint, so that one message is ignored; any other `ERROR:` line still means no fingerprint. The CI job `deploy-image-tools` (required before deploy) checks inside that image that `fpcalc` prints a version and that `scripts/check-audio-fingerprint.ts` fingerprints an MP3 and a FLAC of one clip with the app's own code and rates them as Similar audio. Without the tool every fingerprint is `null`: Similar audio never matches and every hashed file shows up as a fingerprint failure. Locally, install it with `apt install libchromaprint-tools` or `brew install chromaprint`.
 
 Comprehensive test coverage in `audio-file-management.server.test.ts`
 

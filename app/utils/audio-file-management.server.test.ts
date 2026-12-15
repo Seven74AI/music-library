@@ -9,13 +9,33 @@ vi.mock("node:fs/promises", () => ({
   unlink: mockUnlink,
 }));
 
-// Mock fpcalc (callback-based API)
-const mockFpcalc = vi.fn();
-vi.mock("fpcalc", () => ({
-  default: (filePath: string, options: any, callback: (err: Error | null, result: any) => void) => {
-    mockFpcalc(filePath, options, callback);
-  },
+// Mock the fpcalc process (execFile callback API)
+type FpcalcOutput = {
+  error?: (Error & { code?: unknown }) | null;
+  stdout?: string;
+  stderr?: string;
+};
+const mockExecFile = vi.fn();
+vi.mock("node:child_process", () => ({
+  execFile: (...args: unknown[]) => mockExecFile(...args),
 }));
+
+function fpcalcPrints({ error = null, stdout = "", stderr = "" }: FpcalcOutput) {
+  mockExecFile.mockImplementation(
+    (
+      _command: string,
+      _args: string[],
+      _options: unknown,
+      callback: (error: Error | null, stdout: string, stderr: string) => void,
+    ) => {
+      callback(error, stdout, stderr);
+    },
+  );
+}
+
+function exitError(code: unknown, message = "Command failed: fpcalc") {
+  return Object.assign(new Error(message), { code });
+}
 
 describe("calculateAudioHash", () => {
   it("calculates SHA-256 hash of audio buffer", async () => {
@@ -56,13 +76,8 @@ describe("generateAudioFingerprint", () => {
     mockUnlink.mockResolvedValue(undefined);
   });
 
-  it("generates fingerprint for audio buffer", async () => {
-    mockFpcalc.mockImplementation((filePath: string, options: any, callback: any) => {
-      callback(null, {
-        fingerprint: "AQADtNE123test-fingerprint",
-        duration: 180,
-      });
-    });
+  it("returns the fingerprint fpcalc prints for the uploaded audio", async () => {
+    fpcalcPrints({ stdout: "DURATION=180\nFINGERPRINT=AQADtNE123test-fingerprint\n" });
 
     const { generateAudioFingerprint } = await import("./audio-file-management.server");
     const buffer = Buffer.from("test-audio-data");
@@ -70,86 +85,87 @@ describe("generateAudioFingerprint", () => {
 
     expect(fingerprint).toBe("AQADtNE123test-fingerprint");
     expect(mockWriteFile).toHaveBeenCalledWith(expect.stringContaining("audio-"), buffer);
-    expect(mockFpcalc).toHaveBeenCalled();
+    expect(mockExecFile).toHaveBeenCalledWith(
+      "fpcalc",
+      [expect.stringMatching(/audio-[0-9a-f]+\.tmp$/)],
+      expect.anything(),
+      expect.any(Function),
+    );
   });
 
-  it("cleans up temporary file after successful fingerprint generation", async () => {
-    mockFpcalc.mockImplementation((filePath: string, options: any, callback: any) => {
-      callback(null, {
-        fingerprint: "AQADtestfp",
-        duration: 180,
-      });
+  it("keeps the fingerprint when fpcalc only reports the end-of-file error and exits 3", async () => {
+    // Debian's fpcalc 1.5.1 (FFmpeg 5) does this for every valid file.
+    fpcalcPrints({
+      error: exitError(3),
+      stdout: "DURATION=30\nFINGERPRINT=AQAA3UmUJImSTIkk\n",
+      stderr: "ERROR: Error decoding audio frame (End of file)\n",
     });
 
     const { generateAudioFingerprint } = await import("./audio-file-management.server");
-    const buffer = Buffer.from("test-audio-data");
-    await generateAudioFingerprint(buffer);
+    const result = await generateAudioFingerprint(Buffer.from("test-audio-data"));
 
-    expect(mockUnlink).toHaveBeenCalledWith(expect.stringContaining("audio-"));
+    expect(result).toBe("AQAA3UmUJImSTIkk");
   });
 
-  it("returns null when fpcalc returns no fingerprint", async () => {
+  it("returns null when fpcalc reports any other decode error", async () => {
+    const { consoleError } = await import("#tests/setup/setup-test-env.ts");
+    consoleError.mockImplementation(() => {});
+    fpcalcPrints({
+      error: exitError(3),
+      stdout: "DURATION=30\nFINGERPRINT=AQAA3UmUJImSTIkk\n",
+      stderr: "ERROR: Error decoding audio frame (Invalid data found when processing input)\n",
+    });
+
+    const { generateAudioFingerprint } = await import("./audio-file-management.server");
+    const result = await generateAudioFingerprint(Buffer.from("test-audio-data"));
+
+    expect(result).toBeNull();
+  });
+
+  it("returns null when fpcalc prints no fingerprint", async () => {
     const { consoleWarn } = await import("#tests/setup/setup-test-env.ts");
     consoleWarn.mockImplementation(() => {});
-
-    mockFpcalc.mockImplementation((filePath: string, options: any, callback: any) => {
-      callback(null, {
-        duration: 180,
-        // No fingerprint field
-      });
-    });
+    fpcalcPrints({ stdout: "DURATION=180\n" });
 
     const { generateAudioFingerprint } = await import("./audio-file-management.server");
-    const buffer = Buffer.from("test-audio-data");
-    const result = await generateAudioFingerprint(buffer);
+    const result = await generateAudioFingerprint(Buffer.from("test-audio-data"));
 
     expect(result).toBeNull();
   });
 
-  it("returns null when fpcalc throws error", async () => {
+  it("returns null when fpcalc cannot start", async () => {
     const { consoleError } = await import("#tests/setup/setup-test-env.ts");
     consoleError.mockImplementation(() => {});
-
-    mockFpcalc.mockImplementation((filePath: string, options: any, callback: any) => {
-      callback(new Error("fpcalc failed"));
-    });
+    fpcalcPrints({ error: exitError("ENOENT", "spawn fpcalc ENOENT") });
 
     const { generateAudioFingerprint } = await import("./audio-file-management.server");
-    const buffer = Buffer.from("test-audio-data");
-    const result = await generateAudioFingerprint(buffer);
+    const result = await generateAudioFingerprint(Buffer.from("test-audio-data"));
 
     expect(result).toBeNull();
   });
 
-  it("cleans up temporary file even when fpcalc fails", async () => {
+  it("cleans up the temporary file after success and after failure", async () => {
     const { consoleError } = await import("#tests/setup/setup-test-env.ts");
     consoleError.mockImplementation(() => {});
-
-    mockFpcalc.mockImplementation((filePath: string, options: any, callback: any) => {
-      callback(new Error("fpcalc failed"));
-    });
-
     const { generateAudioFingerprint } = await import("./audio-file-management.server");
-    const buffer = Buffer.from("test-audio-data");
-    await generateAudioFingerprint(buffer);
 
-    expect(mockUnlink).toHaveBeenCalledWith(expect.stringContaining("audio-"));
+    fpcalcPrints({ stdout: "FINGERPRINT=AQADtestfp\n" });
+    await generateAudioFingerprint(Buffer.from("test-audio-data"));
+    fpcalcPrints({ error: exitError("ENOENT", "spawn fpcalc ENOENT") });
+    await generateAudioFingerprint(Buffer.from("test-audio-data"));
+
+    expect(mockUnlink).toHaveBeenCalledTimes(2);
+    expect(mockUnlink).toHaveBeenNthCalledWith(1, expect.stringContaining("audio-"));
+    expect(mockUnlink).toHaveBeenNthCalledWith(2, expect.stringContaining("audio-"));
   });
 
-  it("handles cleanup errors gracefully", async () => {
-    mockFpcalc.mockImplementation((filePath: string, options: any, callback: any) => {
-      callback(null, {
-        fingerprint: "AQADtestfp",
-        duration: 180,
-      });
-    });
+  it("returns the fingerprint even when cleanup fails", async () => {
+    fpcalcPrints({ stdout: "FINGERPRINT=AQADtestfp\n" });
     mockUnlink.mockRejectedValue(new Error("cleanup failed"));
 
     const { generateAudioFingerprint } = await import("./audio-file-management.server");
-    const buffer = Buffer.from("test-audio-data");
-    const result = await generateAudioFingerprint(buffer);
+    const result = await generateAudioFingerprint(Buffer.from("test-audio-data"));
 
-    // Should still return the fingerprint despite cleanup error
     expect(result).toBe("AQADtestfp");
   });
 });
