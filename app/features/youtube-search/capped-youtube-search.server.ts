@@ -17,6 +17,8 @@
  * - Thrown errors are never cached. A failed YouTube call releases the reserved
  *   count: it returned no results, so it should not spend the daily allowance.
  * - Videos that are already catalog Tracks are dropped on every read.
+ * - Each fresh result is also cached by video id (`youtube-video-cache`), so
+ *   adding a video found here costs no extra quota.
  */
 
 import { isExpired } from "@epic-web/cachified";
@@ -32,6 +34,7 @@ import { YouTubeError, YouTubeQuotaError } from "#app/utils/youtube-errors.ts";
 import { shouldMockYouTube } from "#app/utils/youtube-mock-utils.ts";
 import { searchYouTubeVideos } from "#app/utils/youtube-search.server.ts";
 import { type VideoData } from "#app/utils/youtube-utils.ts";
+import { cacheYouTubeVideos } from "./youtube-video-cache.server.ts";
 
 const DAILY_SEARCH_CAP = 20;
 const RESULTS_PER_SEARCH = 10;
@@ -182,10 +185,12 @@ export async function searchYouTubeCapped({
           forceFresh: refresh,
           fallbackToCache: false,
           checkValue: cachedSearchSchema,
-          getFreshValue: async (): Promise<CachedSearch> => ({
-            results: await searchYouTubeVideos(normalisedQuery, RESULTS_PER_SEARCH),
-            fetchedAt: now.toISOString(),
-          }),
+          getFreshValue: async (): Promise<CachedSearch> => {
+            const results = await searchYouTubeVideos(normalisedQuery, RESULTS_PER_SEARCH);
+            // Video-id-keyed entries so an add after this search spends no quota.
+            await cacheYouTubeVideos(results);
+            return { results, fetchedAt: now.toISOString() };
+          },
         },
         // Quiet reporter: YouTube errors are expected outcomes, mapped below.
         () => () => {},

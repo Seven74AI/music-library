@@ -3,14 +3,16 @@ import { YOUTUBE_SERVICE } from "#app/constants/services.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { makeRateLimiter } from "#app/utils/rate-limit.server.ts";
 import { YouTubeNetworkError, YouTubeQuotaError } from "#app/utils/youtube-errors.ts";
-import { searchYouTubeVideos } from "#app/utils/youtube-search.server.ts";
+import { getYouTubeVideoDetails, searchYouTubeVideos } from "#app/utils/youtube-search.server.ts";
 import { type VideoData } from "#app/utils/youtube-utils.ts";
 import { createUser } from "#tests/db-utils.ts";
 import { consoleError } from "#tests/setup/setup-test-env.ts";
 import { searchYouTubeCapped } from "./capped-youtube-search.server.ts";
+import { getYouTubeVideoMetadata } from "./youtube-video-cache.server.ts";
 
 vi.mock("#app/utils/youtube-search.server.ts", () => ({
   searchYouTubeVideos: vi.fn(),
+  getYouTubeVideoDetails: vi.fn(),
 }));
 
 const searchMock = vi.mocked(searchYouTubeVideos);
@@ -97,6 +99,10 @@ describe("searchYouTubeCapped", () => {
     expect(first.results.map((r) => r.id)).not.toContain(fresh[0]!.id);
     expect(searchMock).toHaveBeenCalledTimes(1);
     expect(await dailyCount(user.id, DAY)).toBe(1);
+
+    // Each fresh result is cached by video id, so adding one costs no videos.list call.
+    expect(await getYouTubeVideoMetadata(fresh[2]!.id)).toEqual(fresh[2]);
+    expect(getYouTubeVideoDetails).not.toHaveBeenCalled();
 
     // Cache hit after normalisation: no API call, no count, dedupe still applied on read.
     await addCatalogYouTubeTrack(fresh[1]!.id);
