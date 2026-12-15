@@ -200,6 +200,8 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
   // navigation epoch, so async commits diff this to undo the index shift.
   const playNextFrontInsertsRef = useRef(0);
   const wantsAutoPlayRef = useRef(false);
+  // One-shot: the next track load stays paused (restore-and-wait), see `AudioPlayer`.
+  const holdPausedRef = useRef(false);
   const unlockAutoplayRef = useRef<((trackId: string, cachedUrl: string) => boolean) | null>(null);
   const pausePlaybackRef = useRef<(() => void) | null>(null);
   const resumePlaybackRef = useRef<(() => void) | null>(null);
@@ -387,8 +389,10 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       resumePlaybackRef.current?.();
       return;
     }
+    // A closed player keeps its track: resuming it opens the player again.
+    if (currentTrack) setIsPlayerVisible(true);
     resumePlaybackRef.current?.();
-  }, []);
+  }, [currentTrack]);
 
   /**
    * Accept a video as the player's heard source (AD-4). Refused, with no handle touched, while
@@ -1310,11 +1314,11 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     upNext,
   ]);
 
+  // A closed player keeps its queue, so it still counts: Play next adds to it and reopens it.
   const activeQueueSession =
-    isPlayerVisible &&
-    (currentTrack !== null ||
-      upNext.length > 0 ||
-      getTrackAtTarget(navigationState, { zone: "spine", index: spinePosition }) !== null);
+    currentTrack !== null ||
+    upNext.length > 0 ||
+    getTrackAtTarget(navigationState, { zone: "spine", index: spinePosition }) !== null;
 
   const playNextTrack = useCallback(
     (track: Track) => {
@@ -1325,6 +1329,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
 
       if (activeQueueSession) {
         addTrackToPlaylist(track, "next");
+        if (!isPlayerVisible) openPlayerWithoutAutoplay();
         return;
       }
 
@@ -1335,7 +1340,14 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
       setCurrentTrack(track);
       setIsPlayerVisible(true);
     },
-    [activeQueueSession, addTrackToPlaylist, noteUserQueueMutation, rememberTrack],
+    [
+      activeQueueSession,
+      addTrackToPlaylist,
+      isPlayerVisible,
+      noteUserQueueMutation,
+      openPlayerWithoutAutoplay,
+      rememberTrack,
+    ],
   );
 
   const playNextTracks = useCallback(
@@ -1349,6 +1361,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         for (const track of [...playable].reverse()) {
           addTrackToPlaylist(track, "next");
         }
+        if (!isPlayerVisible) openPlayerWithoutAutoplay();
         return;
       }
 
@@ -1361,7 +1374,13 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         addTrackToPlaylist(track, "next");
       }
     },
-    [activeQueueSession, addTrackToPlaylist, playNextTrack],
+    [
+      activeQueueSession,
+      addTrackToPlaylist,
+      isPlayerVisible,
+      openPlayerWithoutAutoplay,
+      playNextTrack,
+    ],
   );
 
   const addToUpNext = useCallback(
@@ -1668,7 +1687,8 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     }
   }, [shuffleSeed, spine.length, spineOrder, spinePosition]);
 
-  const closePlayer = useCallback(() => {
+  // Empties the player: leaving room speaker with no personal queue to go back to.
+  const clearPlayer = useCallback(() => {
     if (roomSpeakerRef.current) return;
     revokeExternalMasterRef.current?.();
     playlistFetchEpochRef.current += 1;
@@ -1679,6 +1699,20 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     resetQueueState();
     setPlayContext(null);
   }, [resetQueueState]);
+
+  // Closing pauses and hides the player but keeps the current track, queue, play context and
+  // audio position (and so the saved PlayerState): reopening offers the same track, paused.
+  const closePlayer = useCallback(() => {
+    if (roomSpeakerRef.current) return;
+    revokeExternalMasterRef.current?.();
+    playlistFetchEpochRef.current += 1;
+    queueJumpEpochRef.current += 1;
+    wantsAutoPlayRef.current = false;
+    // A track still loading when the player closes must not start playing hidden.
+    holdPausedRef.current = true;
+    pausePlaybackRef.current?.();
+    setIsPlayerVisible(false);
+  }, []);
 
   const hasQueuedPlayback =
     upNext.length > 0 ||
@@ -1741,9 +1775,9 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
     playbackCacheRef,
   ]);
 
-  const restoreQueueFromServerRef = useRef<((saved: PlayerStateData) => Promise<void>) | null>(
-    null,
-  );
+  const restoreQueueFromServerRef = useRef<
+    ((saved: PlayerStateData, options?: { keepHidden?: boolean }) => Promise<void>) | null
+  >(null);
 
   const suspendPersonalPersistence = useCallback(() => {
     persistenceSuspendedRef.current = true;
@@ -1813,11 +1847,15 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         }
         const nextVisible = wasVisible || hasPersistableQueue(nextSnapshot ?? snapshot);
         if (!nextSnapshot || !nextVisible || !hasPersistableQueue(nextSnapshot)) {
-          closePlayer();
+          clearPlayer();
           return;
         }
         allowRestoreWhileSuspendedRef.current = true;
-        await restoreQueueFromServerRef.current?.(nextSnapshot);
+        // A player closed before speaker mode kept its queue: bring it back, still closed.
+        const closedBeforeSpeaker = !wasVisible && hasPersistableQueue(snapshot);
+        await restoreQueueFromServerRef.current?.(nextSnapshot, {
+          keepHidden: closedBeforeSpeaker,
+        });
         deferredPersonalRestoreRef.current = null;
         if (userId) {
           onlineRestoredForUserIdRef.current = userId;
@@ -1831,7 +1869,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
         }
       }
     },
-    [clearDisplayHydrationLatch, closePlayer, releasePersonalPersistence, userId, playbackCacheRef],
+    [clearDisplayHydrationLatch, clearPlayer, releasePersonalPersistence, userId, playbackCacheRef],
   );
 
   const syncRoomSpeakerQueue = useCallback(
@@ -2074,7 +2112,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
   // from the play context, replay Up Next + position on top, and leave the
   // player paused (restore-and-wait — no autoplay).
   const restoreQueueFromServer = useCallback(
-    async (rawSaved: PlayerStateData) => {
+    async (rawSaved: PlayerStateData, options?: { keepHidden?: boolean }) => {
       const zoneUnknown = isAudibleSourceZoneUnknown(rawSaved.audibleSourceZone);
       const saved = withPlayerStateDefaults(rawSaved);
       const epoch = restoreEpochRef.current;
@@ -2184,6 +2222,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
           setAudibleSourceZone(null);
         }
 
+        holdPausedRef.current = true;
         setCurrentTrack(currentFullTrack);
         setPlaybackCacheReader(playbackCacheRef.current.reader());
       }
@@ -2203,7 +2242,9 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
 
       // Restore-and-wait: show the player paused, never auto-play.
       wantsAutoPlayRef.current = false;
-      if (currentFullTrack || resolvedUpNext.length > 0 || spineTracks.length > 0) {
+      if (options?.keepHidden) {
+        setIsPlayerVisible(false);
+      } else if (currentFullTrack || resolvedUpNext.length > 0 || spineTracks.length > 0) {
         setIsPlayerVisible(true);
       }
     },
@@ -2291,6 +2332,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
           audibleSourceZoneRef.current = saved.audibleSourceZone;
           setAudibleSourceZone(saved.audibleSourceZone);
         }
+        holdPausedRef.current = true;
         setCurrentTrack(currentFullTrack);
       }
 
@@ -2528,6 +2570,7 @@ export function AudioPlayerProvider({ children, userId }: AudioPlayerProviderPro
           isShuffleEnabled={roomSpeaker ? false : isShuffleEnabled}
           playbackToken={playbackToken}
           wantsAutoPlayRef={wantsAutoPlayRef}
+          holdPausedRef={holdPausedRef}
           unlockAutoplayRef={unlockAutoplayRef}
           pausePlaybackRef={pausePlaybackRef}
           resumePlaybackRef={resumePlaybackRef}

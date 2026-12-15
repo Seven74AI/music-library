@@ -11,7 +11,10 @@ import { getOfflineStorage } from "#app/features/offline-storage/offline-storage
 import { isQueueCacheEnabled } from "#app/features/offline-storage/queue-cache-preference.client.ts";
 import { prefetchPlaybackAudioUrl } from "#app/features/offline-storage/resolve-playback-url.client.ts";
 import { writeCachedPlayerState } from "#app/features/player-state/player-state-cache.client.ts";
-import { PLAYER_STATE_ROUTE } from "#app/features/player-state/player-state.ts";
+import {
+  PLAYER_STATE_ROUTE,
+  type PlayerStateData,
+} from "#app/features/player-state/player-state.ts";
 import { type FullTrack } from "#app/types/frontend/shared";
 import { consoleError } from "#tests/setup/setup-test-env.ts";
 import { type RoomAutoplayOutcome } from "./audio-player-room-playback.ts";
@@ -47,6 +50,7 @@ let capturedPlayingChange: ((isPlaying: boolean) => void) | null = null;
 vi.mock("./audio-player", () => ({
   AudioPlayer: ({
     wantsAutoPlayRef,
+    holdPausedRef,
     unlockAutoplayRef,
     pausePlaybackRef,
     resumePlaybackRef,
@@ -56,6 +60,7 @@ vi.mock("./audio-player", () => ({
     onPlayingChange,
   }: {
     wantsAutoPlayRef?: React.MutableRefObject<boolean>;
+    holdPausedRef?: React.MutableRefObject<boolean>;
     unlockAutoplayRef?: React.MutableRefObject<
       ((trackId: string, cachedUrl: string) => boolean) | null
     >;
@@ -92,6 +97,7 @@ vi.mock("./audio-player", () => ({
     return (
       <>
         <span data-testid="wants-autoplay">{String(wantsAutoPlayRef?.current ?? false)}</span>
+        <span data-testid="hold-paused">{String(holdPausedRef?.current ?? false)}</span>
         <span data-testid="playback-token">{playbackToken ?? 0}</span>
         <span data-testid="room-playing">{String(roomPlayback ? roomPlayback.playing : null)}</span>
       </>
@@ -713,6 +719,87 @@ test("becoming speaker discards an in-flight personal queue restore", async () =
   });
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.getByTestId("current-track-id").textContent).toBe("");
+  expect(screen.getByTestId("player-visible").textContent).toBe("false");
+});
+
+test("leaving speaker brings back a closed player's queue, still closed", async () => {
+  const user = userEvent.setup();
+  const fetchMock = vi.mocked(fetch);
+  fetchMock.mockImplementation((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes(PLAYER_STATE_ROUTE)) {
+      return Promise.resolve({ status: 204, ok: true, json: async () => null } as Response);
+    }
+    if (url.includes("/api/tracks/playback")) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ tracks: [playableTrack] }),
+      } as Response);
+    }
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({ tracks: [], total: 0 }),
+    } as Response);
+  });
+
+  function Probe() {
+    const audio = useAudioPlayer();
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => {
+            audio.suspendPersonalPersistence();
+            audio.syncRoomSpeakerQueue({
+              roomId: "room-1",
+              code: "AB3K9Q",
+              nowPlaying: { ...playableTrack, id: "room-track", title: "Room Song" },
+              upcoming: [],
+            });
+          }}
+        >
+          Enter speaker
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            audio.resumePersonalPersistence();
+            void audio.restorePersonalPlayerSnapshot(
+              {
+                playContext: null,
+                currentTrackId: "track-1",
+                upNextIds: [],
+                shuffleSeed: null,
+                loopMode: "off",
+              },
+              false,
+            );
+          }}
+        >
+          Leave speaker
+        </button>
+        <span data-testid="current-track-id">{audio.currentTrack?.id ?? ""}</span>
+        <span data-testid="player-visible">{String(audio.isPlayerVisible)}</span>
+      </>
+    );
+  }
+
+  render(
+    <AudioPlayerProvider userId="user-1">
+      <Probe />
+    </AudioPlayerProvider>,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Enter speaker" }));
+  expect(screen.getByTestId("current-track-id").textContent).toBe("room-track");
+
+  await user.click(screen.getByRole("button", { name: "Leave speaker" }));
+
+  await waitFor(() => {
+    expect(screen.getByTestId("current-track-id").textContent).toBe("track-1");
+  });
   expect(screen.getByTestId("player-visible").textContent).toBe("false");
 });
 
@@ -1914,6 +2001,121 @@ test("restores the saved queue on mount, paused, without autoplay", async () => 
   expect(screen.getByTestId("player-visible").textContent).toBe("true");
   expect(screen.getByTestId("up-next-count").textContent).toBe("1");
   expect(screen.getByTestId("wants-autoplay").textContent).toBe("false");
+  // The audio element is told to load the restored track without playing it.
+  expect(screen.getByTestId("hold-paused").textContent).toBe("true");
+});
+
+test("closing the player keeps the track that was playing, and Play next or resume reopens it", async () => {
+  const user = userEvent.setup();
+  const fetchMock = vi.mocked(fetch);
+  const track2 = { ...playableTrack, id: "track-2", title: "Second Song" };
+  const track3 = { ...playableTrack, id: "track-3", title: "Third Song" };
+  fetchMock.mockImplementation((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes(PLAYER_STATE_ROUTE)) {
+      return Promise.resolve({ status: 204, ok: true, json: async () => null } as Response);
+    }
+    if (url.includes("/api/queue-spine")) {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          tracks: [spineTrack, { ...spineTrack, id: "track-2" }, { ...spineTrack, id: "track-3" }],
+          total: 3,
+        }),
+      } as Response);
+    }
+    if (url.includes("/api/tracks/playback")) {
+      const ids = new URL(url, "http://test").searchParams.get("ids")?.split(",") ?? [];
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          tracks: [playableTrack, track2, track3].filter((track) => ids.includes(track.id)),
+        }),
+      } as Response);
+    }
+    return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+  });
+
+  function Probe() {
+    const {
+      playTrack,
+      playNextTrack,
+      closePlayer,
+      resumeTrack,
+      isPlayerVisible,
+      isPlaying,
+      currentTrack,
+      playlist,
+      upNext,
+    } = useAudioPlayer();
+    return (
+      <>
+        <button type="button" onClick={() => playTrack(playableTrack, { type: "library" }, 0)}>
+          Play first
+        </button>
+        <button type="button" onClick={closePlayer}>
+          Close player
+        </button>
+        <button type="button" onClick={resumeTrack}>
+          Resume
+        </button>
+        <button type="button" onClick={() => playNextTrack(track3)}>
+          Play third next
+        </button>
+        <span data-testid="up-next-ids">{upNext.map((track) => track.id).join(",")}</span>
+        <span data-testid="player-visible">{String(isPlayerVisible)}</span>
+        <span data-testid="is-playing">{String(isPlaying)}</span>
+        <span data-testid="current-track-id">{currentTrack?.id ?? ""}</span>
+        <span data-testid="queue-ids">{playlist.map((track) => track.id).join(",")}</span>
+      </>
+    );
+  }
+
+  render(
+    <AudioPlayerProvider userId="user-1">
+      <Probe />
+    </AudioPlayerProvider>,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Play first" }));
+  await waitFor(() => {
+    expect(screen.getByTestId("current-track-id").textContent).toBe("track-1");
+    expect(screen.getByTestId("queue-ids").textContent).toBe("track-1,track-2,track-3");
+  });
+  act(() => capturedPlayingChange?.(true));
+
+  await user.click(screen.getByRole("button", { name: "Close player" }));
+
+  expect(screen.getByTestId("player-visible").textContent).toBe("false");
+  expect(screen.getByTestId("is-playing").textContent).toBe("false");
+  expect(screen.getByTestId("current-track-id").textContent).toBe("track-1");
+  expect(screen.getByTestId("queue-ids").textContent).toBe("track-1,track-2,track-3");
+  expect(screen.getByTestId("hold-paused").textContent).toBe("true");
+
+  // The saved state is not emptied by closing: a reload restores the same track.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+  });
+  const savedBodies = fetchMock.mock.calls
+    .filter(([, init]) => (init as RequestInit | undefined)?.method === "PUT")
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as PlayerStateData);
+  expect(savedBodies.length).toBeGreaterThan(0);
+  expect(savedBodies.every((body) => body.currentTrackId === "track-1")).toBe(true);
+
+  // Play next on a closed player queues the track behind the kept one and reopens it, paused.
+  await user.click(screen.getByRole("button", { name: "Play third next" }));
+  expect(screen.getByTestId("player-visible").textContent).toBe("true");
+  expect(screen.getByTestId("is-playing").textContent).toBe("false");
+  expect(screen.getByTestId("current-track-id").textContent).toBe("track-1");
+  expect(screen.getByTestId("up-next-ids").textContent).toBe("track-3");
+  expect(screen.getByTestId("wants-autoplay").textContent).toBe("false");
+
+  // Resuming a closed player shows it again on the same track.
+  await user.click(screen.getByRole("button", { name: "Close player" }));
+  await user.click(screen.getByRole("button", { name: "Resume" }));
+  expect(screen.getByTestId("player-visible").textContent).toBe("true");
+  expect(screen.getByTestId("is-playing").textContent).toBe("true");
+  expect(screen.getByTestId("current-track-id").textContent).toBe("track-1");
 });
 
 test("online restore preserves Up Next longer than a single playback batch", async () => {
@@ -4582,8 +4784,9 @@ test("close during an in-flight jumpToQueueTrack keeps the player closed", async
   void user.click(screen.getByRole("button", { name: "Jump to second" }));
   await user.click(screen.getByRole("button", { name: "Close player" }));
 
+  // Closing keeps the track that was playing; the cancelled jump never lands.
   expect(screen.getByTestId("player-visible").textContent).toBe("false");
-  expect(screen.getByTestId("current-track-id").textContent).toBe("");
+  expect(screen.getByTestId("current-track-id").textContent).toBe("track-1");
 
   releaseSlow();
   await act(async () => {
@@ -4591,7 +4794,7 @@ test("close during an in-flight jumpToQueueTrack keeps the player closed", async
   });
 
   expect(screen.getByTestId("player-visible").textContent).toBe("false");
-  expect(screen.getByTestId("current-track-id").textContent).toBe("");
+  expect(screen.getByTestId("current-track-id").textContent).toBe("track-1");
 });
 
 test("close during in-flight startSpinePlayback keeps the player closed", async () => {
