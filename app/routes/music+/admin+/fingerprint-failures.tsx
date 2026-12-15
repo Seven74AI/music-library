@@ -1,5 +1,5 @@
 import { type SEOHandle } from "#app/utils/seo.ts";
-import { data, Form, Link, useSearchParams } from "react-router";
+import { Form, Link, useSearchParams } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary";
 import { Spacer } from "#app/components/spacer.tsx";
 import { Badge } from "#app/components/ui/badge.tsx";
@@ -21,11 +21,11 @@ import {
   TableRow,
 } from "#app/components/ui/table.tsx";
 import {
+  loadFingerprintFailures,
   type FingerprintFailuresLoaderData,
   type FingerprintFailureRow,
-} from "#app/routes/api+/admin+/fingerprint-failures.tsx";
+} from "#app/features/admin/fingerprint-failures.server.ts";
 import { formatBytes } from "#app/utils/format-bytes.ts";
-import { fetchInternal } from "#app/utils/internal-fetch.server.ts";
 import { ROLES } from "#app/utils/permissions.ts";
 import { requireUserWithRole } from "#app/utils/permissions.server.ts";
 import { type Route } from "./+types/fingerprint-failures.ts";
@@ -47,15 +47,9 @@ export async function loader({
 }: Route.LoaderArgs): Promise<FingerprintFailuresLoaderData> {
   await requireUserWithRole(request, ROLES.admin);
 
-  // Fetch data from the internal API endpoint on a trusted origin, forwarding
-  // only the session cookie (never the full incoming headers).
-  const response = await fetchInternal(request, "/api/admin/fingerprint-failures", url.search);
-
-  if (!response.ok) {
-    throw data({ error: "Failed to load fingerprint failures" }, { status: response.status });
-  }
-
-  return (await response.json()) as FingerprintFailuresLoaderData;
+  // Read in-process, the same call /api/admin/fingerprint-failures makes. An HTTP
+  // round trip to SITE_URL failed in production (rejected request or non-JSON body).
+  return loadFingerprintFailures(url.searchParams);
 }
 
 /** Unknown (null) sizes render as an em dash; known sizes use the default format. */
