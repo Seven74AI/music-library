@@ -67,7 +67,11 @@ interface TrackListItemData {
   serviceUrl: string | null;
   service?: { displayName: string; logoUrl: string | null } | null;
   audioFiles?: Array<{ id: string; format: string | null; objectKey: string }>;
-  /** ArchiveJob state. Omitted (undefined) keeps the legacy rule: "Archiving" whenever no audio. */
+  /**
+   * ArchiveJob state. Omitted (undefined) keeps the legacy rule: "Archiving" whenever no audio.
+   * Given, a `completed` job with no audio file hides the chip; any other state (none, failed,
+   * pending, processing) keeps it.
+   */
   archiveJob?: { status: string } | null;
   album?: { id: string; name: string } | null;
   isInUserLibrary?: boolean;
@@ -358,11 +362,11 @@ export const TrackListItem = memo(function TrackListItem({
 
   const hasAudioFiles = isPlayableTrack({ audioFiles: track.audioFiles, isDeleted });
   const hasNoAudioFile = (track.audioFiles?.length ?? 0) === 0;
-  const showArchiving =
-    !isDeleted &&
-    hasNoAudioFile &&
-    (track.archiveJob === undefined ||
-      isAudioProcessing({ hasAudioFile: false, archiveJobStatus: track.archiveJob?.status }));
+  const showArchiving = !isDeleted && hasNoAudioFile && track.archiveJob?.status !== "completed";
+  const isDownloadInFlight = isAudioProcessing({
+    hasAudioFile: !hasNoAudioFile,
+    archiveJobStatus: track.archiveJob?.status,
+  });
   const showLibraryButton = showAddToLibrary && track.isInUserLibrary === false && !addedToLibrary;
   const canDownloadAudio = showAudioFileDownload || addedToLibrary;
 
@@ -622,7 +626,7 @@ export const TrackListItem = memo(function TrackListItem({
                 {showArchiving ? (
                   <span
                     className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
-                    title="Audio is being downloaded"
+                    title={isDownloadInFlight ? "Audio is being downloaded" : undefined}
                   >
                     Archiving
                   </span>
