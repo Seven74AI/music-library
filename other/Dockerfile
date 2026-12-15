@@ -7,8 +7,11 @@ FROM node:24-bookworm-slim as base
 ENV NODE_ENV production
 
 # Install openssl for Prisma + ffmpeg for audio archiving
+# + libchromaprint-tools for the fpcalc binary that the `fpcalc` npm package
+# wraps (audio fingerprints for Similar audio detection; without it every
+# fingerprint is null)
 RUN apt-get update && apt-get install -y \
-    fuse3 openssl sqlite3 ca-certificates ffmpeg \
+    fuse3 openssl sqlite3 ca-certificates ffmpeg libchromaprint-tools \
     && rm -rf /var/lib/apt/lists/*
 
 # Install yt-dlp for YouTube audio downloading

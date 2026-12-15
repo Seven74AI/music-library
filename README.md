@@ -14,6 +14,7 @@
 - Git
 - ffmpeg (for audio archiving — already in Dockerfile)
 - yt-dlp (for YouTube audio downloads — already in Dockerfile)
+- Chromaprint `fpcalc` (audio fingerprints for Similar audio — `libchromaprint-tools`, already in Dockerfile)
 
 ## Local Development Setup
 
