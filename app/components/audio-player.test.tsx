@@ -2751,6 +2751,31 @@ test("admin sees stream source indicator in now playing sheet", async () => {
   });
 });
 
+test("admin tapping the source icon sees what it means and the sheet stays open", async () => {
+  const user = userEvent.setup();
+  userState.current = userWithRole("admin");
+  const { resolveTrackPlaybackSource } =
+    await import("#app/features/offline-storage/resolve-playback-url.client.ts");
+  vi.mocked(resolveTrackPlaybackSource).mockResolvedValue("blob:cached-track-1");
+  await renderPlayer();
+
+  const sheet = await openNowPlayingSheet(user);
+  await waitFor(() => {
+    expect(within(sheet).getByTestId("player-source-indicator")).toHaveAttribute(
+      "data-source",
+      "cache",
+    );
+  });
+  // Query after the source settles: a source change remounts the trigger.
+  await user.click(within(sheet).getByTestId("player-source-trigger"));
+
+  const message = await screen.findByTestId("player-source-explanation");
+  expect(message).toHaveTextContent("Playing from cache");
+  await user.click(message);
+  expect(screen.getByTestId("player-now-playing-sheet")).toBeInTheDocument();
+  expect(screen.getByTestId("player-source-explanation")).toBeInTheDocument();
+});
+
 test("admin sees cache source indicator for blob playback", async () => {
   const user = userEvent.setup();
   userState.current = userWithRole("admin");

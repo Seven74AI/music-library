@@ -778,6 +778,55 @@ test.describe("Player / Queue", () => {
     await expect(page.getByText("Track Details")).toBeVisible();
   });
 
+  test("admin tapping the playback source icon on a phone sees what it means", async ({
+    page,
+    loginAsAdmin,
+    insertNewTrack,
+  }) => {
+    const user = await loginAsAdmin();
+    const track = await insertNewTrack({ title: "Source Icon Track" }, user.id);
+    await testPrisma.trackAudioFile.create({
+      data: {
+        trackId: track.id,
+        serviceId: track.serviceId,
+        objectKey: "audio/test-source-icon.mp3",
+        format: "mp3",
+        mimeType: "audio/mpeg",
+      },
+    });
+
+    await page.setViewportSize({ width: 375, height: 667 });
+    await playTrackFromLibrary(page, "Source Icon Track");
+    await dismissOverlays(page);
+
+    await page.getByTestId("player-mini-bar").getByLabel("Open full player").click();
+    const sheet = page.getByTestId("player-now-playing-sheet");
+    await expect(sheet).toBeVisible({ timeout: 5000 });
+
+    const icon = sheet.getByTestId("player-source-indicator");
+    await expect(icon).toBeVisible({ timeout: 10000 });
+    await expect(icon).toHaveAttribute(
+      "aria-label",
+      /^(Streaming|Playing from cache|Playing downloaded copy)$/,
+    );
+
+    await sheet.getByTestId("player-source-trigger").click();
+    const message = page.getByTestId("player-source-explanation");
+    await expect(message).toBeVisible();
+    // The message names the same state as the desktop hover title.
+    expect((await message.textContent())?.trim()).toBe(await icon.getAttribute("title"));
+
+    // A tap on the message itself leaves both it and the sheet open.
+    await message.click();
+    await expect(message).toBeVisible();
+    await expect(sheet).toBeVisible();
+
+    // A tap elsewhere in the sheet closes the message; the sheet stays open.
+    await sheet.getByRole("heading", { name: "Now playing" }).click();
+    await expect(message).toBeHidden();
+    await expect(sheet).toBeVisible();
+  });
+
   test("full player opens from the mini player, fits 320px, and closes by handle swipe and back", async ({
     page,
     login,
