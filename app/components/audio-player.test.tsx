@@ -1174,6 +1174,46 @@ test("auto-plays after track change once the new audio URL has loaded", async ()
   });
 });
 
+test("a restored track loads paused and spends the hold", async () => {
+  const playSpy = vi.spyOn(window.HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const holdPausedRef = { current: true };
+
+  const { audioEl } = await renderPlayer({ wantsAutoPlayRef: { current: false }, holdPausedRef });
+
+  await waitFor(() => {
+    expect(audioEl).toHaveAttribute("src");
+    expect(holdPausedRef.current).toBe(false);
+  });
+  expect(playSpy).not.toHaveBeenCalled();
+  expect(
+    within(screen.getByTestId("player-desktop-bar")).getByRole("button", { name: "Play" }),
+  ).toBeEnabled();
+});
+
+test("hiding and showing the player keeps the same audio element and its position", async () => {
+  const { audioEl, container, rerender } = await renderPlayer();
+  audioEl.currentTime = 40;
+
+  rerender(playerUi({ isVisible: false }));
+  expect(container.querySelector("audio")).toBe(audioEl);
+
+  rerender(playerUi({ isVisible: true }));
+  expect(container.querySelector("audio")).toBe(audioEl);
+  expect(audioEl.currentTime).toBe(40);
+});
+
+test("a held load still plays when the user asked to play", async () => {
+  const playSpy = vi.spyOn(window.HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const holdPausedRef = { current: true };
+
+  render(playerUi({ playbackToken: 1, wantsAutoPlayRef: { current: true }, holdPausedRef }));
+
+  await waitFor(() => {
+    expect(playSpy).toHaveBeenCalled();
+  });
+  expect(holdPausedRef.current).toBe(false);
+});
+
 test("returning to the previous track rewrites the element left on the track you just left", async () => {
   const { peekCachedPlaybackUrl, resolveTrackPlaybackSource } =
     await import("#app/features/offline-storage/resolve-playback-url.client.ts");

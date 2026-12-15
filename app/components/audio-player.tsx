@@ -77,6 +77,12 @@ interface AudioPlayerProps {
   isShuffleEnabled: boolean;
   playbackToken?: number;
   wantsAutoPlayRef?: React.MutableRefObject<boolean>;
+  /**
+   * One-shot: the next track load stays paused unless `wantsAutoPlayRef` asks to play. Set by
+   * restoring a saved queue and by closing the player, which offer the track paused. An explicit
+   * play (play button, resume, gesture-applied source) clears it.
+   */
+  holdPausedRef?: React.MutableRefObject<boolean>;
   unlockAutoplayRef?: React.MutableRefObject<
     ((trackId: string, cachedUrl: string) => boolean) | null
   >;
@@ -234,6 +240,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     isShuffleEnabled,
     playbackToken = 0,
     wantsAutoPlayRef,
+    holdPausedRef,
     unlockAutoplayRef,
     pausePlaybackRef,
     resumePlaybackRef,
@@ -392,6 +399,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
         const audio = audioRef.current;
         if (!audio) return false;
 
+        // Explicit playback: a hold left by closing the player no longer applies.
+        if (holdPausedRef) holdPausedRef.current = false;
         // Apply the cached source synchronously within the user gesture.
         // DO NOT call setAudioSrc here - it schedules a React update that will
         // interrupt the play() call by resetting the audio element.
@@ -441,7 +450,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
         unlockAutoplayRef.current = null;
       }
     };
-  }, [unlockAutoplayRef, isMuted, volume, emitPlayEvent, revokeExternalMaster]);
+  }, [unlockAutoplayRef, holdPausedRef, isMuted, volume, emitPlayEvent, revokeExternalMaster]);
 
   useEffect(() => {
     if (pausePlaybackRef) {
@@ -475,6 +484,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
         if (heardControls.play()) return;
         const audio = audioRef.current;
         if (!audio) return;
+        if (holdPausedRef) holdPausedRef.current = false;
         keepPlayingRef.current = true;
         void audio
           .play()
@@ -493,7 +503,14 @@ export function AudioPlayer(props: AudioPlayerProps) {
         resumePlaybackRef.current = null;
       }
     };
-  }, [resumePlaybackRef, requestRoomTransport, roomSpeaker, roomTransportRef, heardControls]);
+  }, [
+    resumePlaybackRef,
+    holdPausedRef,
+    requestRoomTransport,
+    roomSpeaker,
+    roomTransportRef,
+    heardControls,
+  ]);
 
   useEffect(() => {
     setVolume(readStoredVolume());
@@ -661,6 +678,9 @@ export function AudioPlayer(props: AudioPlayerProps) {
     ) {
       loadedTrackIdRef.current = track.id;
       previousPlaybackTokenRef.current = playbackToken;
+      // A restored track is offered paused: the hold is spent by this load either way.
+      const holdPaused = holdPausedRef?.current ?? false;
+      if (holdPausedRef) holdPausedRef.current = false;
       // Video sound already heard when this track's source became ready (a new token revokes the
       // claim first): the token is spent, and the audio is not written or played (I-1).
       if (externalClaimRef.current) {
@@ -673,7 +693,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
       // autoplay path would toast, paint the red line, and open the guide dialog
       // for the same blocked play().
       const shouldAutoPlay =
-        !roomSpeaker && (wantsAutoPlayRef?.current || !isManualPlayRef.current);
+        !roomSpeaker && (wantsAutoPlayRef?.current || (!isManualPlayRef.current && !holdPaused));
       if (wantsAutoPlayRef) {
         wantsAutoPlayRef.current = false;
       }
@@ -743,6 +763,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     volume,
     isMuted,
     wantsAutoPlayRef,
+    holdPausedRef,
     emitPlayEvent,
     roomSpeaker,
     externalClaimRef,
@@ -782,6 +803,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
         keepPlayingRef.current = false;
         audioRef.current.pause();
       } else {
+        if (holdPausedRef) holdPausedRef.current = false;
         keepPlayingRef.current = true;
         await audioRef.current.play();
         if (track && playStartedForTrackRef.current !== track.id) {
@@ -809,6 +831,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
     roomTransportRef,
     externalClaimRef,
     heardControls,
+    holdPausedRef,
   ]);
 
   useAudioPlayerRoomSpeakerPlayback({
@@ -1174,7 +1197,9 @@ export function AudioPlayer(props: AudioPlayerProps) {
   };
 
   // Always mounted so the element's user-gesture lock can be unlocked on the
-  // first interaction, before any track is loaded.
+  // first interaction, before any track is loaded. Every branch below renders it
+  // as the first child, outside the chrome, so hiding or showing the player keeps
+  // the same element (and its loaded track and position) instead of remounting it.
   const audioElement = (
     <audio ref={setAudioNode} src={audioSrc} loop={loopMode === "one"} preload="auto" />
   );
@@ -1256,68 +1281,69 @@ export function AudioPlayer(props: AudioPlayerProps) {
   };
 
   return (
-    <div
-      ref={chromeRef}
-      data-testid="player-chrome"
-      className="pointer-events-none fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 right-0 z-50 px-[10px] pb-[10px] md:pointer-events-auto md:bottom-0 md:border-t md:border-border md:bg-background/95 md:p-0 md:pb-[env(safe-area-inset-bottom)] md:shadow-lg md:backdrop-blur-sm"
-    >
-      {playbackError ? (
-        <div
-          ref={errorBannerRef}
-          data-testid="player-playback-error"
-          className="pointer-events-auto mb-2 rounded-2xl border border-border bg-background px-4 py-3 text-sm text-destructive shadow-lg md:mb-0 md:rounded-none md:border-0 md:bg-transparent md:shadow-none"
-        >
-          <p className="container">{playbackError}</p>
-        </div>
-      ) : (
-        // Always mounted so screen readers announce the line when it appears.
-        <div role="status" data-testid="player-autoplay-status">
-          {autoplayBlocked ? (
-            <div
-              ref={errorBannerRef}
-              data-testid="player-autoplay-hint"
-              className="pointer-events-auto mb-2 rounded-2xl border border-border bg-background px-4 py-3 text-sm text-muted-foreground shadow-lg md:mb-0 md:rounded-none md:border-0 md:bg-transparent md:shadow-none"
-            >
-              <p className="container">Tap play to start.</p>
-            </div>
-          ) : null}
-        </div>
-      )}
-      {/* Keep the sheet-sized cover decoded while the player is mounted. The
+    <>
+      {audioElement}
+      <div
+        ref={chromeRef}
+        data-testid="player-chrome"
+        className="pointer-events-none fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 right-0 z-50 px-[10px] pb-[10px] md:pointer-events-auto md:bottom-0 md:border-t md:border-border md:bg-background/95 md:p-0 md:pb-[env(safe-area-inset-bottom)] md:shadow-lg md:backdrop-blur-sm"
+      >
+        {playbackError ? (
+          <div
+            ref={errorBannerRef}
+            data-testid="player-playback-error"
+            className="pointer-events-auto mb-2 rounded-2xl border border-border bg-background px-4 py-3 text-sm text-destructive shadow-lg md:mb-0 md:rounded-none md:border-0 md:bg-transparent md:shadow-none"
+          >
+            <p className="container">{playbackError}</p>
+          </div>
+        ) : (
+          // Always mounted so screen readers announce the line when it appears.
+          <div role="status" data-testid="player-autoplay-status">
+            {autoplayBlocked ? (
+              <div
+                ref={errorBannerRef}
+                data-testid="player-autoplay-hint"
+                className="pointer-events-auto mb-2 rounded-2xl border border-border bg-background px-4 py-3 text-sm text-muted-foreground shadow-lg md:mb-0 md:rounded-none md:border-0 md:bg-transparent md:shadow-none"
+              >
+                <p className="container">Tap play to start.</p>
+              </div>
+            ) : null}
+          </div>
+        )}
+        {/* Keep the sheet-sized cover decoded while the player is mounted. The
           now-playing sheet unmounts on close; without this warm image the 320px
           URL is fetched again on every reopen (mini bar uses a smaller size). */}
-      {displayTrack.coverImage?.objectKey ? (
-        <img
-          data-testid="player-warm-cover"
-          src={coverImageUrl(displayTrack.coverImage.objectKey, nowPlayingCoverPixelSize)}
-          alt=""
-          aria-hidden
-          loading="eager"
-          decoding="async"
-          className="pointer-events-none absolute h-0 w-0 opacity-0"
-        />
-      ) : null}
-      {/* The slot (not the swipeable card) rises on mount, so a skip never replays the rise. */}
-      <div className="mini-player-rise pointer-events-auto md:hidden">
-        <PlayerMiniBar
+        {displayTrack.coverImage?.objectKey ? (
+          <img
+            data-testid="player-warm-cover"
+            src={coverImageUrl(displayTrack.coverImage.objectKey, nowPlayingCoverPixelSize)}
+            alt=""
+            aria-hidden
+            loading="eager"
+            decoding="async"
+            className="pointer-events-none absolute h-0 w-0 opacity-0"
+          />
+        ) : null}
+        {/* The slot (not the swipeable card) rises on mount, so a skip never replays the rise. */}
+        <div className="mini-player-rise pointer-events-auto md:hidden">
+          <PlayerMiniBar
+            {...chromeProps}
+            onOpenNowPlaying={() => setIsNowPlayingOpen(true)}
+            openButtonRef={miniOpenButtonRef}
+          />
+        </div>
+        <PlayerNowPlayingSheet
           {...chromeProps}
-          onOpenNowPlaying={() => setIsNowPlayingOpen(true)}
-          openButtonRef={miniOpenButtonRef}
+          open={isNowPlayingOpen}
+          onOpenChange={setIsNowPlayingOpen}
+          returnFocusRef={miniOpenButtonRef}
         />
+        <div className="container mx-auto hidden px-4 py-3 md:block">
+          <PlayerDesktopBar {...chromeProps} />
+        </div>
+        {/* The video view: rendered by the chrome so its controls are the player's own (AD-3). */}
+        <TrackVideoView {...chromeProps} />
       </div>
-      <PlayerNowPlayingSheet
-        {...chromeProps}
-        open={isNowPlayingOpen}
-        onOpenChange={setIsNowPlayingOpen}
-        returnFocusRef={miniOpenButtonRef}
-      />
-      <div className="container mx-auto hidden px-4 py-3 md:block">
-        <PlayerDesktopBar {...chromeProps} />
-      </div>
-      {/* The video view: rendered by the chrome so its controls are the player's own (AD-3). */}
-      <TrackVideoView {...chromeProps} />
-
-      {audioElement}
-    </div>
+    </>
   );
 }
