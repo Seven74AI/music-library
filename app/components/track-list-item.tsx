@@ -1185,6 +1185,7 @@ export const TrackListItem = memo(function TrackListItem({
               : "basic"
           }
           initialDraft={editorRestore?.unsavedChanges ?? null}
+          fallbackTrack={track}
         />
       ) : null}
       {clipboard.dialog}

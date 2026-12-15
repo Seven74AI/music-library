@@ -31,6 +31,7 @@ import { CommentDialog } from "./track-details-dialog/comment-dialog";
 import { CuratorNotes } from "./curator-notes";
 import { LockBanner } from "./lock-banner";
 import { useLock } from "#app/hooks/use-lock";
+import { useOnlineStatus } from "#app/hooks/use-online-status.ts";
 import { broadcastCuratorMessage, listenToCuratorSync } from "#app/features/curator/sync.client";
 import {
   clearSessionState,
@@ -66,8 +67,21 @@ export interface TrackDetails {
   lyrics: string | null;
 }
 
+/**
+ * What the row already knows about the track. Shown read-only when the full details can't be
+ * loaded (offline, or the request failed), so details still open on offline rows.
+ */
+export interface TrackDetailsFallback {
+  title: string;
+  artist: { name: string };
+  duration: number | null;
+  album?: { name: string } | null;
+  coverImage?: { objectKey: string } | null;
+}
+
 interface TrackDetailsDialogProps {
   trackId: string;
+  fallbackTrack?: TrackDetailsFallback;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialTab?: "basic" | "extended" | "video" | "history" | "notes";
@@ -92,7 +106,9 @@ export function TrackDetailsDialog({
   onOpenChange,
   initialTab = "basic",
   initialDraft = null,
+  fallbackTrack,
 }: TrackDetailsDialogProps) {
+  const isOnline = useOnlineStatus();
   const detailsFetcher = useFetcher<{
     track: TrackDetails;
     isCurator: boolean;
@@ -109,6 +125,8 @@ export function TrackDetailsDialog({
   const handledEdit = useRef<unknown>(null);
   const handledRestore = useRef<unknown>(null);
   const requestedTrackId = useRef<string | null>(null);
+  const awaitingLoad = useRef(false);
+  const [failedTrackId, setFailedTrackId] = useState<string | null>(null);
   const seenTrackId = useRef(trackId);
   // Video tab: mounted once visited and kept mounted (hidden) so a running upload survives tab
   // switches; closing the dialog during an upload asks first (MV contract, "Closing during an
@@ -136,8 +154,13 @@ export function TrackDetailsDialog({
   const track = loadedTrack?.id === trackId ? loadedTrack : undefined;
   const isCurator = track ? (detailsFetcher.data?.isCurator ?? false) : false;
   const isStale = loadedTrack != null && loadedTrack.id !== trackId;
+  // Offline the resource route can't answer, and a failed load won't be retried: stop waiting.
+  const loadFailed = !track && (!isOnline || failedTrackId === trackId);
   const isLoading =
-    !track && (detailsFetcher.state !== "idle" || detailsFetcher.data == null || isStale);
+    !track &&
+    !loadFailed &&
+    (detailsFetcher.state !== "idle" || detailsFetcher.data == null || isStale);
+  const showFallback = loadFailed && fallbackTrack != null;
 
   // Lock integration - only acquire if curator
   const {
@@ -174,8 +197,10 @@ export function TrackDetailsDialog({
   useEffect(() => {
     if (!open) {
       requestedTrackId.current = null;
+      setFailedTrackId(null);
       return;
     }
+    if (!isOnline) return;
     if (detailsFetcher.state !== "idle") return;
     if (loadedTrack?.id === trackId) {
       requestedTrackId.current = null;
@@ -185,7 +210,19 @@ export function TrackDetailsDialog({
     if (requestedTrackId.current === trackId) return;
     requestedTrackId.current = trackId;
     detailsFetcher.load(`/resources/track-details?trackId=${encodeURIComponent(trackId)}`);
-  }, [open, trackId, detailsFetcher, loadedTrack?.id]);
+  }, [open, isOnline, trackId, detailsFetcher, loadedTrack?.id]);
+
+  // A load that settles without this track's details failed (network error, offline service
+  // worker, server error).
+  useEffect(() => {
+    if (detailsFetcher.state !== "idle") {
+      awaitingLoad.current = true;
+      return;
+    }
+    if (!awaitingLoad.current) return;
+    awaitingLoad.current = false;
+    if (detailsFetcher.data?.track?.id !== trackId) setFailedTrackId(trackId);
+  }, [detailsFetcher.state, detailsFetcher.data, trackId]);
 
   useEffect(() => {
     if (detailsFetcher.state === "idle" && detailsFetcher.data) {
@@ -322,7 +359,9 @@ export function TrackDetailsDialog({
           overlayTestId="track-details-overlay"
           className="z-[80] max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto"
         >
-          {isLoading || isStale ? (
+          {showFallback ? (
+            <FallbackTrackInfo track={fallbackTrack} />
+          ) : isLoading || (isStale && !loadFailed) ? (
             <>
               <div className="flex items-center justify-center py-12">
                 <Icon name="update" className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -545,6 +584,45 @@ export function TrackDetailsDialog({
           }}
         />
       )}
+    </>
+  );
+}
+
+function FallbackTrackInfo({ track }: { track: TrackDetailsFallback }) {
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="text-left">
+          <div className="flex items-center gap-3">
+            <TrackThumbnail
+              title={track.title}
+              artist={track.artist.name}
+              coverImage={track.coverImage ?? null}
+              alt={track.title}
+              size="md"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium" title={track.title}>
+                {track.title}
+              </div>
+              <div className="truncate text-xs text-muted-foreground" title={track.artist.name}>
+                {track.artist.name}
+              </div>
+            </div>
+          </div>
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          Track details for {track.title} by {track.artist.name}
+        </DialogDescription>
+      </DialogHeader>
+      <div className="mt-6 space-y-2">
+        <div className="text-sm font-medium">Track Information</div>
+        <div className="space-y-1 text-sm text-muted-foreground">
+          <div>Artist: {track.artist.name}</div>
+          {track.album && <div>Album: {track.album.name}</div>}
+          <div>Duration: {formatDuration(track.duration)}</div>
+        </div>
+      </div>
     </>
   );
 }
