@@ -79,10 +79,21 @@ describe("library.$trackId loader", () => {
     } as never);
     expect((response as { data: { hasAudioFile: boolean } }).data.hasAudioFile).toBe(false);
     expect((response as { data: { hasVideo: boolean } }).data.hasVideo).toBe(false);
-    expect(response).toMatchObject({ data: { archiveJobStatus: null, audioProcessing: false } });
+    // No job: neither processing nor unavailable ("failed" is never inferred from no file).
+    expect(response).toMatchObject({
+      data: { archiveJobStatus: null, audioProcessing: false, audioUnavailable: false },
+    });
 
     // A queued or running ArchiveJob with no file yet: the page shows "processing".
-    type ArchiveState = { data: { archiveJobStatus: string | null; audioProcessing: boolean } };
+    type ArchiveState = {
+      data: {
+        isInUserLibrary: boolean;
+        archiveJobStatus: string | null;
+        audioProcessing: boolean;
+        audioUnavailable: boolean;
+        audioRetryable: boolean;
+      };
+    };
     const loadArchiveState = async () =>
       (
         (await loader({
@@ -94,6 +105,7 @@ describe("library.$trackId loader", () => {
     expect(await loadArchiveState()).toMatchObject({
       archiveJobStatus: "pending",
       audioProcessing: true,
+      audioUnavailable: false,
     });
     await prisma.archiveJob.update({
       where: { trackId: silent.id },
@@ -103,12 +115,46 @@ describe("library.$trackId loader", () => {
       archiveJobStatus: "processing",
       audioProcessing: true,
     });
-    // A failed job is not processing (the failed state is its own story).
-    await prisma.archiveJob.update({ where: { trackId: silent.id }, data: { status: "failed" } });
-    expect(await loadArchiveState()).toMatchObject({
-      archiveJobStatus: "failed",
-      audioProcessing: false,
-    });
+    // A failed job with no file: audio unavailable, not processing (gh-805). Reported before
+    // the access filter, whether or not the listener has the track.
+    const archiveEnabledBefore = process.env.AUDIO_ARCHIVE_ENABLED;
+    process.env.AUDIO_ARCHIVE_ENABLED = "true";
+    try {
+      await prisma.archiveJob.update({
+        where: { trackId: silent.id },
+        // The worker's attempt was moments ago: Retry is still offered (no listener retry yet).
+        data: { status: "failed", lastAttemptAt: new Date() },
+      });
+      expect(await loadArchiveState()).toMatchObject({
+        isInUserLibrary: false,
+        archiveJobStatus: "failed",
+        audioProcessing: false,
+        audioUnavailable: true,
+        audioRetryable: true,
+      });
+      const userTrack = await prisma.userTrack.create({
+        data: { userId: listener.id, trackId: silent.id },
+      });
+      expect(await loadArchiveState()).toMatchObject({
+        isInUserLibrary: true,
+        audioUnavailable: true,
+        audioRetryable: true,
+      });
+      // Within an hour of a listener's retry the failure still shows, but a retry is not offered.
+      await prisma.archiveJob.update({
+        where: { trackId: silent.id },
+        data: { listenerRetryAt: new Date(Date.now() - 5 * 60_000) },
+      });
+      expect(await loadArchiveState()).toMatchObject({
+        isInUserLibrary: true,
+        audioUnavailable: true,
+        audioRetryable: false,
+      });
+      await prisma.userTrack.delete({ where: { id: userTrack.id } });
+    } finally {
+      if (archiveEnabledBefore === undefined) delete process.env.AUDIO_ARCHIVE_ENABLED;
+      else process.env.AUDIO_ARCHIVE_ENABLED = archiveEnabledBefore;
+    }
     // Once a file exists the track is never processing, whatever the job says.
     await prisma.archiveJob.update({ where: { trackId: silent.id }, data: { status: "pending" } });
     await prisma.trackAudioFile.create({
@@ -120,6 +166,9 @@ describe("library.$trackId loader", () => {
       },
     });
     expect(await loadArchiveState()).toMatchObject({ audioProcessing: false });
+    // Nor unavailable once a file exists, even if the job says failed.
+    await prisma.archiveJob.update({ where: { trackId: silent.id }, data: { status: "failed" } });
+    expect(await loadArchiveState()).toMatchObject({ audioUnavailable: false });
     await prisma.trackAudioFile.deleteMany({ where: { trackId: silent.id } });
 
     // A track video row: the page shows its Video section.

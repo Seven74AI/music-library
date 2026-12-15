@@ -16,6 +16,14 @@ const mockPrisma = {
     findUnique: vi.fn(),
     update: vi.fn(),
     updateMany: vi.fn(),
+    delete: vi.fn(),
+    deleteMany: vi.fn(),
+  },
+  userTrack: {
+    delete: vi.fn(),
+    deleteMany: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
   },
   trackEdit: {
     findMany: vi.fn(),
@@ -705,6 +713,14 @@ describe("processQueueTick", () => {
         }),
       );
       expect(mockPersistTrackAudio).not.toHaveBeenCalled();
+      // R15: a failed download keeps the track and every listener's library entry (a soft
+      // delete or deactivation of a UserTrack is a removal too).
+      expect(mockPrisma.track.delete).not.toHaveBeenCalled();
+      expect(mockPrisma.track.deleteMany).not.toHaveBeenCalled();
+      expect(mockPrisma.userTrack.delete).not.toHaveBeenCalled();
+      expect(mockPrisma.userTrack.deleteMany).not.toHaveBeenCalled();
+      expect(mockPrisma.userTrack.update).not.toHaveBeenCalled();
+      expect(mockPrisma.userTrack.updateMany).not.toHaveBeenCalled();
     });
 
     it("marks upload ENOENT as failed immediately without retrying", async () => {

@@ -20,10 +20,15 @@ type Playlist = ComponentProps<typeof AddToPlaylistMenu>["playlists"];
 
 /**
  * Why Play is disabled: the track has no audio file yet, its audio is still being downloaded
- * by the archive worker, or the listener cannot reach its audio (not in their library or a
- * playlist). `null` when Play works.
+ * by the archive worker, its download failed (`"unavailable"`, gh-805), or the listener cannot
+ * reach its audio (not in their library or a playlist). `null` when Play works.
  */
-export type PlayBlocked = null | "no-audio" | "processing" | "no-access";
+export type PlayBlocked = null | "no-audio" | "processing" | "unavailable" | "no-access";
+
+/** Blocks explained by a line the caller renders, not by this component. */
+function isCallerExplained(playBlocked: PlayBlocked) {
+  return playBlocked === "processing" || playBlocked === "unavailable";
+}
 
 type TrackDetailActionsProps = {
   track: { id: string; title: string };
@@ -32,8 +37,8 @@ type TrackDetailActionsProps = {
   /** Set when Play is disabled for a reason the listener should see. */
   playBlocked?: PlayBlocked;
   /**
-   * Id of the caller's line that explains a `"processing"` block; Play is described by it.
-   * This component renders no reason of its own for `"processing"`.
+   * Id of the caller's line that explains a `"processing"` or `"unavailable"` block; Play is
+   * described by it. This component renders no reason of its own for those two.
    */
   playBlockedDescriptionId?: string;
   canDownload: boolean;
@@ -162,7 +167,7 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
           onClick={onPlay}
           disabled={!hasAudio || isLoadingNext}
           aria-describedby={
-            playBlocked === "processing"
+            isCallerExplained(playBlocked ?? null)
               ? playBlockedDescriptionId
               : playBlocked
                 ? reasonId
@@ -235,7 +240,7 @@ export function TrackDetailActions(props: TrackDetailActionsProps) {
         </div>
       </div>
 
-      {playBlocked && playBlocked !== "processing" ? (
+      {playBlocked && !isCallerExplained(playBlocked) ? (
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 md:justify-start">
           <p id={reasonId} className="text-sm text-muted-foreground">
             {playBlocked === "no-access"

@@ -55,7 +55,10 @@ import {
   subscribeRestoredDialogs,
 } from "#app/features/curator/session-restore.ts";
 import { useOptionalPartyRoom } from "#app/features/party-room/party-room-provider.tsx";
-import { isAudioProcessing } from "#app/features/audio-archive/audio-processing.ts";
+import {
+  isAudioProcessing,
+  isAudioUnavailable,
+} from "#app/features/audio-archive/audio-processing.ts";
 
 interface TrackListItemData {
   id: string;
@@ -69,8 +72,8 @@ interface TrackListItemData {
   audioFiles?: Array<{ id: string; format: string | null; objectKey: string }>;
   /**
    * ArchiveJob state. Omitted (undefined) keeps the legacy rule: "Archiving" whenever no audio.
-   * Given, a `completed` job with no audio file hides the chip; any other state (none, failed,
-   * pending, processing) keeps it.
+   * Given, a `completed` job with no audio file hides the chip, a `failed` one shows "Audio
+   * unavailable" instead (gh-805), and any other state (none, pending, processing) keeps it.
    */
   archiveJob?: { status: string } | null;
   album?: { id: string; name: string } | null;
@@ -362,7 +365,17 @@ export const TrackListItem = memo(function TrackListItem({
 
   const hasAudioFiles = isPlayableTrack({ audioFiles: track.audioFiles, isDeleted });
   const hasNoAudioFile = (track.audioFiles?.length ?? 0) === 0;
-  const showArchiving = !isDeleted && hasNoAudioFile && track.archiveJob?.status !== "completed";
+  const showAudioUnavailable =
+    !isDeleted &&
+    isAudioUnavailable({
+      hasAudioFile: !hasNoAudioFile,
+      archiveJobStatus: track.archiveJob?.status,
+    });
+  const showArchiving =
+    !isDeleted &&
+    hasNoAudioFile &&
+    !showAudioUnavailable &&
+    track.archiveJob?.status !== "completed";
   const isDownloadInFlight = isAudioProcessing({
     hasAudioFile: !hasNoAudioFile,
     archiveJobStatus: track.archiveJob?.status,
@@ -629,6 +642,11 @@ export const TrackListItem = memo(function TrackListItem({
                     title={isDownloadInFlight ? "Audio is being downloaded" : undefined}
                   >
                     Archiving
+                  </span>
+                ) : null}
+                {showAudioUnavailable ? (
+                  <span className="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+                    Audio unavailable
                   </span>
                 ) : null}
                 {offlineStorageKind === "downloaded" ? (

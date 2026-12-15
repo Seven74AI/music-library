@@ -12,3 +12,18 @@ export function isAudioProcessing({
 }) {
   return !hasAudioFile && (archiveJobStatus === "pending" || archiveJobStatus === "processing");
 }
+
+/**
+ * A track's audio is "unavailable" (gh-805, PRD R15) when it has no TrackAudioFile and its
+ * ArchiveJob has `failed`. Never inferred from a missing file alone: no job, or a job still owed,
+ * is not unavailable.
+ */
+export function isAudioUnavailable({
+  hasAudioFile,
+  archiveJobStatus,
+}: {
+  hasAudioFile: boolean;
+  archiveJobStatus: string | null | undefined;
+}) {
+  return !hasAudioFile && archiveJobStatus === "failed";
+}
