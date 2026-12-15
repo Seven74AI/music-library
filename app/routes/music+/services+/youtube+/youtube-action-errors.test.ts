@@ -22,20 +22,33 @@ vi.mock("#app/utils/youtube-search.server", () => ({
 
 import { YOUTUBE_PLAYLIST_DETAIL_INTENTS } from "#app/types/youtube-intents.ts";
 import { confirmOrphanedMatches } from "#app/features/service-playlist/orphaned-match-confirm.server";
+import { requireUserId } from "#app/utils/auth.server";
+import { prisma } from "#app/utils/db.server.ts";
 import { searchYouTubeVideos } from "#app/utils/youtube-search.server";
+import { createUser } from "#tests/db-utils.ts";
 import { action as importAction } from "./import.tsx";
 import { action as playlistAction } from "./playlist.$id.tsx";
+
+// The search cache file outlives a test run, so each query is unique per run.
+const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+/** The import search is capped per user (gh-806), so it needs a real user row. */
+async function signInAsNewUser() {
+  const user = await prisma.user.create({ data: createUser() });
+  vi.mocked(requireUserId).mockResolvedValueOnce(user.id);
+}
 
 describe("YouTube route action error responses", () => {
   test("import action does not expose YouTube API key configuration text", async () => {
     consoleError.mockImplementation(() => {});
+    await signInAsNewUser();
     vi.mocked(searchYouTubeVideos).mockRejectedValue(
       new YouTubeAPIError("YouTube API key is not configured", YOUTUBE_ERROR_CODES.NO_API_KEY),
     );
 
     const formData = new FormData();
     formData.set("intent", "search");
-    formData.set("query", "test query");
+    formData.set("query", `test query ${runId}`);
 
     const request = new Request("http://localhost/music/services/youtube/import", {
       method: "POST",
@@ -62,13 +75,14 @@ describe("YouTube route action error responses", () => {
 
   test("import action maps unknown errors to the service import fallback", async () => {
     consoleError.mockImplementation(() => {});
+    await signInAsNewUser();
     vi.mocked(searchYouTubeVideos).mockRejectedValue(
       new Error("upstream socket hang up ECONNRESET"),
     );
 
     const formData = new FormData();
     formData.set("intent", "search");
-    formData.set("query", "test query");
+    formData.set("query", `test query ${runId}`);
 
     const request = new Request("http://localhost/music/services/youtube/import", {
       method: "POST",

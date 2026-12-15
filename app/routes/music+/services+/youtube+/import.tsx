@@ -12,6 +12,7 @@ import { Button } from "#app/components/ui/button";
 import { Card, CardContent } from "#app/components/ui/card";
 import { Icon } from "#app/components/ui/icon";
 import { Input } from "#app/components/ui/input";
+import { searchYouTubeCapped } from "#app/features/youtube-search/capped-youtube-search.server.ts";
 import {
   YOUTUBE_IMPORT_INTENTS,
   validateImportIntent,
@@ -25,8 +26,13 @@ import {
 } from "#app/utils/error-handlers.server";
 import { proxyClientActionToServer } from "#app/utils/server-proxy-client-action.ts";
 import { importTrackDirectly } from "#app/utils/service-import.server";
-import { searchYouTubeVideos } from "#app/utils/youtube-search.server";
 import { type Route } from "./+types/import.ts";
+
+const YOUTUBE_SEARCH_LIMIT_MESSAGE = "YouTube search limit reached, try later";
+
+function youtubeResultsUrl(query: string) {
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+}
 
 /**
  * Loader function for YouTube import page.
@@ -42,7 +48,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
  * Handles SEARCH and IMPORT intents.
  */
 export async function action({ request }: ActionFunctionArgs) {
-  await requireUserId(request);
+  const userId = await requireUserId(request);
   const formData = await request.formData();
   const intent = formData.get("intent");
 
@@ -67,8 +73,27 @@ export async function action({ request }: ActionFunctionArgs) {
           );
         }
 
-        const results = await searchYouTubeVideos(query.trim(), 10);
-        return data({ status: "success", results });
+        // Same daily cap, burst guard and 1 h cache as the search page (gh-806, R25).
+        const search = await searchYouTubeCapped({
+          userId,
+          query: query.trim(),
+          keepCatalogTracks: true,
+        });
+        switch (search.status) {
+          case "ok":
+            return data({ status: "success", results: search.results });
+          case "limit-reached":
+            return data({
+              status: "error",
+              message:
+                search.reason === "burst"
+                  ? `Too many YouTube searches. Try again in ${search.retryAfterSeconds} seconds.`
+                  : YOUTUBE_SEARCH_LIMIT_MESSAGE,
+              youtubeSearchUrl: youtubeResultsUrl(query.trim()),
+            });
+          case "unavailable":
+            return data({ status: "error", message: SERVICE_IMPORT_CLIENT_ERROR_MESSAGE });
+        }
       }
 
       case YOUTUBE_IMPORT_INTENTS.IMPORT: {
@@ -120,7 +145,16 @@ export default function YouTubeImportPage() {
     actionData?.status === "success" && "trackId" in actionData ? actionData : null;
   const importError = actionData?.status === "error" ? actionData : null;
 
-  const errorMessage = importError && "message" in importError ? importError.message : null;
+  const errorMessage =
+    importError && "message" in importError && typeof importError.message === "string"
+      ? importError.message
+      : null;
+  const youtubeSearchUrl =
+    importError &&
+    "youtubeSearchUrl" in importError &&
+    typeof importError.youtubeSearchUrl === "string"
+      ? importError.youtubeSearchUrl
+      : null;
 
   return (
     <div className="py-8">
@@ -192,6 +226,16 @@ export default function YouTubeImportPage() {
             <p className="text-sm text-destructive font-medium">Error</p>
           </div>
           <p className="text-sm text-destructive mt-1">{errorMessage}</p>
+          {youtubeSearchUrl && (
+            <a
+              href={youtubeSearchUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm underline mt-1 inline-block"
+            >
+              Search on YouTube instead
+            </a>
+          )}
         </div>
       )}
 
