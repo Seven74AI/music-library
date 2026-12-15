@@ -832,9 +832,13 @@ async function searchAndAddFirstVideo(options: { youtube?: YoutubeReply } = {}) 
 
 /** The title shows exactly once, as a catalog row outside the YouTube section. */
 async function expectOnlyInCatalog(title: string) {
-  await waitFor(() => expect(screen.getAllByText(title)).toHaveLength(1));
-  const section = screen.queryByRole("region", { name: "From YouTube" });
-  if (section) expect(within(section).queryByText(title)).not.toBeInTheDocument();
+  // One waitFor for both: until the catalog reply renders, the title is shown once but
+  // still as the YouTube row, so checking the section afterwards would race it.
+  await waitFor(() => {
+    expect(screen.getAllByText(title)).toHaveLength(1);
+    const section = screen.queryByRole("region", { name: "From YouTube" });
+    if (section) expect(within(section).queryByText(title)).not.toBeInTheDocument();
+  });
 }
 
 test("Refresh after an add re-runs the catalog search, so the added track shows once, in the catalog", async () => {
