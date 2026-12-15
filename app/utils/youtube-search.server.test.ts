@@ -61,4 +61,16 @@ describe("searchYouTubeVideos error logging", () => {
     expect(output).toContain("403");
     expect(output).not.toContain(leakedKey);
   });
+
+  test("maps a quota message of any capitalisation to YouTubeQuotaError in search and details", async () => {
+    const { YouTubeQuotaError } = await import("#app/utils/youtube-errors");
+    const { searchYouTubeVideos, getYouTubeVideoDetails } =
+      await import("./youtube-search.server.ts");
+
+    mockSearchList.mockRejectedValue(new Error("Daily Limit Exceeded: QUOTA"));
+    await expect(searchYouTubeVideos("test query")).rejects.toBeInstanceOf(YouTubeQuotaError);
+
+    mockVideosList.mockRejectedValue(new Error("Quota exceeded for this project"));
+    await expect(getYouTubeVideoDetails("dQw4w9WgXcQ")).rejects.toBeInstanceOf(YouTubeQuotaError);
+  });
 });
