@@ -10,7 +10,7 @@ import { type Route } from "./+types/track-audio-retry.ts";
  * POST /resources/track-audio-retry, form data `trackId`. Any signed-in listener who has the track
  * in their library (active, not deleted) may retry; nobody else, admins included (they have the
  * audio queue). Only a job `canListenerRetryArchiveJob` allows is reset; anything else (not
- * failed, last attempt inside the cooldown, last error AUTH/COOKIE_EXPIRED, downloads switched
+ * failed, a listener retry within the last hour, last error AUTH/COOKIE_EXPIRED, downloads switched
  * off) is 409.
  */
 export async function action({ request }: Route.ActionArgs) {

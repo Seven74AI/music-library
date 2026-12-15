@@ -122,7 +122,8 @@ describe("library.$trackId loader", () => {
     try {
       await prisma.archiveJob.update({
         where: { trackId: silent.id },
-        data: { status: "failed", lastAttemptAt: new Date(Date.now() - 2 * 60 * 60_000) },
+        // The worker's attempt was moments ago: Retry is still offered (no listener retry yet).
+        data: { status: "failed", lastAttemptAt: new Date() },
       });
       expect(await loadArchiveState()).toMatchObject({
         isInUserLibrary: false,
@@ -139,10 +140,10 @@ describe("library.$trackId loader", () => {
         audioUnavailable: true,
         audioRetryable: true,
       });
-      // Inside the retry cooldown the failure still shows, but a retry is not offered.
+      // Within an hour of a listener's retry the failure still shows, but a retry is not offered.
       await prisma.archiveJob.update({
         where: { trackId: silent.id },
-        data: { lastAttemptAt: new Date() },
+        data: { listenerRetryAt: new Date(Date.now() - 5 * 60_000) },
       });
       expect(await loadArchiveState()).toMatchObject({
         isInUserLibrary: true,

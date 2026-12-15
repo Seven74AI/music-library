@@ -677,6 +677,7 @@ model ArchiveJob {
   errorHistory   String    @default("[]") // JSON array of error objects
   lastAttemptAt  DateTime?
   nextAttemptAt  DateTime?
+  listenerRetryAt DateTime? // last listener retry from the track page (gh-805); starts the retry cooldown
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   trackId        String    @unique

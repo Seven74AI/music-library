@@ -6,20 +6,21 @@ import {
 
 vi.mock("./worker.server.ts", () => ({ scheduleQueueTick: vi.fn() }));
 
-test("a listener may retry only a failed job, with downloads on, after the cooldown, and never after an auth or cookie failure", () => {
+test("a listener may retry a failed job as soon as it fails, with downloads on, an hour after their last retry, and never after an auth or cookie failure", () => {
   const now = new Date("2026-12-15T12:00:00Z");
   const cooledDown = new Date(now.getTime() - LISTENER_RETRY_COOLDOWN_MS);
+  // Never retried by a listener: no cooldown, however recently the worker attempted it.
   const eligible = {
     status: "failed",
-    lastAttemptAt: cooledDown,
+    listenerRetryAt: null,
     errorHistory: JSON.stringify([{ category: "AUTH" }, { category: "VIDEO_UNAVAILABLE" }]),
     now,
     archiveEnabled: true,
   };
 
   expect(canListenerRetryArchiveJob(eligible)).toBe(true);
-  // Never attempted, empty or unparseable history: still eligible.
-  expect(canListenerRetryArchiveJob({ ...eligible, lastAttemptAt: null })).toBe(true);
+  // A listener retry an hour or more ago, empty or unparseable history: still eligible.
+  expect(canListenerRetryArchiveJob({ ...eligible, listenerRetryAt: cooledDown })).toBe(true);
   expect(canListenerRetryArchiveJob({ ...eligible, errorHistory: "[]" })).toBe(true);
   expect(canListenerRetryArchiveJob({ ...eligible, errorHistory: "not json" })).toBe(true);
 
@@ -29,7 +30,10 @@ test("a listener may retry only a failed job, with downloads on, after the coold
   }
   expect(canListenerRetryArchiveJob({ ...eligible, archiveEnabled: false })).toBe(false);
   expect(
-    canListenerRetryArchiveJob({ ...eligible, lastAttemptAt: new Date(cooledDown.getTime() + 1) }),
+    canListenerRetryArchiveJob({
+      ...eligible,
+      listenerRetryAt: new Date(cooledDown.getTime() + 1),
+    }),
   ).toBe(false);
   for (const category of ["AUTH", "COOKIE_EXPIRED"]) {
     expect(

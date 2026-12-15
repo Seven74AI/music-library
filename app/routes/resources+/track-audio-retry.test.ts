@@ -43,9 +43,16 @@ async function createTrack(
   jobStatus: string | null,
   {
     priority = false,
-    lastAttemptAt = TWO_HOURS_AGO(),
+    // By default the worker's last attempt was moments ago: the download has just failed.
+    lastAttemptAt = new Date(),
+    listenerRetryAt = null,
     errorHistory = '[{"category":"VIDEO_UNAVAILABLE"}]',
-  }: { priority?: boolean; lastAttemptAt?: Date | null; errorHistory?: string } = {},
+  }: {
+    priority?: boolean;
+    lastAttemptAt?: Date | null;
+    listenerRetryAt?: Date | null;
+    errorHistory?: string;
+  } = {},
 ) {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const service = await prisma.service.upsert({
@@ -69,6 +76,7 @@ async function createTrack(
         priority,
         retryCount: 5,
         lastAttemptAt,
+        listenerRetryAt,
         nextAttemptAt: new Date(Date.now() + 60_000),
         errorHistory,
       },
@@ -100,10 +108,11 @@ const job = (trackId: string) =>
       nextAttemptAt: true,
       errorHistory: true,
       priority: true,
+      listenerRetryAt: true,
     },
   });
 
-test("a listener retries a failed download of a track in their library once; the job is queued again without jumping the queue", async () => {
+test("a listener retries a download that has just failed, once; the job is queued again without jumping the queue", async () => {
   const { userId, cookie } = await createListener();
   const failed = await createTrack("failed");
   const prioritised = await createTrack("failed", { priority: true, lastAttemptAt: null });
@@ -123,6 +132,7 @@ test("a listener retries a failed download of a track in their library once; the
     nextAttemptAt: null,
     errorHistory: "[]",
     priority: false,
+    listenerRetryAt: expect.any(Date),
   });
   expect(mockScheduleQueueTick).toHaveBeenCalledTimes(1);
 
@@ -130,6 +140,20 @@ test("a listener retries a failed download of a track in their library once; the
   mockScheduleQueueTick.mockClear();
   expect((await call(cookie, failed.id)).status).toBe(409);
   expect(mockScheduleQueueTick).not.toHaveBeenCalled();
+
+  // The retried download fails again: no second listener retry within the hour, then one after.
+  await prisma.archiveJob.update({
+    where: { trackId: failed.id },
+    data: { status: "failed", lastAttemptAt: new Date(), errorHistory: '[{"category":"NETWORK"}]' },
+  });
+  expect((await call(cookie, failed.id)).status).toBe(409);
+  expect(await job(failed.id)).toMatchObject({ status: "failed" });
+  await prisma.archiveJob.update({
+    where: { trackId: failed.id },
+    data: { listenerRetryAt: TWO_HOURS_AGO() },
+  });
+  expect((await call(cookie, failed.id)).status).toBe(200);
+  expect(mockScheduleQueueTick).toHaveBeenCalledTimes(1);
 
   // Priority is kept as it was, never raised or cleared.
   expect((await call(cookie, prioritised.id)).status).toBe(200);
@@ -175,9 +199,12 @@ test("retry is refused unless the track is in the caller's active library and it
   expect(mockScheduleQueueTick).not.toHaveBeenCalled();
 });
 
-test("a failed download is not retried while its last attempt is recent, after an auth or cookie failure, or with downloads switched off", async () => {
+test("a failed download is not retried within an hour of a listener's retry, after an auth or cookie failure, or with downloads switched off", async () => {
   const { userId, cookie } = await createListener();
-  const recent = await createTrack("failed", { lastAttemptAt: new Date(Date.now() - 5 * 60_000) });
+  const recent = await createTrack("failed", {
+    lastAttemptAt: TWO_HOURS_AGO(),
+    listenerRetryAt: new Date(Date.now() - 5 * 60_000),
+  });
   const auth = await createTrack("failed", { errorHistory: '[{"category":"AUTH"}]' });
   const cookieExpired = await createTrack("failed", {
     errorHistory: '[{"category":"NETWORK"},{"category":"COOKIE_EXPIRED"}]',

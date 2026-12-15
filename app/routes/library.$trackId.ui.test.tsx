@@ -950,7 +950,7 @@ test("a failed download says Audio unavailable, with Retry only for a listener w
   expect(screen.queryByRole("button", { name: "Retry download" })).not.toBeInTheDocument();
   playlistOnly.unmount();
 
-  // In the library but a retry would be refused now (cooldown, cookie failure, downloads off):
+  // In the library but a retry would be refused now (listener retried within the hour, cookie failure, downloads off):
   // the line alone.
   const notRetryable = renderTrack(unavailableData({ audioRetryable: false }));
   expect(screen.getByRole("alert")).toHaveTextContent("Audio unavailable.");

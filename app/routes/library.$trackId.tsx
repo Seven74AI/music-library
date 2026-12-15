@@ -293,7 +293,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           sampleRate: true,
         },
       },
-      archiveJob: { select: { status: true, lastAttemptAt: true, errorHistory: true } },
+      archiveJob: { select: { status: true, listenerRetryAt: true, errorHistory: true } },
       userTracks: {
         where: { userId, isActive: true, deletedAt: null },
         select: { id: true, createdAt: true },
@@ -388,13 +388,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     audioProcessing: isAudioProcessing({ hasAudioFile: audioFiles.length > 0, archiveJobStatus }),
     // Before the access filter too: no audio file and the download failed (gh-805).
     audioUnavailable,
-    // Whether a listener retry would be accepted now (cooldown, not an auth/cookie failure,
+    // Whether a listener retry would be accepted now (no listener retry in the last hour, not an auth/cookie failure,
     // downloads on); the page hides Retry otherwise.
     audioRetryable:
       audioUnavailable &&
       canListenerRetryArchiveJob({
         status: archiveJobStatus,
-        lastAttemptAt: archiveJob?.lastAttemptAt,
+        listenerRetryAt: archiveJob?.listenerRetryAt,
         errorHistory: archiveJob?.errorHistory,
         now: new Date(),
         archiveEnabled: isAudioArchiveEnabled(),
@@ -1293,7 +1293,8 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
                   id={processingLineId}
                   trackId={track.id}
                   // OQ-5: only a listener who has the track in their library may retry, and only
-                  // while a retry would be accepted (cooldown, no auth failure, downloads on).
+                  // while a retry would be accepted (no listener retry in the last hour, no auth
+                  // failure, downloads on).
                   canRetry={Boolean(user) && isInUserLibrary && audioRetryable}
                 />
               ) : null}

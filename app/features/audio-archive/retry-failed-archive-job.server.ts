@@ -3,9 +3,11 @@ import { scheduleQueueTick } from "./worker.server.ts";
 import { ErrorCategory } from "./yt-dlp.server.ts";
 
 /**
- * How long after a failed download's last attempt a listener may retry it. Non-retriable errors
- * fail on the first attempt, so without this a listener could loop yt-dlp runs and admin
- * notifications by pressing Retry.
+ * How long after a listener's retry another listener retry is accepted. The clock is
+ * `ArchiveJob.listenerRetryAt`, set only by a listener retry, never the worker's `lastAttemptAt`:
+ * the first retry of a download that has just failed is always offered. Non-retriable errors fail
+ * on the first attempt, so without this a listener could loop yt-dlp runs and admin notifications
+ * by pressing Retry.
  */
 export const LISTENER_RETRY_COOLDOWN_MS = 60 * 60_000;
 
@@ -30,24 +32,25 @@ function lastErrorIsAuth(errorHistory: string): boolean {
  * Whether a listener may retry this ArchiveJob (gh-805, PRD R15). Only a `failed` job, only while
  * downloads are switched on, never when the last error is AUTH/COOKIE_EXPIRED (an admin's cookie
  * upload resets those, and a listener retry would invalidate every cookie and count toward pausing
- * the worker), and only once the last attempt is at least {@link LISTENER_RETRY_COOLDOWN_MS} old.
+ * the worker), and, once a listener has retried it, only {@link LISTENER_RETRY_COOLDOWN_MS} after
+ * that retry. A job no listener has retried can be retried as soon as it fails.
  */
 export function canListenerRetryArchiveJob({
   status,
-  lastAttemptAt,
+  listenerRetryAt,
   errorHistory,
   now,
   archiveEnabled,
 }: {
   status: string | null | undefined;
-  lastAttemptAt: Date | null | undefined;
+  listenerRetryAt: Date | null | undefined;
   errorHistory: string | null | undefined;
   now: Date;
   archiveEnabled: boolean;
 }): boolean {
   if (status !== "failed" || !archiveEnabled) return false;
   if (lastErrorIsAuth(errorHistory ?? "[]")) return false;
-  if (lastAttemptAt && now.getTime() - lastAttemptAt.getTime() < LISTENER_RETRY_COOLDOWN_MS) {
+  if (listenerRetryAt && now.getTime() - listenerRetryAt.getTime() < LISTENER_RETRY_COOLDOWN_MS) {
     return false;
   }
   return true;
@@ -60,14 +63,14 @@ export function isAudioArchiveEnabled(): boolean {
 /**
  * Put one track's failed ArchiveJob back in the queue (gh-805, PRD R15) and wake the worker, when
  * {@link canListenerRetryArchiveJob} allows it. The reset is one conditional write keyed on
- * `failed` and the cooldown, so a double click or two listeners retrying at once reset it once.
+ * `failed` and the cooldown, and stamps `listenerRetryAt` to start the next cooldown, so a double click or two listeners retrying at once reset it once.
  * `priority` is left as it was: a listener's retry does not jump the queue (the admin audio queue
  * keeps its own priority retry). Returns whether a job was reset.
  */
 export async function retryFailedArchiveJob(trackId: string, now = new Date()): Promise<boolean> {
   const job = await prisma.archiveJob.findUnique({
     where: { trackId },
-    select: { status: true, lastAttemptAt: true, errorHistory: true },
+    select: { status: true, listenerRetryAt: true, errorHistory: true },
   });
   if (
     !job ||
@@ -81,9 +84,15 @@ export async function retryFailedArchiveJob(trackId: string, now = new Date()): 
     where: {
       trackId,
       status: "failed",
-      OR: [{ lastAttemptAt: null }, { lastAttemptAt: { lte: cooledDownBefore } }],
+      OR: [{ listenerRetryAt: null }, { listenerRetryAt: { lte: cooledDownBefore } }],
     },
-    data: { status: "pending", retryCount: 0, nextAttemptAt: null, errorHistory: "[]" },
+    data: {
+      status: "pending",
+      retryCount: 0,
+      nextAttemptAt: null,
+      errorHistory: "[]",
+      listenerRetryAt: now,
+    },
   });
   if (count === 0) return false;
   scheduleQueueTick();
