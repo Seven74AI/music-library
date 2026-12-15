@@ -220,6 +220,13 @@ jobs:
             ffmpeg -loglevel error -i clip.wav -b:a 128k clip.mp3
             ffmpeg -loglevel error -i clip.wav clip.flac
           '
+          docker run --rm -v "$RUNNER_TEMP/clips:/clips:ro" music-library-base sh -c '
+            cp /clips/clip.mp3 /tmp/clip.tmp
+            for f in /clips/clip.mp3 /tmp/clip.tmp /clips/clip.flac; do
+              echo "== fpcalc $f"; fpcalc "$f"; echo "exit=$?"
+              echo "== fpcalc -ignore-errors $f"; fpcalc -ignore-errors "$f"; echo "exit=$?"
+            done
+          ' 2>&1 | sed -E "s/^(FINGERPRINT=.{20}).*/\1.../"
           docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/clips:/clips:ro" -w /repo \
             music-library-base node scripts/check-audio-fingerprint.ts /clips/clip.mp3 /clips/clip.flac
 
