@@ -5,7 +5,7 @@
  */
 
 import { type SEOHandle } from "#app/utils/seo.ts";
-import { Link, useSearchParams } from "react-router";
+import { Link, useFetcher, useSearchParams } from "react-router";
 import { GeneralErrorBoundary } from "#app/components/error-boundary";
 import { HealthScoreRing } from "#app/components/admin/health-score-ring.tsx";
 import { QualityMetricCard } from "#app/components/admin/quality-metric-card.tsx";
@@ -34,14 +34,17 @@ import {
 } from "#app/features/admin/database-quality.ts";
 import {
   calculateHealthScore,
+  DATABASE_QUALITY_CACHE_KEY,
   getDatabaseQualitySnapshot,
   type QualityMetrics,
   type MetadataIssues,
   type StorageStats,
 } from "#app/features/admin/database-quality.server.ts";
+import { cache } from "#app/utils/cache.server.ts";
 import { formatBytes } from "#app/utils/format-bytes.ts";
 import { ROLES } from "#app/utils/permissions.ts";
 import { requireUserWithRole } from "#app/utils/permissions.server.ts";
+import { proxyClientActionToServer } from "#app/utils/server-proxy-client-action.ts";
 import { type Route } from "./+types/database-quality.ts";
 
 export const handle: SEOHandle = {
@@ -106,6 +109,21 @@ export async function loader({ request }: Route.LoaderArgs): Promise<LoaderData>
     orphanedFilesCount,
     lastUpdated,
   };
+}
+
+export async function clientAction(args: Route.ClientActionArgs) {
+  return proxyClientActionToServer(args);
+}
+
+/**
+ * "Refresh Metrics": drop the cached snapshot so React Router's post-action
+ * revalidation re-runs the loader in place (no document reload, so playback
+ * and scroll position survive).
+ */
+export async function action({ request }: Route.ActionArgs) {
+  await requireUserWithRole(request, ROLES.admin);
+  await cache.delete(DATABASE_QUALITY_CACHE_KEY);
+  return { ok: true };
 }
 
 function OverviewTab({ loaderData }: { loaderData: LoaderData }) {
@@ -565,6 +583,8 @@ export default function DatabaseQualityRoute({ loaderData }: Route.ComponentProp
   const [searchParams] = useSearchParams();
   const activeTab = (searchParams.get("tab") || "overview") as Tab;
   const { overallScore, metrics, lastUpdated } = loaderData;
+  const refreshFetcher = useFetcher<typeof action>();
+  const isRefreshing = refreshFetcher.state !== "idle";
 
   const formatDate = (isoString: string) => {
     const date = new Date(isoString);
@@ -599,15 +619,18 @@ export default function DatabaseQualityRoute({ loaderData }: Route.ComponentProp
           <HealthScoreRing score={overallScore} size="lg" />
           <div className="text-center">
             <p className="text-muted-foreground text-sm">Last updated: {formatDate(lastUpdated)}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-2"
-              onClick={() => window.location.reload()}
-            >
-              <Icon name="arrow-path" className="mr-1" />
-              Refresh Metrics
-            </Button>
+            <refreshFetcher.Form method="post">
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                disabled={isRefreshing}
+              >
+                <Icon name="arrow-path" className={isRefreshing ? "mr-1 animate-spin" : "mr-1"} />
+                {isRefreshing ? "Refreshing…" : "Refresh Metrics"}
+              </Button>
+            </refreshFetcher.Form>
           </div>
         </CardContent>
       </Card>
@@ -665,7 +688,9 @@ export default function DatabaseQualityRoute({ loaderData }: Route.ComponentProp
       <div className="mb-4 flex flex-wrap gap-2">
         {TABS.map((tab) => (
           <Button key={tab} variant={activeTab === tab ? "default" : "outline"} size="sm" asChild>
-            <Link to={`?tab=${tab}`}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</Link>
+            <Link to={`?tab=${tab}`} preventScrollReset>
+              {tab.charAt(0).toUpperCase() + tab.slice(1)}
+            </Link>
           </Button>
         ))}
       </div>
