@@ -326,3 +326,44 @@ test("puts the search dock below recents and keeps it above an overlaying keyboa
     Reflect.deleteProperty(window, "visualViewport");
   }
 });
+
+test("at md and up lists recents newest first, opens at the top, and centers the empty state", async () => {
+  localStorage.setItem(
+    "music-library:recent-searches",
+    JSON.stringify(["newest", "middle", "oldest"]),
+  );
+  const listeners = new Set<() => void>();
+  const mql = {
+    matches: true,
+    media: "(min-width: 48rem)",
+    addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+    removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+  };
+  const original = window.matchMedia;
+  window.matchMedia = (() => mql) as unknown as typeof window.matchMedia;
+  try {
+    renderSearch("/search");
+    await screen.findByPlaceholderText(/what do you want to listen to/i);
+    const recents = screen.getByRole("list", { name: "Recent searches" });
+    const rows = () => Array.from(recents.querySelectorAll("li"), (li) => li.textContent?.trim());
+    expect(rows()).toEqual(["newest", "middle", "oldest"]);
+    const body = overlay().querySelector(".overflow-y-auto");
+    expect(body?.scrollTop).toBe(0);
+
+    // Dropping below md flips to oldest first so the newest sits by the dock.
+    act(() => {
+      mql.matches = false;
+      for (const fn of listeners) fn();
+    });
+    expect(screen.getByRole("list", { name: "Recent searches, newest last" })).toBe(recents);
+    expect(rows()).toEqual(["oldest", "middle", "newest"]);
+
+    for (const q of ["oldest", "middle", "newest"]) {
+      fireEvent.click(screen.getByRole("button", { name: `Remove "${q}" from recent searches` }));
+    }
+    const empty = screen.getByText(/search for tracks, albums, artists/i).parentElement;
+    expect(empty).toHaveClass("flex-1", "justify-center", "items-center");
+  } finally {
+    window.matchMedia = original;
+  }
+});

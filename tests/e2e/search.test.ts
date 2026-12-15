@@ -128,6 +128,34 @@ test.describe("Global Search", () => {
     expect(row.y + row.height).toBeLessThanOrEqual(dockTop.y);
   });
 
+  test("desktop lists recent searches newest first from the top", async ({
+    page,
+    loginAsAdmin,
+  }) => {
+    await loginAsAdmin();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // Taller than the body, so a scroll-to-end would hide the heading.
+    const recents = Array.from({ length: 20 }, (_, i) => `recent query ${i + 1}`);
+    await page.addInitScript((value) => {
+      localStorage.setItem("music-library:recent-searches", value);
+    }, JSON.stringify(recents));
+    await page.goto("/search");
+    await dismissOverlays(page);
+
+    const list = page.getByRole("list", { name: "Recent searches", exact: true });
+    await expect(list.getByRole("listitem").first()).toContainText(recents[0]!);
+    await expect(page.getByRole("heading", { name: "Recent" })).toBeInViewport();
+    const body = page.getByTestId("search-overlay").locator(".overflow-y-auto").first();
+    expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    expect(await body.evaluate((el) => el.scrollTop)).toBe(0);
+
+    // Crossing below md flips the order live, not just on first paint.
+    await page.setViewportSize({ width: 375, height: 667 });
+    await expect(
+      page.getByRole("list", { name: "Recent searches, newest last" }).getByRole("listitem").last(),
+    ).toContainText(recents[0]!);
+  });
+
   test("search API endpoint returns results", async ({ page, loginAsAdmin }) => {
     await loginAsAdmin();
 

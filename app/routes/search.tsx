@@ -94,6 +94,23 @@ const KEYBOARD_GAP_PX = 150;
  * layout viewport (`interactive-widget=resizes-content`), so the gap stays small and this
  * returns null.
  */
+/** Tailwind's `md` breakpoint: at and above it the input sits above the body. */
+const MD_QUERY = "(min-width: 48rem)";
+
+/** Tracks the `md` breakpoint live, not just on first paint. False when matchMedia is missing. */
+function useIsMdUp() {
+  const [isMdUp, setIsMdUp] = useState(false);
+  useLayoutEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia(MD_QUERY);
+    const update = () => setIsMdUp(mql.matches);
+    update();
+    mql.addEventListener("change", update);
+    return () => mql.removeEventListener("change", update);
+  }, []);
+  return isMdUp;
+}
+
 function useKeyboardViewport() {
   const [box, setBox] = useState<{ top: number; height: number } | null>(null);
   useEffect(() => {
@@ -258,6 +275,7 @@ export default function SearchPage() {
   const roomOpen = party?.room?.status === "open";
   const roomBarVisible = listenerRoomBarVisible(party?.room ?? null);
   const keyboardBox = useKeyboardViewport();
+  const isMdUp = useIsMdUp();
 
   // Handle input changes
   const handleInputChange = (value: string) => {
@@ -326,18 +344,20 @@ export default function SearchPage() {
 
   const showRecentSearches = !query.trim() && !isLoading;
   const showResults = query.trim().length > 0;
-  // Oldest first so the newest sits nearest the bottom dock and DOM order equals visual order.
-  const recentOldestFirst = [...recentSearches].reverse();
+  // The newest recent sits nearest the input. Below md the input is under the list, so show
+  // oldest first (DOM order equals visual order); at md and up keep storage order (newest first).
+  const recentsInOrder = isMdUp ? recentSearches : [...recentSearches].reverse();
 
-  // Recent is bottom-aligned: when it overflows, open scrolled to the newest (nearest the dock).
+  // Below md Recent is bottom-aligned: when it overflows, open scrolled to the newest (nearest
+  // the dock). At md and up open at the top so the "Recent" heading and newest row show.
   const bodyRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (!body || !showRecentSearches || recentSearches.length === 0) return;
-    body.scrollTop = body.scrollHeight;
+    body.scrollTop = isMdUp ? 0 : body.scrollHeight;
     // keyboardBox: an overlaying keyboard shrinks the body, so scroll to the newest again.
     // eslint-disable-next-line react/exhaustive-effect-dependencies
-  }, [showRecentSearches, recentSearches, keyboardBox]);
+  }, [showRecentSearches, recentSearches, keyboardBox, isMdUp]);
 
   const overlayStyle: React.CSSProperties | undefined = keyboardBox
     ? { top: keyboardBox.top, height: keyboardBox.height, bottom: "auto" }
@@ -377,8 +397,11 @@ export default function SearchPage() {
             {showRecentSearches && recentSearches.length > 0 && (
               <div className="mt-auto md:mt-0">
                 <h2 className="heading-section mb-3">Recent</h2>
-                <ul aria-label="Recent searches, newest last" className="space-y-1">
-                  {recentOldestFirst.map((q) => (
+                <ul
+                  aria-label={isMdUp ? "Recent searches" : "Recent searches, newest last"}
+                  className="space-y-1"
+                >
+                  {recentsInOrder.map((q) => (
                     <li
                       key={q}
                       className="flex min-h-12 items-center gap-3 rounded-lg pl-3 hover:bg-muted/50"
@@ -410,7 +433,7 @@ export default function SearchPage() {
 
             {/* Empty state when no query and no recent searches */}
             {showRecentSearches && recentSearches.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
+              <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">
                 <Icon name="magnifying-glass" className="mb-4 h-16 w-16 text-muted-foreground/30" />
                 <p className="text-lg text-muted-foreground">
                   Search for tracks, albums, artists, and playlists
