@@ -13,6 +13,18 @@ async function waitForPlayerBar(page: import("@playwright/test").Page) {
   return bar.first();
 }
 
+function uniqueWord(prefix: string) {
+  return `${prefix}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function searchFor(page: import("@playwright/test").Page, query: string) {
+  await page.goto("/search");
+  await dismissOverlays(page);
+  const searchInput = page.getByPlaceholder(/what do you want to listen to/i);
+  await searchInput.fill(query);
+  return searchInput;
+}
+
 test.describe("Global Search", () => {
   test("can navigate to search page", { tag: "@smoke" }, async ({ page, loginAsAdmin }) => {
     await loginAsAdmin();
@@ -171,4 +183,122 @@ test.describe("Global Search", () => {
     await expect(page.getByRole("heading", { name: /Tracks/i })).toBeVisible();
     await expect(page.getByText("Artist Nav Track")).toBeVisible();
   });
+
+  test("search list keeps scrolling after a listener opens and closes track details", async ({
+    page,
+    login,
+    insertNewTrack,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const user = await login();
+    const word = uniqueWord("Scrollcheck");
+    for (let i = 0; i < 20; i++) {
+      await insertNewTrack({ title: `${word} Track ${i}` }, user.id);
+    }
+
+    const searchInput = await searchFor(page, word);
+    const rows = page.getByRole("listitem", { name: new RegExp(`${word} Track`) });
+    await expect(rows.first()).toBeVisible({ timeout: 10000 });
+    await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(15);
+
+    const scroller = page
+      .getByRole("list")
+      .first()
+      .locator("xpath=ancestor::div[contains(@class, 'overflow-y-auto')][1]");
+    await expect
+      .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight))
+      .toBeGreaterThan(200);
+    // A modal dialog aria-hides the page, so keep a handle instead of a role locator.
+    const scrollerHandle = await scroller.elementHandle();
+    if (!scrollerHandle) throw new Error("search scroll container not found");
+    const scrollTop = () => scrollerHandle.evaluate((el) => el.scrollTop);
+    expect(await scrollTop()).toBe(0);
+
+    const moreActions = rows.first().getByRole("button", { name: "More actions" });
+    await moreActions.click();
+    await page.getByRole("menuitem", { name: "View track details" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Track Information")).toBeVisible();
+    expect(await scrollTop()).toBe(0);
+    await expect(searchInput).toHaveValue(word);
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("player-desktop-bar")).toHaveCount(0);
+
+    // Keyboard: focus returns to the row's menu button inside the list, and the
+    // dialog's scroll lock lets go once its close animation ends.
+    await expect(moreActions).toBeFocused();
+    await expect(async () => {
+      await page.keyboard.press("PageDown");
+      expect(await scrollTop()).toBeGreaterThan(0);
+    }).toPass({ timeout: 5000 });
+
+    // Wheel over the list: once the keyboard scroll settles, wheel back up.
+    let settled = -1;
+    await expect
+      .poll(async () => {
+        const previous = settled;
+        settled = await scrollTop();
+        return settled === previous;
+      })
+      .toBe(true);
+    await page.mouse.move(640, 500);
+    await expect(async () => {
+      await page.mouse.wheel(0, -300);
+      expect(await scrollTop()).toBeLessThan(settled);
+    }).toPass({ timeout: 5000 });
+    await expect(searchInput).toHaveValue(word);
+  });
+
+  for (const viewport of [
+    { name: "desktop", width: 1280, height: 800 },
+    { name: "phone", width: 390, height: 844 },
+  ]) {
+    test(`curator opens the metadata editor from a search row on ${viewport.name}`, async ({
+      page,
+      login,
+      insertNewTrack,
+    }) => {
+      test.setTimeout(45_000);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      const user = await login({ roles: ["curator", "user"] });
+      const word = uniqueWord("Curatorsearch");
+      const track = await insertNewTrack({ title: `${word} Track` }, user.id);
+
+      await searchFor(page, word);
+      const row = page.getByRole("listitem", { name: new RegExp(`${word} Track`) });
+      await expect(row).toBeVisible({ timeout: 10000 });
+
+      const detailsResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes("/resources/track-details") &&
+          response.url().includes(track.id) &&
+          response.ok(),
+      );
+      if (viewport.name === "phone") {
+        // useIsMobile starts false: wait until the row switches to the mobile sheet.
+        await expect(async () => {
+          await row.getByRole("button", { name: "More actions" }).click();
+          await expect(page.getByRole("button", { name: "View track details" })).toBeVisible({
+            timeout: 1500,
+          });
+        }).toPass({ timeout: 10000 });
+        await page.getByRole("button", { name: "View track details" }).click();
+      } else {
+        await row.getByRole("button", { name: "More actions" }).click();
+        await page.getByRole("menuitem", { name: "View track details" }).click();
+      }
+      await detailsResponse;
+
+      const dialog = page.getByRole("dialog");
+      for (const tab of ["Basic", "Extended", "History", "Notes"]) {
+        await expect(dialog.getByRole("tab", { name: tab })).toBeVisible();
+      }
+      await expect(page.getByText("Track Information")).toHaveCount(0);
+      await expect(page.getByTestId("player-desktop-bar")).toHaveCount(0);
+      await expect(page.getByTestId("player-mini-bar")).toHaveCount(0);
+    });
+  }
 });

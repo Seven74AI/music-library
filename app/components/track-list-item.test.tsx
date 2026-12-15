@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { type ComponentProps, type ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { publishRestoredDialogs } from "#app/features/curator/session-restore.ts";
 import { type FullTrack } from "#app/types/frontend/shared";
 import { TrackListItem } from "./track-list-item";
 
@@ -130,6 +131,7 @@ vi.mock("./track-details-dialog", () => ({
     trackId,
     open,
     initialTab,
+    onOpenChange,
   }: {
     trackId: string;
     open: boolean;
@@ -140,8 +142,11 @@ vi.mock("./track-details-dialog", () => ({
       initialTab === "notes" ? (
         <div role="dialog" aria-label={`Notes for ${trackId} on ${initialTab}`} />
       ) : (
-        <div role="dialog" aria-label="Curator track details">
+        <div role="dialog" aria-label="Track details dialog">
           <span>editor for {trackId}</span>
+          <button type="button" onClick={() => onOpenChange(false)}>
+            Close details
+          </button>
           <div role="tablist">
             <button type="button" role="tab">
               Basic
@@ -683,78 +688,74 @@ test("clicking the notes badge opens track notes without starting playback", asy
   expect(mockPlayTrack).not.toHaveBeenCalled();
 });
 
-test("non-curator desktop row menu keeps the read-only track details view", async () => {
+test("listener opens TrackDetailsDialog from the desktop menu and the mobile sheet without playing", async () => {
   const user = userEvent.setup();
+  userState.current = userWithRole("user");
 
-  renderTrackListItem({ track: playableTrack });
-
-  await user.click(screen.getByRole("button", { name: "More actions" }));
-
-  // Radix dialog focus scope recurses in jsdom when opened from a dropdown.
-  const originalFocus = HTMLElement.prototype.focus;
-  HTMLElement.prototype.focus = () => {};
-  try {
-    await user.click(screen.getByRole("menuitem", { name: "View track details" }));
-
-    expect(screen.getByText("Track Information")).toBeDefined();
-    expect(screen.getByText("Artist: Test Artist")).toBeDefined();
-    expect(screen.getByText(/Duration:/)).toBeDefined();
-    expect(screen.queryByText(/^Added:/)).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Basic" })).toBeNull();
-    expect(screen.queryByRole("dialog", { name: "Curator track details" })).toBeNull();
-    expect(mockPlayTrack).not.toHaveBeenCalled();
-  } finally {
-    HTMLElement.prototype.focus = originalFocus;
-  }
-});
-
-test("non-curator mobile row menu keeps the read-only track details sheet", async () => {
-  mockIsMobile = true;
-  const user = userEvent.setup();
-
-  renderTrackListItem({ track: playableTrack, isCurator: false });
-
-  await user.click(screen.getByRole("button", { name: "More actions" }));
-  await user.click(screen.getByRole("button", { name: "View track details" }));
-
-  expect(screen.getByText("Track Information")).toBeDefined();
-  expect(screen.getByText("Artist: Test Artist")).toBeDefined();
-  expect(screen.queryByRole("tab", { name: "Basic" })).toBeNull();
-  expect(screen.queryByRole("dialog", { name: "Curator track details" })).toBeNull();
-  expect(mockPlayTrack).not.toHaveBeenCalled();
-});
-
-test("curator desktop row menu opens TrackDetailsDialog without playing", async () => {
-  const user = userEvent.setup();
-
-  renderTrackListItem({ track: playableTrack, isCurator: true });
-
+  const desktop = renderTrackListItem({ track: playableTrack });
   await user.click(screen.getByRole("button", { name: "More actions" }));
   await user.click(screen.getByRole("menuitem", { name: "View track details" }));
 
-  expect(screen.getByRole("dialog", { name: "Curator track details" })).toBeDefined();
+  expect(await screen.findByRole("dialog", { name: "Track details dialog" })).toBeDefined();
   expect(screen.getByText("editor for track-1")).toBeDefined();
-  expect(screen.getByRole("tab", { name: "Basic" })).toBeDefined();
-  expect(screen.getByRole("tab", { name: "Extended" })).toBeDefined();
-  expect(screen.getByRole("tab", { name: "History" })).toBeDefined();
-  expect(screen.getByRole("tab", { name: "Notes" })).toBeDefined();
+  // The removed inline read-only panel rendered its own "Track Information" block.
   expect(screen.queryByText("Track Information")).toBeNull();
+  expect(screen.queryByText("Artist: Test Artist")).toBeNull();
   expect(mockPlayTrack).not.toHaveBeenCalled();
 
-  await user.click(screen.getByRole("tab", { name: "Extended" }));
+  // Closing hands focus back to the row's menu button, not <body>.
+  await user.click(screen.getByRole("button", { name: "Close details" }));
+  expect(screen.queryByRole("dialog", { name: "Track details dialog" })).toBeNull();
+  await waitFor(() => {
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions" }));
+  });
+  desktop.unmount();
+
+  mockIsMobile = true;
+  renderTrackListItem({ track: playableTrack });
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  await user.click(screen.getByRole("button", { name: "View track details" }));
+
+  expect(await screen.findByRole("dialog", { name: "Track details dialog" })).toBeDefined();
+  expect(screen.queryByText("Track Information")).toBeNull();
   expect(mockPlayTrack).not.toHaveBeenCalled();
 });
+
+for (const role of ["curator", "admin"]) {
+  test(`${role} desktop row menu opens TrackDetailsDialog without playing`, async () => {
+    const user = userEvent.setup();
+    userState.current = userWithRole(role);
+
+    renderTrackListItem({ track: playableTrack });
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "View track details" }));
+
+    expect(await screen.findByRole("dialog", { name: "Track details dialog" })).toBeDefined();
+    expect(screen.getByText("editor for track-1")).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Basic" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Extended" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "History" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Notes" })).toBeDefined();
+    expect(screen.queryByText("Track Information")).toBeNull();
+    expect(mockPlayTrack).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("tab", { name: "Extended" }));
+    expect(mockPlayTrack).not.toHaveBeenCalled();
+  });
+}
 
 test("curator mobile row menu opens TrackDetailsDialog without playing", async () => {
   mockIsMobile = true;
   const user = userEvent.setup();
+  userState.current = userWithRole("curator");
 
-  renderTrackListItem({ track: playableTrack, isCurator: true });
+  renderTrackListItem({ track: playableTrack });
 
   await user.click(screen.getByRole("button", { name: "More actions" }));
   await user.click(screen.getByRole("button", { name: "View track details" }));
 
-  expect(screen.getByRole("dialog", { name: "Curator track details" })).toBeDefined();
+  expect(await screen.findByRole("dialog", { name: "Track details dialog" })).toBeDefined();
   expect(screen.getByText("editor for track-1")).toBeDefined();
   expect(screen.getByRole("tab", { name: "Basic" })).toBeDefined();
   expect(screen.getByRole("tab", { name: "Extended" })).toBeDefined();
@@ -765,6 +766,23 @@ test("curator mobile row menu opens TrackDetailsDialog without playing", async (
 
   await user.click(screen.getByRole("tab", { name: "Notes" }));
   expect(mockPlayTrack).not.toHaveBeenCalled();
+});
+
+test("a restored track-edit dialog reopens only for a curator", () => {
+  const restored = [{ dialogType: "track-edit" as const, entityId: "track-1", tab: "history" }];
+
+  userState.current = userWithRole("user");
+  publishRestoredDialogs(restored);
+  const listener = renderTrackListItem({ track: playableTrack });
+  expect(screen.queryByRole("dialog", { name: "Track details dialog" })).toBeNull();
+  listener.unmount();
+
+  userState.current = userWithRole("curator");
+  publishRestoredDialogs(restored);
+  renderTrackListItem({ track: playableTrack });
+  expect(screen.getByRole("dialog", { name: "Track details dialog" })).toBeDefined();
+  expect(mockPlayTrack).not.toHaveBeenCalled();
+  publishRestoredDialogs([]);
 });
 
 test("mobile actions sheet is one bottom sheet that swaps to the playlist list", async () => {

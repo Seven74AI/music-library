@@ -342,7 +342,7 @@ test.describe("Music Library", () => {
     await expect(page.getByTestId("player-mini-bar")).toHaveCount(0);
   });
 
-  test("non-curator library row keeps the read-only track details view", async ({
+  test("non-curator library row opens the same read-only track details panel as the player", async ({
     page,
     login,
     insertNewTrack,
@@ -350,7 +350,7 @@ test.describe("Music Library", () => {
     test.setTimeout(45_000);
     await page.setViewportSize({ width: 1280, height: 800 });
     const user = await login();
-    await insertNewTrack({ title: "Read Only Details Track" }, user.id);
+    const track = await insertNewTrack({ title: "Read Only Details Track" }, user.id);
 
     await page.goto("/library");
     await page.waitForLoadState("domcontentloaded");
@@ -359,21 +359,22 @@ test.describe("Music Library", () => {
     });
     await dismissOverlays(page);
 
-    let requestedDetails = false;
-    page.on("request", (request) => {
-      if (request.url().includes("/resources/track-details")) requestedDetails = true;
-    });
-
+    const detailsResponse = page.waitForResponse(
+      (response) =>
+        response.url().includes("/resources/track-details") &&
+        response.url().includes(track.id) &&
+        response.ok(),
+    );
     await page.getByRole("button", { name: "More actions" }).first().click();
     await page.getByRole("menuitem", { name: "View track details" }).click();
+    await detailsResponse;
 
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("Track Information")).toBeVisible();
     await expect(dialog.getByText(/Artist: Test Artist/)).toBeVisible();
-    await expect(dialog.getByText(/Duration:/)).toBeVisible();
-    await expect(dialog.getByText(/Added:/)).toHaveCount(0);
+    await expect(dialog.getByText(/Added:/)).toBeVisible();
     await expect(dialog.getByRole("tab", { name: "Basic" })).toHaveCount(0);
-    expect(requestedDetails).toBe(false);
+    await expect(page.getByTestId("player-desktop-bar")).toHaveCount(0);
   });
 
   test("playing from library shows upcoming tracks in the queue sheet", async ({

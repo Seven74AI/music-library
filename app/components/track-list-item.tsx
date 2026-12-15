@@ -18,13 +18,6 @@ import { TrackThumbnail } from "#app/components/track-thumbnail";
 import { Button } from "#app/components/ui/button";
 import { Checkbox } from "#app/components/ui/checkbox";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "#app/components/ui/dialog.tsx";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -35,7 +28,6 @@ import {
 } from "#app/components/ui/dropdown-menu.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 import { BottomSheet, SHEET_CLOSE_MS } from "#app/components/ui/bottom-sheet.tsx";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "#app/components/ui/sheet.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#app/components/ui/tooltip";
 import { toast } from "#app/components/ui/use-toast.ts";
 import {
@@ -46,7 +38,6 @@ import { useTrackAudioFileDownload } from "#app/hooks/use-track-audio-file-downl
 import { type DiscoverSortOption } from "#app/utils/discover.ts";
 import { formatDuration } from "#app/utils/format-duration.ts";
 import { isPlayableTrack } from "#app/utils/playable-track";
-import { formatServiceDateAdded } from "#app/utils/service-date.ts";
 import { type TrackPopularityStats } from "#app/utils/discover.ts";
 import { formatPopularityStats } from "#app/utils/popularity-format.ts";
 import { useIsMobile } from "#app/utils/use-mobile.ts";
@@ -151,12 +142,6 @@ interface TrackListItemProps {
   /** Curator notes on this track. The badge stays hidden when this is 0. */
   curatorNotesCount?: number;
   /**
-   * When true, "View track details" opens the curator metadata editor
-   * (`TrackDetailsDialog`) instead of the read-only details view.
-   * Library passes this for curators and admins.
-   */
-  isCurator?: boolean;
-  /**
    * ARIA role for the row root. Defaults to "listitem" (list consumers).
    * Pass "presentation" when an ancestor already provides list-item
    * semantics — e.g. a real `<li>` wrapper or a sortable item that carries
@@ -179,6 +164,8 @@ interface TrackListItemProps {
  * - Add to playlist functionality with duplicate detection
  * - External link actions
  * - Report Issue for any signed-in user
+ * - "View track details" opens `TrackDetailsDialog` for everyone: the server
+ *   decides between the curator metadata editor and the read-only panel
  *
  * @param track - Track data including title, artist, duration, etc.
  * @param userTrack - User-specific track data (creation date, etc.)
@@ -226,7 +213,6 @@ export const TrackListItem = memo(function TrackListItem({
   isSelected = false,
   onToggleSelection,
   curatorNotesCount = 0,
-  isCurator = false,
   listRole = "listitem",
 }: TrackListItemProps) {
   const [isHovered, setIsHovered] = useState(false);
@@ -234,7 +220,6 @@ export const TrackListItem = memo(function TrackListItem({
   // One bottom sheet hosts both views: the actions list and the playlist picker.
   const [sheetView, setSheetView] = useState<"actions" | "playlists">("actions");
   const sheetOpenerRef = useRef<HTMLElement | null>(null);
-  const [isDetailsSheetOpen, setIsDetailsSheetOpen] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [isFlagDialogOpen, setIsFlagDialogOpen] = useState(false);
   const [addedToLibrary, setAddedToLibrary] = useState(false);
@@ -291,11 +276,6 @@ export const TrackListItem = memo(function TrackListItem({
     setIsActionsSheetOpen(false);
   }, []);
 
-  const handleOpenDetailsSheet = useCallback(() => {
-    setIsActionsSheetOpen(false);
-    setIsDetailsSheetOpen(true);
-  }, []);
-
   const handleOpenReportDialog = useCallback(() => {
     setIsActionsSheetOpen(false);
     // Opening a dialog in the same turn as a menu or sheet close loops Radix
@@ -315,9 +295,45 @@ export const TrackListItem = memo(function TrackListItem({
     window.setTimeout(() => setIsFlagDialogOpen(true), 0);
   }, []);
 
+  // Open the details dialog only once the menu or sheet has closed. On desktop
+  // the dropdown's onCloseAutoFocus opens it after focus is back on the row's
+  // More actions button, so closing the dialog returns focus there (a dialog
+  // opened while the menu is still mounted returns focus to a removed item and
+  // the list stops answering the keyboard). On mobile, wait for the sheet's
+  // close animation so its overlay does not cover the dialog.
+  const openDetailsOnMenuCloseRef = useRef(false);
+  const moreActionsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const detailsReturnFocusRef = useRef<HTMLElement | null>(null);
   const handleOpenTrackEditor = useCallback(() => {
+    if (!isMobile) {
+      detailsReturnFocusRef.current = moreActionsTriggerRef.current;
+      openDetailsOnMenuCloseRef.current = true;
+      return;
+    }
+    detailsReturnFocusRef.current = sheetOpenerRef.current;
     setIsActionsSheetOpen(false);
+    window.setTimeout(() => {
+      setIsEditorOpen(true);
+    }, SHEET_CLOSE_MS);
+  }, [isMobile]);
+
+  const handleMoreActionsMenuCloseAutoFocus = useCallback(() => {
+    if (!openDetailsOnMenuCloseRef.current) return;
+    openDetailsOnMenuCloseRef.current = false;
     setIsEditorOpen(true);
+  }, []);
+
+  // TrackDetailsDialog is controlled and has no Radix trigger, so on close Radix
+  // leaves focus on <body>. Put it back on the button that opened it, without
+  // scrolling, so the list keeps answering the keyboard where the user left it.
+  const handleEditorOpenChange = useCallback((open: boolean) => {
+    setIsEditorOpen(open);
+    if (open) return;
+    const returnTarget = detailsReturnFocusRef.current;
+    detailsReturnFocusRef.current = null;
+    window.setTimeout(() => {
+      if (returnTarget?.isConnected) returnTarget.focus({ preventScroll: true });
+    }, 0);
   }, []);
 
   const openPasteMetadata = useCallback(() => {
@@ -326,14 +342,14 @@ export const TrackListItem = memo(function TrackListItem({
   }, [clipboard, isMobile]);
 
   useEffect(() => {
-    if (!isCurator || !restoredTrackDialog) return;
+    if (!canFlagForReview || !restoredTrackDialog) return;
     setEditorRestore({
       tab: restoredTrackDialog.tab,
       unsavedChanges: restoredTrackDialog.unsavedChanges,
     });
     setIsEditorOpen(true);
     clearRestoredTrackDialog(track.id);
-  }, [isCurator, restoredTrackDialog, track.id]);
+  }, [canFlagForReview, restoredTrackDialog, track.id]);
 
   const hasAudioFiles = isPlayableTrack({ audioFiles: track.audioFiles, isDeleted });
   const showArchiving = !isDeleted && (track.audioFiles?.length ?? 0) === 0;
@@ -500,12 +516,6 @@ export const TrackListItem = memo(function TrackListItem({
   const rowClassName = isCompact
     ? "group flex items-center gap-3 rounded-lg px-1 py-2.5 sm:px-3 hover:bg-muted/50 transition-colors min-h-14"
     : "group flex items-center gap-3 px-1 py-2 sm:gap-4 sm:px-4 rounded-md hover:bg-muted/50 transition-colors min-h-20";
-
-  const serviceDateAdded = formatServiceDateAdded({
-    releaseDate: track.releaseDate,
-    originalDate: track.originalDate,
-    createdAt: track.createdAt ?? null,
-  });
 
   return (
     <>
@@ -757,7 +767,13 @@ export const TrackListItem = memo(function TrackListItem({
             /* Desktop: Dropdown Menu */
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label="More actions">
+                <Button
+                  ref={moreActionsTriggerRef}
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 w-8 p-0"
+                  aria-label="More actions"
+                >
                   <Icon name="dots-horizontal" className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -765,83 +781,17 @@ export const TrackListItem = memo(function TrackListItem({
                 align="end"
                 onPointerDown={handleMenuPointerDown}
                 onClick={handleMenuClick}
+                onCloseAutoFocus={handleMoreActionsMenuCloseAutoFocus}
               >
-                {isCurator ? (
-                  <DropdownMenuItem
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      handleOpenTrackEditor();
-                    }}
-                  >
-                    <Icon name="eye-open" className="h-4 w-4 mr-2" />
-                    View track details
-                  </DropdownMenuItem>
-                ) : (
-                  <Dialog>
-                    <DialogTrigger asChild>
-                      <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
-                        <Icon name="eye-open" className="h-4 w-4 mr-2" />
-                        View track details
-                      </DropdownMenuItem>
-                    </DialogTrigger>
-                    <DialogContent className="max-w-md">
-                      <DialogHeader>
-                        <DialogTitle className="text-left">
-                          <div className="flex items-center gap-3">
-                            <TrackThumbnail
-                              title={track.title}
-                              artist={track.artist.name}
-                              coverImage={track.coverImage}
-                              thumbnailUrl={track.thumbnailUrl}
-                              alt={track.title}
-                              size="md"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="font-medium text-sm truncate" title={track.title}>
-                                {track.title}
-                              </div>
-                              <div
-                                className="text-xs text-muted-foreground truncate"
-                                title={track.artist.name}
-                              >
-                                {track.artist.name}
-                              </div>
-                            </div>
-                          </div>
-                        </DialogTitle>
-                      </DialogHeader>
-                      <div className="mt-6 space-y-4">
-                        <div className="space-y-2">
-                          <div className="text-sm font-medium">Track Information</div>
-                          <div className="text-sm text-muted-foreground space-y-1">
-                            <div>Artist: {track.artist.name}</div>
-                            <div>Duration: {formatDuration(track.duration)}</div>
-                            {track.album?.name ? <div>Album: {track.album.name}</div> : null}
-                            {track.service?.displayName && (
-                              <div>Source: {track.service.displayName}</div>
-                            )}
-                            {serviceDateAdded && <div>Date added: {serviceDateAdded}</div>}
-                          </div>
-                        </div>
-                        {track.serviceUrl && (
-                          <div className="flex gap-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                track.serviceUrl && window.open(track.serviceUrl, "_blank")
-                              }
-                              className="flex-1"
-                            >
-                              <Icon name="link-2" className="h-4 w-4 mr-2" />
-                              Open on YouTube
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    </DialogContent>
-                  </Dialog>
-                )}
+                <DropdownMenuItem
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleOpenTrackEditor();
+                  }}
+                >
+                  <Icon name="eye-open" className="h-4 w-4 mr-2" />
+                  View track details
+                </DropdownMenuItem>
                 {canFlagForReview ? (
                   <>
                     <DropdownMenuItem
@@ -1042,7 +992,7 @@ export const TrackListItem = memo(function TrackListItem({
                 <Button
                   variant="ghost"
                   className="w-full justify-start h-[52px] text-base"
-                  onClick={isCurator ? handleOpenTrackEditor : handleOpenDetailsSheet}
+                  onClick={handleOpenTrackEditor}
                 >
                   <Icon name="eye-open" className="h-5 w-5 mr-3" />
                   View track details
@@ -1192,62 +1142,6 @@ export const TrackListItem = memo(function TrackListItem({
               </div>
             )}
           </BottomSheet>
-
-          {/* Track Details Sheet (mobile) */}
-          <Sheet open={isDetailsSheetOpen} onOpenChange={setIsDetailsSheetOpen}>
-            <SheetContent side="bottom" className="h-[80vh]">
-              <SheetHeader>
-                <SheetTitle className="text-left">
-                  <div className="flex items-center gap-3">
-                    <TrackThumbnail
-                      title={track.title}
-                      artist={track.artist.name}
-                      coverImage={track.coverImage}
-                      thumbnailUrl={track.thumbnailUrl}
-                      alt={track.title}
-                      size="md"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="font-medium text-sm truncate" title={track.title}>
-                        {track.title}
-                      </div>
-                      <div
-                        className="text-xs text-muted-foreground truncate"
-                        title={track.artist.name}
-                      >
-                        {track.artist.name}
-                      </div>
-                    </div>
-                  </div>
-                </SheetTitle>
-              </SheetHeader>
-              <div className="mt-6 space-y-4">
-                <div className="space-y-2">
-                  <div className="text-sm font-medium">Track Information</div>
-                  <div className="text-sm text-muted-foreground space-y-1">
-                    <div>Artist: {track.artist.name}</div>
-                    <div>Duration: {formatDuration(track.duration)}</div>
-                    {track.album?.name ? <div>Album: {track.album.name}</div> : null}
-                    {track.service?.displayName && <div>Source: {track.service.displayName}</div>}
-                    {serviceDateAdded && <div>Date added: {serviceDateAdded}</div>}
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  {track.serviceUrl && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => track.serviceUrl && window.open(track.serviceUrl, "_blank")}
-                      className="flex-1"
-                    >
-                      <Icon name="link-2" className="h-4 w-4 mr-2" />
-                      Open on YouTube
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </SheetContent>
-          </Sheet>
         </>
       )}
       {isReportDialogOpen ? (
@@ -1270,14 +1164,16 @@ export const TrackListItem = memo(function TrackListItem({
       {/*
         Sibling of the row, same as the mobile sheets: the dialog portals to
         document.body, but React events still bubble through this tree. Keeping
-        it outside the playable row means opening or using the editor does not
-        start playback.
+        it outside the playable row (and outside the dropdown) means opening or
+        using it does not start playback or leave a stale scroll lock. The
+        dialog picks the curator editor or the read-only panel from the
+        server's role decision.
       */}
-      {isCurator && isEditorOpen ? (
+      {isEditorOpen ? (
         <TrackDetailsDialog
           trackId={track.id}
           open={isEditorOpen}
-          onOpenChange={setIsEditorOpen}
+          onOpenChange={handleEditorOpenChange}
           initialTab={
             editorRestore?.tab === "extended" ||
             editorRestore?.tab === "video" ||
