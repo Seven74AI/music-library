@@ -28,7 +28,7 @@ export interface ImportTrackResult {
   success: boolean;
   trackId?: string;
   error?: string;
-  action: "created" | "updated" | "unchanged" | "failed";
+  action: "created" | "unchanged" | "failed";
 }
 
 /**
@@ -93,9 +93,11 @@ export function extractYouTubeVideoId(input: string): string | null {
  *
  * - Resolves YouTube video details via the YouTube API
  * - Gets or creates the Artist (from channelTitle)
- * - Upserts the Track on serviceId_externalId (idempotent)
- * - Maps publishedAt to releaseDate
- * - Auto-enqueues an ArchiveJob for audio processing
+ * - Creates the Track on serviceId_externalId if it does not exist yet
+ *   (maps publishedAt to releaseDate). An existing Track keeps its metadata:
+ *   title, artist, duration and release date are never overwritten, so
+ *   curator edits survive a re-import.
+ * - Ensures an ArchiveJob for audio processing (new or existing Track)
  *
  * @param videoIdOrUrl - YouTube video ID or full URL
  * @returns ImportTrackResult with success status and trackId
@@ -124,54 +126,51 @@ export async function importTrackDirectly(videoIdOrUrl: string): Promise<ImportT
         tx,
       ): Promise<{
         trackId: string;
-        action: "created" | "updated";
+        action: "created" | "unchanged";
         archiveQueueTickNeeded: boolean;
       }> => {
-        // Get or create the artist (from channelTitle)
-        const artist = await getOrCreateArtistTx(tx, videoDetails.artist);
-
-        // Upsert track on serviceId_externalId
-        const trackCreateData = {
-          title: videoDetails.title,
-          artistId: artist.id,
-          serviceId: service.id,
-          externalId: videoId,
-          serviceUrl: videoDetails.serviceUrl,
-          duration: videoDetails.duration,
-          releaseDate: videoDetails.publishedAt ? new Date(videoDetails.publishedAt) : null,
+        const trackKey = {
+          serviceId_externalId: {
+            serviceId: service.id,
+            externalId: videoId,
+          },
         };
 
+        // An existing track keeps its metadata (curator edits win): no
+        // update, no new artist row, only ensure the ArchiveJob below.
         const existingTrack = await tx.track.findUnique({
-          where: {
-            serviceId_externalId: {
-              serviceId: service.id,
-              externalId: videoId,
-            },
-          },
+          where: trackKey,
           select: { id: true },
         });
 
-        const track = await tx.track.upsert({
-          where: {
-            serviceId_externalId: {
+        let track: { id: string };
+        if (existingTrack) {
+          track = existingTrack;
+        } else {
+          // Get or create the artist (from channelTitle)
+          const artist = await getOrCreateArtistTx(tx, videoDetails.artist);
+
+          // Upsert with an empty update: never writes metadata over a track
+          // that already exists under this key.
+          track = await tx.track.upsert({
+            where: trackKey,
+            update: {},
+            create: {
+              title: videoDetails.title,
+              artistId: artist.id,
               serviceId: service.id,
               externalId: videoId,
+              serviceUrl: videoDetails.serviceUrl,
+              duration: videoDetails.duration,
+              releaseDate: videoDetails.publishedAt ? new Date(videoDetails.publishedAt) : null,
             },
-          },
-          update: {
-            title: videoDetails.title,
-            artistId: artist.id,
-            duration: videoDetails.duration,
-            releaseDate: videoDetails.publishedAt ? new Date(videoDetails.publishedAt) : null,
-            updatedAt: new Date(),
-          },
-          create: trackCreateData,
-          select: { id: true },
-        });
+            select: { id: true },
+          });
+        }
 
         const archiveQueueTickNeeded = await enqueueArchiveJob(tx, track.id);
 
-        const action = existingTrack ? "updated" : "created";
+        const action = existingTrack ? "unchanged" : "created";
         return { trackId: track.id, action, archiveQueueTickNeeded };
       },
     );

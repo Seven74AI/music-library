@@ -150,36 +150,40 @@ describe("importTrackDirectly", () => {
       expect(result.trackId).toBe("track-new");
     });
 
-    it("maps publishedAt to releaseDate on the created track", async () => {
-      mockTx.track.upsert.mockResolvedValue({ id: "track-new" });
-      mockTx.track.findUnique.mockResolvedValue(null); // new track
-
+    it("creates the track from YouTube metadata (publishedAt as releaseDate) with an empty update", async () => {
       const { importTrackDirectly } = await import("./service-import.server.ts");
 
       await importTrackDirectly("dQw4w9WgXcQ");
 
-      // Check that create data includes releaseDate
       const upsertCall = mockTx.track.upsert.mock.calls[0]?.[0];
-      expect(upsertCall).toBeDefined();
-      if (upsertCall?.create?.releaseDate) {
-        expect(upsertCall.create.releaseDate).toBeInstanceOf(Date);
-        expect(upsertCall.create.releaseDate.toISOString()).toBe("2009-10-25T06:57:33.000Z");
-      }
+      expect(upsertCall.update).toEqual({});
+      expect(upsertCall.create).toMatchObject({
+        title: "Never Gonna Give You Up",
+        artistId: "artist-1",
+        duration: 240,
+        externalId: "dQw4w9WgXcQ",
+        releaseDate: new Date("2009-10-25T06:57:33Z"),
+      });
     });
   });
 
-  describe("successful import (existing track — update)", () => {
-    it('returns action "updated" when track already exists', async () => {
+  describe("existing track — metadata kept", () => {
+    it('returns action "unchanged", writes no metadata and still ensures an ArchiveJob', async () => {
       mockTx.track.findUnique.mockResolvedValue({ id: "track-existing" });
-      mockTx.track.upsert.mockResolvedValue({ id: "track-existing" });
 
       const { importTrackDirectly } = await import("./service-import.server.ts");
+      const { getOrCreateArtistTx } = await import("#app/utils/artist-management.server.ts");
+      const { enqueueArchiveJob } =
+        await import("#app/features/audio-archive/auto-enqueue.server.ts");
 
       const result = await importTrackDirectly("dQw4w9WgXcQ");
 
       expect(result.success).toBe(true);
       expect(result.trackId).toBe("track-existing");
-      expect(result.action).toBe("updated");
+      expect(result.action).toBe("unchanged");
+      expect(mockTx.track.upsert).not.toHaveBeenCalled();
+      expect(getOrCreateArtistTx).not.toHaveBeenCalled();
+      expect(enqueueArchiveJob).toHaveBeenCalledWith(mockTx, "track-existing");
     });
   });
 
