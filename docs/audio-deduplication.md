@@ -32,6 +32,8 @@ Both features work together to prevent duplicate storage and warn users about si
 - `calculateFingerprintSimilarity()` function to compare fingerprints (0-1 scale)
 - Similarity threshold: 0.90 (90% match)
 
+**System requirement:** the `fpcalc` npm package only wraps the Chromaprint `fpcalc` command-line tool, which must be on the `PATH`. The deploy image installs it with `libchromaprint-tools` (`other/Dockerfile`, base stage), and the CI job `deploy-image-tools` (required before deploy) checks inside that image that `fpcalc` prints a version and that `scripts/check-audio-fingerprint.ts` fingerprints an MP3 and a FLAC of one clip with the app's own code and rates them as Similar audio. Without the tool every fingerprint is `null`: Similar audio never matches and every hashed file shows up as a fingerprint failure. Locally, install it with `apt install libchromaprint-tools` or `brew install chromaprint`.
+
 Comprehensive test coverage in `audio-file-management.server.test.ts`
 
 ### 3. Upload Logic Updates

@@ -185,6 +185,44 @@ jobs:
           path: playwright-report/
           retention-days: 30
 
+  # The runtime image inherits the Dockerfile's `base` stage. Build only that
+  # stage and check that the system tools the app shells out to are installed:
+  # without `fpcalc` (Chromaprint) every audio fingerprint is null.
+  deploy-image-tools:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: ⬇️ Checkout repo
+        uses: actions/checkout@v7
+
+      - name: ⎔ Setup node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: 📥 Download deps
+        uses: bahmutov/npm-install@v1
+
+      - name: 🐳 Build deploy image base stage
+        run: docker build -f other/Dockerfile --target base -t music-library-base .
+
+      - name: 🔎 Check fpcalc is installed
+        run: docker run --rm music-library-base fpcalc -version
+
+      # One clip in two encodings (MP3 and FLAC). Inside the image, the app's
+      # generateAudioFingerprint must fingerprint both (it writes the upload to
+      # a `.tmp` file, so ffmpeg detects the format from content) and
+      # calculateFingerprintSimilarity must rate them as Similar audio (>= 90%).
+      - name: 🎵 Check uploads get a fingerprint and match as Similar audio
+        run: |
+          mkdir -p "$RUNNER_TEMP/clips"
+          docker run --rm -v "$RUNNER_TEMP/clips:/clips" -w /clips music-library-base sh -euc '
+            ffmpeg -loglevel error -f lavfi -i "anoisesrc=d=30:c=pink:seed=1,lowpass=f=3000" clip.wav
+            ffmpeg -loglevel error -i clip.wav -b:a 128k clip.mp3
+            ffmpeg -loglevel error -i clip.wav clip.flac
+          '
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/clips:/clips:ro" -w /repo \
+            music-library-base node scripts/check-audio-fingerprint.ts /clips/clip.mp3 /clips/clip.flac
+
   bundle-size:
     runs-on: ubuntu-22.04
     steps:
@@ -304,7 +342,7 @@ jobs:
 
   deploy:
     runs-on: ubuntu-24.04
-    needs: [lint, typecheck, vitest, playwright-gate, container]
+    needs: [lint, typecheck, vitest, playwright-gate, deploy-image-tools, container]
     if: github.repository == 'mnlamart/music-library' && github.event_name == 'push'
     steps:
       - name: ⬇️ Checkout repo
