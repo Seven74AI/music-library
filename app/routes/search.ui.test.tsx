@@ -367,3 +367,69 @@ test("at md and up lists recents newest first, opens at the top, and centers the
     window.matchMedia = original;
   }
 });
+
+function captureResizeObserver() {
+  const callbacks: Array<() => void> = [];
+  const original = globalThis.ResizeObserver;
+  class CapturingResizeObserver {
+    constructor(callback: () => void) {
+      callbacks.push(callback);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("ResizeObserver", CapturingResizeObserver);
+  return {
+    resize: () => act(() => callbacks.forEach((fn) => fn())),
+    restore: () => vi.stubGlobal("ResizeObserver", original),
+  };
+}
+
+function bodyScroller() {
+  const body = overlay().querySelector<HTMLElement>(".overflow-y-auto");
+  if (!body) throw new Error("search body scroller not found");
+  return body;
+}
+
+test("below md keeps the newest recent by the dock when the body shrinks without a keyboard box", async () => {
+  localStorage.setItem(
+    "music-library:recent-searches",
+    JSON.stringify(Array.from({ length: 8 }, (_, i) => `recent ${i}`)),
+  );
+  // Android resizes the layout viewport: no keyboard box, the body just gets shorter.
+  const observer = captureResizeObserver();
+  try {
+    renderSearch("/search");
+    await screen.findByPlaceholderText(/what do you want to listen to/i);
+    const body = bodyScroller();
+    body.scrollTop = 0;
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: 400 });
+
+    observer.resize();
+
+    expect(body.scrollTop).toBe(400);
+  } finally {
+    observer.restore();
+  }
+});
+
+test("typing a query after an overflowing recent list starts the results at the top", async () => {
+  localStorage.setItem(
+    "music-library:recent-searches",
+    JSON.stringify(Array.from({ length: 8 }, (_, i) => `recent ${i}`)),
+  );
+  renderSearch("/search");
+  const input = await screen.findByPlaceholderText(/what do you want to listen to/i);
+  const body = bodyScroller();
+  // The keyboard (or the opening pin) has scrolled recents to the end.
+  body.scrollTop = 400;
+
+  fireEvent.change(input, { target: { value: "love" } });
+  expect(body.scrollTop).toBe(0);
+
+  // Later result updates (as with load more) keep the scroll position.
+  body.scrollTop = 50;
+  expect(await screen.findByText("Love Album")).toBeInTheDocument();
+  expect(body.scrollTop).toBe(50);
+});

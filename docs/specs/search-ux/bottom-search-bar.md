@@ -7,7 +7,7 @@ As built (#795), where the code differs from this design:
 - The input has no `aria-label`; its placeholder "What do you want to listen to?" stays its accessible name.
 - The type row has no right-edge fade.
 - Desktop order uses `md:order-1` / `md:order-2` / `md:order-3` on the strip, dock and body, with `md:order-first` on the input row inside the dock.
-- Recent is bottom-aligned with `mt-auto` (not `justify-end`), and the body is scrolled to its bottom when Recent is shown, so the newest entry stays next to the input when the list overflows.
+- Recent is bottom-aligned with `mt-auto` (not `justify-end`), and the body is scrolled to its bottom when Recent is shown and again whenever the body resizes (a `ResizeObserver`, which also covers Android's `resizes-content` keyboard), so the newest entry stays next to the input when the list overflows. Recent and results share one scroller, so when Recent gives way to results, loading, or the empty/error state, the body returns to the top once; later result updates (load more) keep their position.
 - The `visualViewport` keyboard hook only acts when the visual viewport is unzoomed, so pinch zoom does not resize the overlay. While it is active the dock uses `pb-2`.
 - The real-device keyboard check (iOS Safari, Android Chrome) is not done yet. It is a manual follow-up.
 - The table in section 0 describes the layout before #795.

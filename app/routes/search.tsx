@@ -351,6 +351,7 @@ export default function SearchPage() {
   // Below md Recent is bottom-aligned: when it overflows, open scrolled to the newest (nearest
   // the dock). At md and up open at the top so the "Recent" heading and newest row show.
   const bodyRef = useRef<HTMLDivElement>(null);
+  const pinRecentsToEnd = showRecentSearches && recentSearches.length > 0 && !isMdUp;
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (!body || !showRecentSearches || recentSearches.length === 0) return;
@@ -358,6 +359,27 @@ export default function SearchPage() {
     // keyboardBox: an overlaying keyboard shrinks the body, so scroll to the newest again.
     // eslint-disable-next-line react/exhaustive-effect-dependencies
   }, [showRecentSearches, recentSearches, keyboardBox, isMdUp]);
+
+  // Any body resize (Android's resizes-content keyboard shrinks the layout viewport without a
+  // keyboard box) keeps the newest recent next to the dock while recents show below md.
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body || !pinRecentsToEnd || typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => {
+      body.scrollTop = body.scrollHeight;
+    });
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [pinRecentsToEnd]);
+
+  // Recents and results share the scroller. When recents give way to results, loading, or the
+  // empty/error state, start at the top once; later result updates (load more) keep their place.
+  const wasShowingRecents = useRef(showRecentSearches);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (wasShowingRecents.current && !showRecentSearches && body) body.scrollTop = 0;
+    wasShowingRecents.current = showRecentSearches;
+  }, [showRecentSearches]);
 
   const overlayStyle: React.CSSProperties | undefined = keyboardBox
     ? { top: keyboardBox.top, height: keyboardBox.height, bottom: "auto" }
