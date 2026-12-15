@@ -275,6 +275,29 @@ test("shows Archiving for missing audio, or the deleted-video label when deleted
   expect(screen.getByText(/Deleted from YouTube/)).toBeDefined();
 });
 
+test("drives the Archiving chip from the ArchiveJob status when the loader gives one", async () => {
+  const user = userEvent.setup();
+  // Queued or running job, no audio: the chip, with its tooltip, and the row does not play.
+  for (const status of ["pending", "processing"]) {
+    const view = renderTrackListItem({ track: { ...mockTrack, archiveJob: { status } } });
+    expect(screen.getByText("Archiving")).toHaveAttribute("title", "Audio is being downloaded");
+    await user.click(screen.getByText("Test Song"));
+    expect(mockPlayTrack).not.toHaveBeenCalled();
+    view.unmount();
+  }
+
+  // No job, or a job that is no longer running: no Archiving chip.
+  for (const archiveJob of [null, { status: "failed" }, { status: "completed" }]) {
+    const view = renderTrackListItem({ track: { ...mockTrack, archiveJob } });
+    expect(screen.queryByText("Archiving")).toBeNull();
+    view.unmount();
+  }
+
+  // Downloaded: no chip even if the job row still says pending.
+  renderTrackListItem({ track: { ...playableTrack, archiveJob: { status: "pending" } } });
+  expect(screen.queryByText("Archiving")).toBeNull();
+});
+
 test("shows the album under the artist without starting playback", async () => {
   const user = userEvent.setup();
   renderTrackListItem({

@@ -4,7 +4,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { createMemoryRouter, Outlet, RouterProvider, useLoaderData } from "react-router";
 import { beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { markTrackVideoRemoved } from "#app/features/track-video/video-presence.ts";
@@ -153,6 +153,8 @@ type LoaderData = {
   isInUserLibrary: boolean;
   canDownload?: boolean;
   hasAudioFile?: boolean;
+  archiveJobStatus?: string | null;
+  audioProcessing?: boolean;
   hasVideo?: boolean;
   karaokeVersionId?: string | null;
   hasCurrentKaraoke?: boolean;
@@ -656,6 +658,233 @@ test("a failed add says so without a title, offers Retry and the add again", asy
   expect(submissions).toHaveLength(2);
   await act(async () => release());
   await waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
+});
+
+const PROCESSING_LINE =
+  "Audio is processing. This track will be playable when the download finishes.";
+
+function processingData(overrides: Partial<LoaderData> = {}) {
+  return makeData({
+    isInUserLibrary: true,
+    hasAudioFile: false,
+    archiveJobStatus: "pending",
+    audioProcessing: true,
+    ...overrides,
+    track: { ...makeData().track, audioFiles: [], ...overrides.track },
+  });
+}
+
+/** The track page fed by a real route loader, so revalidation re-reads `current`. */
+function renderTrackWithLoader(initial: LoaderData) {
+  const state = { current: initial, loads: 0, unmount: () => {} };
+  function LoadedTrack() {
+    const data = useLoaderData() as LoaderData;
+    return (
+      <TrackRoute
+        loaderData={data as never}
+        params={{ trackId: data.track.id }}
+        matches={[] as never}
+      />
+    );
+  }
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/library/:trackId",
+        loader: () => {
+          state.loads += 1;
+          return state.current;
+        },
+        element: <LoadedTrack />,
+        HydrateFallback: () => null,
+      },
+      { path: "/api/curator/notes", loader: () => ({ notes: [] }) },
+    ],
+    { initialEntries: [`/library/${initial.track.id}`] },
+  );
+  state.unmount = render(<RouterProvider router={router} />).unmount;
+  return state;
+}
+
+function setVisibility(value: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value });
+}
+
+test("a track whose audio is processing says so instead of No audio, with Play described by it", async () => {
+  const user = userEvent.setup();
+  const view = renderTrack(processingData());
+
+  const line = screen.getByText(PROCESSING_LINE);
+  expect(line).toHaveAttribute("role", "status");
+  const play = screen.getByRole("button", { name: "Play" });
+  expect(play).toBeDisabled();
+  expect(play).toHaveAccessibleDescription(PROCESSING_LINE);
+  await user.click(play);
+  expect(player.playTrack).not.toHaveBeenCalled();
+  expect(screen.queryByText("No audio for this track yet.")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Report issue" })).not.toBeInTheDocument();
+  expectNoExclamation();
+  view.unmount();
+
+  // A job that is no longer running (failed or completed without a file) is plain "No audio".
+  for (const archiveJobStatus of ["failed", "completed", null]) {
+    const noJob = renderTrack(processingData({ archiveJobStatus, audioProcessing: false }));
+    expect(screen.queryByText(PROCESSING_LINE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play" })).toHaveAccessibleDescription(
+      "No audio for this track yet.",
+    );
+    expect(screen.getByRole("button", { name: "Report issue" })).toBeInTheDocument();
+    noJob.unmount();
+  }
+
+  // Audio exists but is out of reach: the access reason wins, no processing line.
+  renderTrack(
+    makeData({
+      isInUserLibrary: false,
+      canDownload: false,
+      hasAudioFile: true,
+      archiveJobStatus: "completed",
+      audioProcessing: false,
+      containingPlaylists: [],
+      track: { ...makeData().track, audioFiles: [] },
+    }),
+  );
+  expect(screen.queryByText(PROCESSING_LINE)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Play" })).toHaveAccessibleDescription(
+    "Add it to your library to play it.",
+  );
+});
+
+/** Stubs `fetch` for the audio-status resource; `next` decides each answer. */
+function stubAudioStatus() {
+  const status = {
+    calls: 0,
+    next: "processing" as "processing" | "ready" | "network-error" | "server-error",
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname !== "/resources/track-audio-status") {
+        return Promise.reject(new Error(`unexpected fetch ${url.pathname}`));
+      }
+      status.calls += 1;
+      if (status.next === "network-error") return Promise.reject(new TypeError("offline"));
+      if (status.next === "server-error") return Promise.resolve(new Response("", { status: 500 }));
+      return Promise.resolve(Response.json({ audioProcessing: status.next === "processing" }));
+    }),
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return status;
+}
+
+test("a processing track polls while visible, then plays once the download lands, announcing Audio ready once", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+    setVisibility("visible");
+  });
+  const status = stubAudioStatus();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const state = renderTrackWithLoader(processingData());
+  expect(await screen.findByText(PROCESSING_LINE)).toBeInTheDocument();
+  expect(screen.queryByText("Audio ready.")).not.toBeInTheDocument();
+  // The announcement region is already in the page, empty, before anything is announced.
+  const statusRegions = screen.getAllByRole("status");
+  const initialLoads = state.loads;
+
+  // Hidden page: no check.
+  setVisibility("hidden");
+  await act(() => vi.advanceTimersByTimeAsync(31_000));
+  expect(status.calls).toBe(0);
+
+  // Becoming visible checks at once; still processing, so the loader is not asked again.
+  setVisibility("visible");
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(status.calls).toBe(1);
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(status.calls).toBe(2);
+  expect(state.loads).toBe(initialLoads);
+  expect(screen.getByText(PROCESSING_LINE)).toBeInTheDocument();
+
+  // Failed checks keep the page as it is and the next tick tries again.
+  status.next = "network-error";
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  status.next = "server-error";
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(status.calls).toBe(4);
+  expect(state.loads).toBe(initialLoads);
+  expect(screen.getByText(PROCESSING_LINE)).toBeInTheDocument();
+
+  // The worker stores the file: the next check revalidates and the line becomes a one-off
+  // announcement in the region that was already there.
+  status.next = "ready";
+  state.current = makeData({
+    isInUserLibrary: true,
+    hasAudioFile: true,
+    archiveJobStatus: "completed",
+    audioProcessing: false,
+  });
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  await waitFor(() => expect(screen.queryByText(PROCESSING_LINE)).not.toBeInTheDocument());
+  const announcement = screen.getByText("Audio ready.");
+  expect(statusRegions).toContain(announcement);
+  expect(state.loads).toBe(initialLoads + 1);
+  const play = screen.getByRole("button", { name: "Play" });
+  expect(play).toBeEnabled();
+  expect(play).not.toHaveAttribute("aria-describedby");
+  await user.click(play);
+  expect(player.playTrack).toHaveBeenCalledWith(expect.objectContaining({ id: "track-1" }), {
+    type: "track",
+    trackId: "track-1",
+  });
+
+  // The announcement goes away, and checking has stopped.
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  expect(screen.queryByText("Audio ready.")).not.toBeInTheDocument();
+  const settledCalls = status.calls;
+  await act(() => vi.advanceTimersByTimeAsync(45_000));
+  expect(status.calls).toBe(settledCalls);
+});
+
+test("polling never runs for a playable track, a listener without access, or after leaving the page", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const status = stubAudioStatus();
+  const playable = renderTrackWithLoader(makeData({ isInUserLibrary: true, hasAudioFile: true }));
+  expect(await screen.findByRole("button", { name: "Play" })).toBeEnabled();
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  expect(status.calls).toBe(0);
+  expect(playable.loads).toBe(1);
+  expect(screen.queryByText("Audio ready.")).not.toBeInTheDocument();
+  expect(screen.queryByText(PROCESSING_LINE)).not.toBeInTheDocument();
+  playable.unmount();
+
+  // Not in the library or a playlist: never told it "will be playable", never polled.
+  const noAccess = renderTrackWithLoader(
+    processingData({ isInUserLibrary: false, canDownload: false, containingPlaylists: [] }),
+  );
+  expect(await screen.findByRole("button", { name: "Play" })).toHaveAccessibleDescription(
+    "No audio for this track yet.",
+  );
+  expect(screen.queryByText(PROCESSING_LINE)).not.toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  expect(status.calls).toBe(0);
+  noAccess.unmount();
+
+  // Leaving the page stops the poll.
+  const processing = renderTrackWithLoader(processingData());
+  expect(await screen.findByText(PROCESSING_LINE)).toBeInTheDocument();
+  processing.unmount();
+  await act(() => vi.advanceTimersByTimeAsync(45_000));
+  expect(status.calls).toBe(0);
 });
 
 test("Play shows Preparing… with a real ellipsis while the next track loads", () => {

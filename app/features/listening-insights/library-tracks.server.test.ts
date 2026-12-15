@@ -419,6 +419,31 @@ describe("listLibraryUserTracks most-played sorts", () => {
     expect(countsByTitle(mostPlayed.userTracks)).toEqual({ Noted: 2, Plain: 0 });
   });
 
+  test("returns each library track's ArchiveJob status for date added and most played", async () => {
+    const user = await prisma.user.create({ data: createUser() });
+    const queued = await createTrack("Queued");
+    const failed = await createTrack("Failed");
+    const plain = await createTrack("Plain");
+    for (const [index, track] of [queued, failed, plain].entries()) {
+      await addToLibrary(user.id, track.id, new Date(Date.UTC(2026, index, 1)));
+    }
+    await prisma.archiveJob.create({ data: { trackId: queued.id, status: "pending" } });
+    await prisma.archiveJob.create({ data: { trackId: failed.id, status: "failed" } });
+
+    const statusByTitle = (
+      userTracks: Awaited<ReturnType<typeof listLibraryUserTracks>>["userTracks"],
+    ) =>
+      Object.fromEntries(
+        userTracks.map((row) => [row.track.title, row.track.archiveJob?.status ?? null]),
+      );
+    const expected = { Queued: "pending", Failed: "failed", Plain: null };
+
+    for (const sort of ["dateAdded", "mostPlayedEver"] as const) {
+      const { userTracks } = await listLibraryUserTracks({ userId: user.id, sort, limit: 10 });
+      expect(statusByTitle(userTracks)).toEqual(expected);
+    }
+  });
+
   test("mostPlayedMonth paging across a UTC month boundary keeps the snapshot month", async () => {
     const user = await prisma.user.create({ data: createUser() });
     const janEndSnapshot = new Date("2026-01-31T23:30:00.000Z");
