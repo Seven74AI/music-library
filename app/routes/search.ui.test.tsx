@@ -95,12 +95,21 @@ const youtubeOk: YoutubeReply = (query) => ({
   fromCache: false,
 });
 
+type YoutubeAddReply = (videoId: string) => Response | Promise<Response>;
+
 function renderSearch(
   initialEntry: string,
-  options: { youtubeSearchAvailable?: boolean; youtube?: YoutubeReply } = {},
+  options: {
+    youtubeSearchAvailable?: boolean;
+    youtube?: YoutubeReply;
+    youtubeAdd?: YoutubeAddReply;
+    catalog?: (query: string | null) => unknown[];
+  } = {},
 ) {
   const urls: string[] = [];
   const youtubeUrls: string[] = [];
+  const addedVideoIds: string[] = [];
+  const addBodyKeys: string[][] = [];
   const router = createMemoryRouter(
     [
       {
@@ -118,7 +127,13 @@ function renderSearch(
           urls.push(request.url);
           const query = new URL(request.url).searchParams.get("q");
           return {
-            results: query === "love" ? [loveAlbum] : query === "abc" ? [catalogTrack] : [],
+            results: options.catalog
+              ? options.catalog(query)
+              : query === "love"
+                ? [loveAlbum]
+                : query === "abc"
+                  ? [catalogTrack]
+                  : [],
             pagination: { limit: 20, hasNext: false, nextCursor: null },
           };
         },
@@ -128,12 +143,19 @@ function renderSearch(
     { initialEntries: [initialEntry] },
   );
 
-  // The page calls /api/youtube-search with a plain fetch (not a fetcher, so it is never
-  // revalidated); answer it here and record every call.
+  // The page calls /api/youtube-search and /api/youtube-add with a plain fetch (not a
+  // fetcher, so nothing is revalidated); answer them here and record every call.
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/youtube-add" && init?.method === "POST") {
+        const body = init.body as FormData;
+        addBodyKeys.push([...body.keys()]);
+        const videoId = String(body.get("videoId"));
+        addedVideoIds.push(videoId);
+        return (options.youtubeAdd ?? (() => Response.json({ status: "added" })))(videoId);
+      }
       if (url.pathname !== "/api/youtube-search") throw new Error(`Unexpected fetch ${url}`);
       youtubeUrls.push(url.toString());
       const body = await (options.youtube ?? youtubeOk)(url.searchParams.get("q") ?? "");
@@ -142,7 +164,7 @@ function renderSearch(
   );
 
   const view = render(<RouterProvider router={router} />);
-  return { urls, youtubeUrls, router, ...view };
+  return { urls, youtubeUrls, addedVideoIds, addBodyKeys, router, ...view };
 }
 
 function overlay() {
@@ -663,4 +685,109 @@ test("the YouTube limit, error and empty states leave the catalog results in pla
   fireEvent.change(input, { target: { value: "nothing here" } });
   expect(await screen.findByText("Nothing in the catalog for “nothing here”.")).toBeInTheDocument();
   expect(screen.queryByText("No results found")).not.toBeInTheDocument();
+});
+
+test("adding a YouTube result: one request, failures can be retried, Added survives remounts, and a re-search shows it as a catalog track", async () => {
+  const firstVideo = youtubeRows("abc")[0]!;
+  let serverHasVideo = false;
+  const addReplies: Array<() => Promise<Response>> = [
+    async () => Response.json({ status: "unavailable" }, { status: 503 }),
+    async () => {
+      throw new TypeError("network down");
+    },
+  ];
+  let resolveAdd: (response: Response) => void = () => {};
+  let catalogHasVideo = false;
+  const { urls, youtubeUrls, addedVideoIds, addBodyKeys } = renderSearch("/search", {
+    youtubeSearchAvailable: true,
+    // Once added, the catalog has the track and YouTube's list drops it (server dedupe).
+    catalog: (q) =>
+      q === "abc"
+        ? [
+            catalogTrack,
+            ...(catalogHasVideo
+              ? [{ ...catalogTrack, id: "track-added", title: firstVideo.title }]
+              : []),
+          ]
+        : [],
+    youtube: (q) => ({
+      ...(youtubeOk(q) as object),
+      results: youtubeRows(q).filter((video) => !serverHasVideo || video.id !== firstVideo.id),
+    }),
+    youtubeAdd: () =>
+      addReplies.shift()?.() ??
+      new Promise<Response>((resolve) => {
+        resolveAdd = resolve;
+      }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Include YouTube results" }));
+  const input = await typeAndWaitForCatalog(urls, "abc");
+  await pressEnter(input, urls);
+  const section = await screen.findByRole("region", { name: "From YouTube" });
+  const row = () =>
+    within(section)
+      .getByRole("link", { name: `Open “${firstVideo.title}” on YouTube (opens in a new tab)` })
+      .closest("li")!;
+  await within(section).findByText(firstVideo.title);
+  const addButton = () => within(row()).getByRole("button");
+  expect(addButton()).toHaveAccessibleName(`Add “${firstVideo.title}” to my library`);
+  expect(addButton()).toHaveTextContent("Add");
+
+  // A server refusal and a network error both leave the row addable with an alert.
+  fireEvent.click(addButton());
+  expect(await within(row()).findByRole("alert")).toBeInTheDocument();
+  expect(addButton()).toBeEnabled();
+  expect(addButton()).toHaveTextContent("Try again");
+  expect(addButton()).toHaveAccessibleName(/add/i);
+  fireEvent.click(addButton());
+  await waitFor(() => expect(addedVideoIds).toHaveLength(2));
+  expect(await within(row()).findByRole("alert")).toBeInTheDocument();
+  expect(addButton()).toBeEnabled();
+
+  // A double click sends one request; the button is disabled while it runs.
+  fireEvent.click(addButton());
+  fireEvent.click(addButton());
+  expect(addButton()).toBeDisabled();
+  expect(addButton()).toHaveTextContent("Adding…");
+  expect(within(row()).queryByRole("alert")).not.toBeInTheDocument();
+  expect(addedVideoIds).toEqual([firstVideo.id, firstVideo.id, firstVideo.id]);
+  // The link to YouTube stays usable throughout.
+  expect(within(row()).getByRole("link")).toHaveAttribute("href", firstVideo.serviceUrl);
+
+  serverHasVideo = true;
+  await act(async () => resolveAdd(Response.json({ status: "added" })));
+  expect(within(row()).getByRole("status")).toHaveTextContent("Added · audio processing");
+  expect(within(row()).queryByRole("button")).not.toBeInTheDocument();
+  // It stays in the YouTube section until the next submit.
+  expect(within(section).getByText(firstVideo.title)).toBeInTheDocument();
+
+  // Editing the query away and back remounts the rows; Added is kept, nothing is re-sent.
+  fireEvent.change(input, { target: { value: "abcd" } });
+  expect(screen.queryByText(firstVideo.title)).not.toBeInTheDocument();
+  const beforeRetype = urls.length;
+  fireEvent.change(input, { target: { value: "abc" } });
+  expect(await within(row()).findByRole("status")).toHaveTextContent("Added · audio processing");
+  expect(within(row()).queryByRole("button")).not.toBeInTheDocument();
+  expect(youtubeUrls).toHaveLength(1);
+  // Let the retype's debounced catalog search settle before the catalog gains the track.
+  await waitFor(() => expect(urls.length).toBeGreaterThan(beforeRetype), { timeout: 2000 });
+  catalogHasVideo = true;
+
+  // Enter on the unchanged query (no edit before it) re-runs the catalog search and
+  // re-asks YouTube (no refresh); the video is now a
+  // catalog track and no longer a YouTube row.
+  await pressEnter(input, urls);
+  await waitFor(() => expect(youtubeUrls).toHaveLength(2));
+  expect(new URL(youtubeUrls[1]!).searchParams.has("refresh")).toBe(false);
+  const ytSection = await screen.findByRole("region", { name: "From YouTube" });
+  await waitFor(() =>
+    expect(within(ytSection).queryByText(firstVideo.title)).not.toBeInTheDocument(),
+  );
+  // Exactly one copy, and it is the catalog row (outside the YouTube section).
+  const catalogCopy = await screen.findByText(firstVideo.title);
+  expect(screen.getAllByText(firstVideo.title)).toHaveLength(1);
+  expect(ytSection).not.toContainElement(catalogCopy);
+  expect(addedVideoIds).toHaveLength(3);
+  // Only the video id is sent; metadata stays server-side.
+  expect(addBodyKeys).toEqual([["videoId"], ["videoId"], ["videoId"]]);
 });

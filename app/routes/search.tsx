@@ -18,6 +18,7 @@ import { SearchResults } from "#app/components/search-results.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 import { Input } from "#app/components/ui/input.tsx";
 import {
+  type YoutubeAddState,
   YoutubeSearchSection,
   normaliseYoutubeQuery,
 } from "#app/components/youtube-search-section.tsx";
@@ -200,6 +201,11 @@ export default function SearchPage() {
   const [youtubeLoading, setYoutubeLoading] = useState(false);
   const youtubeAbortRef = useRef<AbortController | null>(null);
   useEffect(() => () => youtubeAbortRef.current?.abort(), []);
+  // Add state per video id (gh-803). Kept here, not in the row, because the rows unmount
+  // whenever the input stops matching the submitted query. The ref guards a same-tick
+  // double click before the "adding" state renders.
+  const [youtubeAdds, setYoutubeAdds] = useState<Record<string, YoutubeAddState>>({});
+  const youtubeAddsInFlight = useRef(new Set<string>());
 
   // The loader decides availability (signed in, audio downloads on, search configured).
   const showYoutubeToggle = youtubeSearchAvailable && activeScope === "all";
@@ -322,6 +328,16 @@ export default function SearchPage() {
     navigate(-1);
   };
 
+  /** Ids of the YouTube rows currently held (the last successful search). */
+  function shownYoutubeIds(): string[] {
+    const held = (youtubeData as { results?: unknown } | undefined)?.results;
+    if (!Array.isArray(held)) return [];
+    return held.map((video) => String((video as { id?: unknown } | null)?.id));
+  }
+
+  /** True when a held YouTube row has been added to the library. */
+  const shownYoutubeAdded = () => shownYoutubeIds().some((id) => youtubeAdds[id] === "added");
+
   // YouTube is only ever fetched from an explicit submit (Enter, a recent, Refresh, Try
   // again), never from typing, the debounce, the URL effect or the toggle (PRD R4).
   const loadYoutube = (q: string, options?: { refresh?: boolean }) => {
@@ -332,7 +348,9 @@ export default function SearchPage() {
       !youtubeLoading &&
       submittedYoutubeQuery != null &&
       normaliseYoutubeQuery(q) === normaliseYoutubeQuery(submittedYoutubeQuery) &&
-      (youtubeData as { status?: unknown } | undefined)?.status === "ok";
+      (youtubeData as { status?: unknown } | undefined)?.status === "ok" &&
+      // After an add, re-request so the server drops the now-catalog video (usually a cache hit).
+      !shownYoutubeAdded();
     if (alreadyShown) return;
     setSubmittedYoutubeQuery(q);
     setYoutubeRefreshing(refresh);
@@ -352,6 +370,25 @@ export default function SearchPage() {
       });
   };
 
+  // A plain fetch, not a fetcher action: an action submit would revalidate the catalog
+  // fetcher and the page loader. Only `{ status: "added" }` counts as success.
+  const addYoutubeVideo = (videoId: string) => {
+    const inFlight = youtubeAddsInFlight.current;
+    if (inFlight.has(videoId) || youtubeAdds[videoId] === "added") return;
+    inFlight.add(videoId);
+    setYoutubeAdds((states) => ({ ...states, [videoId]: "adding" }));
+    const body = new FormData();
+    body.set("videoId", videoId);
+    void fetch("/api/youtube-add", { method: "POST", body })
+      .then((response) => response.json())
+      .then((result: unknown) => (result as { status?: unknown } | null)?.status === "added")
+      .catch(() => false)
+      .then((ok) => {
+        inFlight.delete(videoId);
+        setYoutubeAdds((states) => ({ ...states, [videoId]: ok ? "added" : "failed" }));
+      });
+  };
+
   const submitQuery = () => {
     const trimmed = query.trim();
     if (!trimmed) return;
@@ -363,7 +400,12 @@ export default function SearchPage() {
     // Update URL
     const params = new URLSearchParams({ q: trimmed, type: activeType });
     navigate(`/search?${params}`, { replace: true });
-    if (youtubeAppliesTo(activeType)) loadYoutube(trimmed);
+    if (youtubeAppliesTo(activeType)) {
+      // The URL may not change, so the URL effect would not re-run the catalog search;
+      // after an add it must, or the added video would show nowhere.
+      if (shownYoutubeAdded()) doSearch(trimmed, activeType, activeScope, { immediate: true });
+      loadYoutube(trimmed);
+    }
   };
 
   // Handle search submission (Enter key)
@@ -576,6 +618,8 @@ export default function SearchPage() {
                 onRetry={() => {
                   if (submittedYoutubeQuery) loadYoutube(submittedYoutubeQuery);
                 }}
+                addStates={youtubeAdds}
+                onAdd={addYoutubeVideo}
               />
             )}
           </div>

@@ -322,18 +322,19 @@ Put a status line directly under the metadata block and above `TrackDetailAction
 - The prompt row and the jump row are new surfaces; keep their copy short and test with the on-screen keyboard open on the 375×667 case from the dock spec.
 - iOS and Android keyboard behaviour is unchanged by this work, but the real-device check from the dock spec is still outstanding and is a prerequisite for trusting any bottom-dock addition.
 
-## 10. As built (gh-802, story s4)
+## 10. As built (gh-802 story s4, gh-803 story s5)
 
 What shipped on the search page, against the design above:
 
 - **Toggle (1.2, 1.3):** built as specified. Rendered only when the loader's `youtubeSearchAvailable` is true (signed in, `AUDIO_ARCHIVE_ENABLED === "true"`, and an API key or YouTube mocks via `isYouTubeSearchAvailable()`) and scope is All Tracks. Plain `useState(false)`; never in `localStorage` or the URL. A visually hidden polite status line announces on/off.
 - **Fetching (2.6):** a plain `fetch` (kept in component state, with an `AbortController`), not a second fetcher: React Router revalidates fetchers after any action on the page, which would silently re-run a capped search. It calls `GET /api/youtube-search?q=` only from Enter, a recent-search tap, the prompt row, Refresh (`refresh=1`) and Try again; a repeat submit of the query already shown is not re-sent. Typing, the debounce, the `?q=` deep-link effect and the toggle never call it. Nothing is fetched under Albums, Artists or Playlists, or in My Library.
 - **Section (2.3, 2.4, 2.5, 4.2):** `app/components/youtube-search-section.tsx`, below `<SearchResults>`, only under All and Tracks. States built: prompt row, loading skeleton, results (≤10 rows, header `“q” · updated just now | N min ago` computed at render, Refresh), 0 rows, limit reached (exact copy plus link to YouTube's own search), unavailable (exact copy plus Try again; a non-`status` body such as a 400 counts as unavailable). Editing the input away from the submitted query swaps the rows for the prompt row; retyping it restores them with no new request. With no catalog hits, `SearchResults` shows the compact "Nothing in the catalog for “q”." line.
-- **Rows (3.2):** thumbnail with duration chip, title, channel · duration, link-out glyph; the whole row is one link to `https://www.youtube.com/watch?v=<id>` in a new tab. No Add button (s5).
+- **Rows (3.2):** thumbnail with duration chip, title, channel · duration, link-out glyph; the thumbnail and text are one link to `https://www.youtube.com/watch?v=<id>` in a new tab, active in every row state.
+- **Add (4.1, gh-803, story s5):** each row has a labelled outline **Add** button (`aria-label` "Add “title” to my library"). It POSTs only `videoId` (form data) to `/api/youtube-add` with a plain `fetch`, not a fetcher action, so the catalog search and the page loader are not revalidated. States as 4.1: Adding… (disabled, spinning `update` icon; a same-tick double click still sends one request), Added · audio processing (`role="status"`, `check-circled` icon replaces the button, never Add again), and "Couldn't add this. Try again." (`role="alert"`, button "Try again"). Only a JSON body with `status: "added"` counts; any other status, a non-JSON body (e.g. a guest redirect) or a network error is a failure. Add state is held by the search page per video id, so it survives the rows unmounting (editing the query away and back, Refresh). The added row stays in the YouTube section; the next submit of the same query re-runs the catalog search and re-requests YouTube (usually a cache hit server-side; past the cache TTL it is a normal capped search; deduped against the catalog), so the video then shows only as a catalog track.
 
 Not built in this story (deferred):
 
 - Jump row (2.2), tracks-only note under Albums/Artists/Playlists (1.4), the "YouTube is on" line in the empty state (2.4), the "everything is already in the catalog" state (2.4), remaining-searches hint (OQ-UX4), 60 s timer for "updated X ago" (4.2).
-- Add, processing and failed states (s5–s7).
+- Processing and failed badges in My Library and on the track page (s6, s7).
 - An E2E positive path: it needs `AUDIO_ARCHIVE_ENABLED=true` on the E2E server, which would start the archive worker for every E2E test. Covered by jsdom UI tests (`app/routes/search.ui.test.tsx`); E2E only checks the toggle is hidden with downloads off.
 - Real-device width check of the scope row at 320/360/375/390 px (1.3) has not been done.
