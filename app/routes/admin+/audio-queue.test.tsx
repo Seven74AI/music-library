@@ -8,6 +8,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { createRoutesStub } from "react-router";
 import { parseString } from "set-cookie-parser";
 import { test, expect } from "vitest";
+import { OFFLINE_ADMIN_AUDIO_QUEUE } from "#app/features/offline-app/offline-stubs.client.ts";
 import { loader as rootLoader } from "#app/root.tsx";
 import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
@@ -685,3 +686,32 @@ test("Sort is kept across pages and the default sort links to the bare route", a
     await cleanupQueuedTracks();
   }
 }, 30_000);
+
+test("The audio-queue page renders the offline stub as an empty queue", async () => {
+  const cookieHeader = await createAdminSession();
+
+  const App = createRoutesStub([
+    {
+      id: "root",
+      path: "/",
+      loader: async (args) => {
+        args.request.headers.set("cookie", cookieHeader);
+        return rootLoader({ ...args, context: args.context });
+      },
+      HydrateFallback: () => <div>Loading...</div>,
+      children: [
+        {
+          path: "admin/audio-queue",
+          Component: AudioQueueRoute,
+          ErrorBoundary,
+          loader: () => OFFLINE_ADMIN_AUDIO_QUEUE,
+        },
+      ],
+    },
+  ]);
+
+  render(<App initialEntries={["/admin/audio-queue"]} />);
+
+  await screen.findByRole("heading", { level: 2, name: /track queue/i }, { timeout: 5000 });
+  expect(screen.getByText(/sorted by: created, newest first/i)).toBeInTheDocument();
+});
