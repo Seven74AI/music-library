@@ -49,18 +49,18 @@ export class YouTubeTrackSyncProcessor implements TrackSyncProcessor {
 
   shouldPreserveTrackData(
     existingTrack: { title: string; hasTrackAudioFile?: boolean } | null,
-    newItem: YouTubePlaylistItem,
+    _newItem: YouTubePlaylistItem,
   ): boolean {
     if (!existingTrack) return false;
 
     // Archive worker metadata wins once audio is stored (ADR-012 / CONTEXT #36).
     if (existingTrack.hasTrackAudioFile) return true;
 
-    if (this.isUnavailableVideo(newItem) && !isPlaceholderTitle(existingTrack.title)) {
-      return true;
-    }
-
-    return false;
+    // An existing Track keeps its metadata: a curator may have edited it and
+    // sync must never overwrite that (PRD youtube-search-filter R11). Only a
+    // placeholder title ("Private video", "Unknown Title", ...) is not real
+    // metadata and is refreshed from the playlist item.
+    return !isPlaceholderTitle(existingTrack.title);
   }
 
   transformPlaylistItem(

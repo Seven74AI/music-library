@@ -579,26 +579,19 @@ export async function processTracksInBatches<TItem extends SyncableItem>(
             existingTrack.artistId,
           );
           const { thumbnailUrl: _, externalId: ___, ...rest } = transformed;
-          trackData = existingTrack.hasTrackAudioFile
-            ? {
-                serviceUrl: rest.serviceUrl,
-                serviceId,
-                externalId,
-                title: existingTrack.title,
-                artistId: existingTrack.artistId,
-                albumId: existingTrack.albumId,
-                releaseDate: existingTrack.releaseDate,
-                duration: existingTrack.duration,
-                coverImageId: coverImageId || existingTrack.coverImageId || null,
-              }
-            : {
-                ...rest,
-                serviceId,
-                title: existingTrack.title,
-                artistId: existingTrack.artistId,
-                coverImageId: coverImageId || existingTrack.coverImageId || null,
-                externalId,
-              };
+          // Existing metadata and cover are kept (curator edits, archive-worker
+          // backfill); only the service link is refreshed.
+          trackData = {
+            serviceUrl: rest.serviceUrl,
+            serviceId,
+            externalId,
+            title: existingTrack.title,
+            artistId: existingTrack.artistId,
+            albumId: existingTrack.albumId,
+            releaseDate: existingTrack.releaseDate,
+            duration: existingTrack.duration,
+            coverImageId: coverImageId || existingTrack.coverImageId || null,
+          };
         } else {
           const transformed = trackProcessor.transformPlaylistItem(
             item,
@@ -698,9 +691,20 @@ export async function processTracksInBatches<TItem extends SyncableItem>(
           },
         });
 
-        const hasTrackAudioFileNow = trackAtUpsert !== null && trackAtUpsert.audioFiles.length > 0;
+        // Re-evaluate on the in-transaction row: the batch snapshot may be stale
+        // (audio archived or title edited since). An existing Track keeps its
+        // metadata; only a placeholder-titled one is refreshed (PRD R11).
+        const preserveMetadataNow =
+          trackAtUpsert !== null &&
+          trackProcessor.shouldPreserveTrackData(
+            {
+              title: trackAtUpsert.title,
+              hasTrackAudioFile: trackAtUpsert.audioFiles.length > 0,
+            },
+            item,
+          );
 
-        const updateData: Prisma.TrackUncheckedUpdateInput = hasTrackAudioFileNow
+        const updateData: Prisma.TrackUncheckedUpdateInput = preserveMetadataNow
           ? {
               serviceUrl: td.serviceUrl,
               serviceId: sid,
