@@ -206,6 +206,13 @@ export default function SearchPage() {
   // double click before the "adding" state renders.
   const [youtubeAdds, setYoutubeAdds] = useState<Record<string, YoutubeAddState>>({});
   const youtubeAddsInFlight = useRef(new Set<string>());
+  const youtubeAddsRef = useRef(youtubeAdds);
+  youtubeAddsRef.current = youtubeAdds;
+  // Added ids a catalog search has returned since the add: the catalog now lists them, so the
+  // held YouTube payload must not show them again (one entry per track, PRD R8).
+  const [youtubeCatalogued, setYoutubeCatalogued] = useState<ReadonlySet<string>>(() => new Set());
+  // Added ids at the moment the in-flight catalog search was started.
+  const catalogSearchAddedIds = useRef<string[]>([]);
 
   // The loader decides availability (signed in, audio downloads on, search configured).
   const showYoutubeToggle = youtubeSearchAvailable && activeScope === "all";
@@ -231,6 +238,11 @@ export default function SearchPage() {
       isLoadMore.current = false;
     } else {
       setAccumulated(searchData.results);
+      const catalogued = catalogSearchAddedIds.current;
+      catalogSearchAddedIds.current = [];
+      if (catalogued.length > 0) {
+        setYoutubeCatalogued((ids) => new Set([...ids, ...catalogued]));
+      }
     }
   }, [searchData]);
 
@@ -255,6 +267,17 @@ export default function SearchPage() {
     });
   }, [location.key]);
 
+  /** Starts a new catalog search (not load more), noting which videos were added by then. */
+  const loadCatalog = useCallback(
+    (url: string) => {
+      catalogSearchAddedIds.current = Object.entries(youtubeAddsRef.current)
+        .filter(([, state]) => state === "added")
+        .map(([id]) => id);
+      fetcher.load(url);
+    },
+    [fetcher],
+  );
+
   // Debounced search
   const doSearch = useCallback(
     (q: string, type: string, scope: "library" | "all", options?: { immediate?: boolean }) => {
@@ -271,7 +294,7 @@ export default function SearchPage() {
 
       const run = () => {
         const params = new URLSearchParams({ q: q.trim(), type, scope });
-        fetcher.load(`/api/search?${params}`);
+        loadCatalog(`/api/search?${params}`);
       };
 
       if (options?.immediate) {
@@ -281,7 +304,7 @@ export default function SearchPage() {
 
       debounceRef.current = setTimeout(run, 400);
     },
-    [fetcher],
+    [fetcher, loadCatalog],
   );
 
   const queryFromUrl = searchParams.get("q") ?? "";
@@ -431,7 +454,7 @@ export default function SearchPage() {
     isLoadMore.current = false;
     const params = new URLSearchParams({ q, type: activeType, scope: activeScope });
     navigate(`/search?${params}`, { replace: true });
-    fetcher.load(`/api/search?${params}`);
+    loadCatalog(`/api/search?${params}`);
     if (youtubeAppliesTo(activeType)) loadYoutube(q);
   };
 
@@ -608,12 +631,18 @@ export default function SearchPage() {
               <YoutubeSearchSection
                 query={query}
                 submittedQuery={submittedYoutubeQuery}
-                data={youtubeData}
+                data={withoutCatalogued(youtubeData, youtubeCatalogued)}
                 isLoading={youtubeLoading}
                 isRefreshing={youtubeLoading && youtubeRefreshing}
                 onSearch={submitQuery}
                 onRefresh={() => {
-                  if (submittedYoutubeQuery) loadYoutube(submittedYoutubeQuery, { refresh: true });
+                  if (!submittedYoutubeQuery) return;
+                  // The refreshed payload drops an added video (it is in the catalog now), so
+                  // the catalog must be re-run too or the track would show nowhere.
+                  if (shownYoutubeAdded()) {
+                    doSearch(submittedYoutubeQuery, activeType, activeScope, { immediate: true });
+                  }
+                  loadYoutube(submittedYoutubeQuery, { refresh: true });
                 }}
                 onRetry={() => {
                   if (submittedYoutubeQuery) loadYoutube(submittedYoutubeQuery);
@@ -757,4 +786,14 @@ export default function SearchPage() {
       </div>
     </OfflineRouteBlocker>
   );
+}
+
+/** The held YouTube payload minus videos the catalog list already shows. */
+function withoutCatalogued(payload: unknown, catalogued: ReadonlySet<string>): unknown {
+  const results = (payload as { results?: unknown } | undefined)?.results;
+  if (catalogued.size === 0 || !Array.isArray(results)) return payload;
+  const kept = results.filter(
+    (video) => !catalogued.has(String((video as { id?: unknown } | null)?.id)),
+  );
+  return kept.length === results.length ? payload : { ...(payload as object), results: kept };
 }

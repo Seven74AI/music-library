@@ -791,3 +791,92 @@ test("adding a YouTube result: one request, failures can be retried, Added survi
   // Only the video id is sent; metadata stays server-side.
   expect(addBodyKeys).toEqual([["videoId"], ["videoId"], ["videoId"]]);
 });
+
+/**
+ * YouTube on, "abc" submitted, first row added. Like the server, the catalog lists the
+ * added video from then on (FTS trigger) and YouTube's list drops it (catalog dedupe).
+ */
+async function searchAndAddFirstVideo(options: { youtube?: YoutubeReply } = {}) {
+  const firstVideo = youtubeRows("abc")[0]!;
+  let added = false;
+  const rendered = renderSearch("/search", {
+    youtubeSearchAvailable: true,
+    catalog: (q) =>
+      q === "abc"
+        ? [
+            catalogTrack,
+            ...(added ? [{ ...catalogTrack, id: "track-added", title: firstVideo.title }] : []),
+          ]
+        : [],
+    youtube: (q) =>
+      options.youtube?.(q) ?? {
+        ...(youtubeOk(q) as object),
+        results: youtubeRows(q).filter((video) => !added || video.id !== firstVideo.id),
+      },
+    youtubeAdd: () => {
+      added = true;
+      return Response.json({ status: "added" });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Include YouTube results" }));
+  const input = await typeAndWaitForCatalog(rendered.urls, "abc");
+  await pressEnter(input, rendered.urls);
+  const section = await screen.findByRole("region", { name: "From YouTube" });
+  await within(section).findByText(firstVideo.title);
+  fireEvent.click(
+    within(section).getByRole("button", { name: `Add “${firstVideo.title}” to my library` }),
+  );
+  expect(await within(section).findByRole("status")).toHaveTextContent("Added · audio processing");
+  return { ...rendered, input, firstVideo };
+}
+
+/** The title shows exactly once, as a catalog row outside the YouTube section. */
+async function expectOnlyInCatalog(title: string) {
+  await waitFor(() => expect(screen.getAllByText(title)).toHaveLength(1));
+  const section = screen.queryByRole("region", { name: "From YouTube" });
+  if (section) expect(within(section).queryByText(title)).not.toBeInTheDocument();
+}
+
+test("Refresh after an add re-runs the catalog search, so the added track shows once, in the catalog", async () => {
+  const { urls, youtubeUrls, firstVideo } = await searchAndAddFirstVideo();
+  const beforeRefresh = urls.length;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(youtubeUrls).toHaveLength(2));
+  expect(new URL(youtubeUrls[1]!).searchParams.get("refresh")).toBe("1");
+  await waitFor(() => expect(urls.length).toBeGreaterThan(beforeRefresh));
+  await expectOnlyInCatalog(firstVideo.title);
+});
+
+test("a Refresh after an add that hits the limit still shows the added track in the catalog", async () => {
+  let calls = 0;
+  const { urls, youtubeUrls, firstVideo } = await searchAndAddFirstVideo({
+    youtube: (q) => (++calls === 1 ? youtubeOk(q) : { status: "limit-reached" }),
+  });
+  const beforeRefresh = urls.length;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(youtubeUrls).toHaveLength(2));
+  await waitFor(() => expect(urls.length).toBeGreaterThan(beforeRefresh));
+  await expectOnlyInCatalog(firstVideo.title);
+});
+
+test("a catalog reload after an add (type filter, query edited away and back) drops the added row from YouTube", async () => {
+  const { urls, youtubeUrls, input, firstVideo } = await searchAndAddFirstVideo();
+
+  // All → Tracks reloads only the catalog; the held YouTube rows must not repeat the track.
+  const beforeType = urls.length;
+  fireEvent.click(screen.getByRole("button", { name: "Filter by tracks" }));
+  await waitFor(() => expect(urls.length).toBeGreaterThan(beforeType), { timeout: 2000 });
+  await expectOnlyInCatalog(firstVideo.title);
+  // The other YouTube rows are still there, and YouTube was not asked again.
+  const section = screen.getByRole("region", { name: "From YouTube" });
+  expect(within(section).getByText("abc video 1")).toBeInTheDocument();
+  expect(youtubeUrls).toHaveLength(1);
+
+  // Editing away and back also reloads only the catalog.
+  fireEvent.change(input, { target: { value: "abcd" } });
+  const beforeRetype = urls.length;
+  fireEvent.change(input, { target: { value: "abc" } });
+  await waitFor(() => expect(urls.length).toBeGreaterThan(beforeRetype), { timeout: 2000 });
+  await expectOnlyInCatalog(firstVideo.title);
+  expect(youtubeUrls).toHaveLength(1);
+});
