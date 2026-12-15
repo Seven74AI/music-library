@@ -74,3 +74,25 @@ describe("searchYouTubeVideos error logging", () => {
     await expect(getYouTubeVideoDetails("dQw4w9WgXcQ")).rejects.toBeInstanceOf(YouTubeQuotaError);
   });
 });
+
+describe("searchYouTubeVideos mock mode", () => {
+  test("returns 10 deterministic rows whose ids are real-looking YouTube video ids", async () => {
+    mockShouldMockYouTube.mockReturnValue(true);
+    const { searchYouTubeVideos } = await import("./youtube-search.server.ts");
+    const { extractYouTubeVideoId } = await import("./service-import.server.ts");
+
+    const rows = await searchYouTubeVideos("never gonna", 10);
+    expect(rows).toHaveLength(10);
+    const ids = rows.map((r) => r.id);
+    expect(new Set(ids).size).toBe(10);
+    for (const row of rows) {
+      expect(row.id).toMatch(/^[A-Za-z0-9_-]{11}$/);
+      expect(extractYouTubeVideoId(row.serviceUrl)).toBe(row.id);
+      expect(row.thumbnailUrl).toContain(row.id);
+    }
+
+    // Stable per query, different across queries.
+    expect((await searchYouTubeVideos("never gonna", 10)).map((r) => r.id)).toEqual(ids);
+    expect((await searchYouTubeVideos("give you up", 10)).map((r) => r.id)).not.toEqual(ids);
+  });
+});

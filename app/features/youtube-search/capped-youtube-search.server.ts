@@ -81,6 +81,15 @@ export function isYouTubeSearchConfigured(): boolean {
   return shouldMockYouTube() || Boolean(process.env.YOUTUBE_API_KEY);
 }
 
+/**
+ * True when the search page may offer YouTube results (PRD R16/R17): audio
+ * downloads are on (an added video could never play otherwise) and a search
+ * can run. The caller still checks that the user is signed in (R2).
+ */
+export function isYouTubeSearchAvailable(): boolean {
+  return process.env.AUDIO_ARCHIVE_ENABLED === "true" && isYouTubeSearchConfigured();
+}
+
 function utcDayKey(now: Date): string {
   return getUtcDayStart(now).toISOString().slice(0, 10);
 }

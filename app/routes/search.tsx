@@ -17,9 +17,14 @@ import { InRoomChip } from "#app/components/party-room/in-room-chip.tsx";
 import { SearchResults } from "#app/components/search-results.tsx";
 import { Icon } from "#app/components/ui/icon.tsx";
 import { Input } from "#app/components/ui/input.tsx";
+import {
+  YoutubeSearchSection,
+  normaliseYoutubeQuery,
+} from "#app/components/youtube-search-section.tsx";
 import { isCurrentHost, splitRoomQueue } from "#app/features/party-room/index.ts";
 import { useOptionalPartyRoom } from "#app/features/party-room/party-room-provider.tsx";
 import { type RoomSnapshot } from "#app/features/party-room/types.ts";
+import { isYouTubeSearchAvailable } from "#app/features/youtube-search/capped-youtube-search.server.ts";
 import { type SearchResponse, type SearchResult, isSearchResponse } from "#app/types/search.ts";
 import { getStaleAuthSessionDestroyCookie, getUserIdOrNull } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
@@ -148,7 +153,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const staleCookie = await getStaleAuthSessionDestroyCookie(request, userId);
   const loaderHeaders = staleCookie ? { headers: { "set-cookie": staleCookie } } : undefined;
   if (!userId) {
-    return data({ playlists: [] }, loaderHeaders);
+    return data({ playlists: [], youtubeSearchAvailable: false }, loaderHeaders);
   }
 
   const playlists = await prisma.userPlaylist.findMany({
@@ -164,11 +169,11 @@ export async function loader({ request }: Route.LoaderArgs) {
     orderBy: { updatedAt: "desc" },
   });
 
-  return data({ playlists }, loaderHeaders);
+  return data({ playlists, youtubeSearchAvailable: isYouTubeSearchAvailable() }, loaderHeaders);
 }
 
 export default function SearchPage() {
-  const { playlists } = useLoaderData<typeof loader>();
+  const { playlists, youtubeSearchAvailable } = useLoaderData<typeof loader>();
   const [searchParams] = useSearchParams();
   const party = useOptionalPartyRoom();
   const fetcher = useFetcher<SearchResponse>({ key: "search" });
@@ -184,6 +189,22 @@ export default function SearchPage() {
   const [activeType, setActiveType] = useState(initialType);
   const [activeScope, setActiveScope] = useState<"library" | "all">(() => getSearchScope());
   const [recentSearches, setRecentSearches] = useState<string[]>(() => getRecentSearches());
+  // Plain state on purpose (PRD R1): off on every visit, never in localStorage or the URL.
+  const [youtubeOn, setYoutubeOn] = useState(false);
+  const [youtubeAnnouncement, setYoutubeAnnouncement] = useState("");
+  const [submittedYoutubeQuery, setSubmittedYoutubeQuery] = useState<string | null>(null);
+  const [youtubeRefreshing, setYoutubeRefreshing] = useState(false);
+  // A plain fetch, not a fetcher: React Router revalidates fetchers after any action on the
+  // page (e.g. quick-add to a playlist), which would silently re-run a capped search.
+  const [youtubeData, setYoutubeData] = useState<unknown>(undefined);
+  const [youtubeLoading, setYoutubeLoading] = useState(false);
+  const youtubeAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => youtubeAbortRef.current?.abort(), []);
+
+  // The loader decides availability (signed in, audio downloads on, search configured).
+  const showYoutubeToggle = youtubeSearchAvailable && activeScope === "all";
+  const youtubeAppliesTo = (type: string) =>
+    youtubeOn && showYoutubeToggle && (type === "all" || type === "tracks");
 
   const searchData = fetcher.data as SearchResponse | undefined;
   const isLoadMore = useRef(false);
@@ -301,9 +322,37 @@ export default function SearchPage() {
     navigate(-1);
   };
 
-  // Handle search submission (Enter key)
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  // YouTube is only ever fetched from an explicit submit (Enter, a recent, Refresh, Try
+  // again), never from typing, the debounce, the URL effect or the toggle (PRD R4).
+  const loadYoutube = (q: string, options?: { refresh?: boolean }) => {
+    const refresh = options?.refresh ?? false;
+    // Re-submitting the query already shown keeps its rows instead of re-requesting them.
+    const alreadyShown =
+      !refresh &&
+      !youtubeLoading &&
+      submittedYoutubeQuery != null &&
+      normaliseYoutubeQuery(q) === normaliseYoutubeQuery(submittedYoutubeQuery) &&
+      (youtubeData as { status?: unknown } | undefined)?.status === "ok";
+    if (alreadyShown) return;
+    setSubmittedYoutubeQuery(q);
+    setYoutubeRefreshing(refresh);
+    const params = new URLSearchParams({ q });
+    if (refresh) params.set("refresh", "1");
+    youtubeAbortRef.current?.abort();
+    const controller = new AbortController();
+    youtubeAbortRef.current = controller;
+    setYoutubeLoading(true);
+    void fetch(`/api/youtube-search?${params}`, { signal: controller.signal })
+      .then(async (response) => (response.ok ? response.json() : { status: "unavailable" }))
+      .catch(() => (controller.signal.aborted ? undefined : ({ status: "unavailable" } as const)))
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setYoutubeData(result);
+        setYoutubeLoading(false);
+      });
+  };
+
+  const submitQuery = () => {
     const trimmed = query.trim();
     if (!trimmed) return;
 
@@ -314,6 +363,21 @@ export default function SearchPage() {
     // Update URL
     const params = new URLSearchParams({ q: trimmed, type: activeType });
     navigate(`/search?${params}`, { replace: true });
+    if (youtubeAppliesTo(activeType)) loadYoutube(trimmed);
+  };
+
+  // Handle search submission (Enter key)
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitQuery();
+  };
+
+  const handleYoutubeToggle = () => {
+    const next = !youtubeOn;
+    setYoutubeOn(next);
+    setYoutubeAnnouncement(
+      next ? "YouTube results on. Press Enter to search YouTube." : "YouTube results off.",
+    );
   };
 
   // Handle clicking a recent search
@@ -326,6 +390,7 @@ export default function SearchPage() {
     const params = new URLSearchParams({ q, type: activeType, scope: activeScope });
     navigate(`/search?${params}`, { replace: true });
     fetcher.load(`/api/search?${params}`);
+    if (youtubeAppliesTo(activeType)) loadYoutube(q);
   };
 
   // Handle load more
@@ -344,6 +409,7 @@ export default function SearchPage() {
 
   const showRecentSearches = !query.trim() && !isLoading;
   const showResults = query.trim().length > 0;
+  const showYoutubeSection = showResults && youtubeAppliesTo(activeType);
   // The newest recent sits nearest the input. Below md the input is under the list, so show
   // oldest first (DOM order equals visual order); at md and up keep storage order (newest first).
   const recentsInOrder = isMdUp ? recentSearches : [...recentSearches].reverse();
@@ -473,6 +539,7 @@ export default function SearchPage() {
                 isLoading={isLoading}
                 playlists={playlists}
                 scope={activeScope}
+                youtubeActive={showYoutubeSection}
               />
             )}
 
@@ -493,6 +560,24 @@ export default function SearchPage() {
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
               </div>
             )}
+
+            {/* YouTube results: own section below the catalog, never interleaved */}
+            {showYoutubeSection && (
+              <YoutubeSearchSection
+                query={query}
+                submittedQuery={submittedYoutubeQuery}
+                data={youtubeData}
+                isLoading={youtubeLoading}
+                isRefreshing={youtubeLoading && youtubeRefreshing}
+                onSearch={submitQuery}
+                onRefresh={() => {
+                  if (submittedYoutubeQuery) loadYoutube(submittedYoutubeQuery, { refresh: true });
+                }}
+                onRetry={() => {
+                  if (submittedYoutubeQuery) loadYoutube(submittedYoutubeQuery);
+                }}
+              />
+            )}
           </div>
         </div>
 
@@ -505,33 +590,55 @@ export default function SearchPage() {
             roomBarVisible || keyboardBox ? "pb-2" : "pb-[max(env(safe-area-inset-bottom),0.5rem)]",
           )}
         >
-          {/* Scope toggle - above type filters */}
-          <div
-            role="group"
-            aria-label="Search scope"
-            className="container flex flex-wrap gap-2 md:border-b md:pb-2"
-          >
-            {(
-              [
-                { value: "all", label: "All Tracks", ariaLabel: "Search all tracks" },
-                { value: "library", label: "My Library", ariaLabel: "Search my library" },
-              ] as const
-            ).map((s) => {
-              const selected = activeScope === s.value;
-              return (
-                <button
-                  key={s.value}
-                  type="button"
-                  onClick={() => handleScopeChange(s.value)}
-                  aria-label={s.ariaLabel}
-                  aria-pressed={selected}
-                  className={pillClass(selected)}
-                >
-                  {selected ? <Icon name="check" className="h-4 w-4" /> : null}
-                  {s.label}
-                </button>
-              );
-            })}
+          {/* Scope row: scope group (exclusive) + YouTube add-on toggle (additive) */}
+          <div className="container flex flex-wrap items-center gap-2 md:border-b md:pb-2">
+            <div role="group" aria-label="Search scope" className="flex gap-2">
+              {(
+                [
+                  { value: "all", label: "All Tracks", ariaLabel: "Search all tracks" },
+                  { value: "library", label: "My Library", ariaLabel: "Search my library" },
+                ] as const
+              ).map((s) => {
+                const selected = activeScope === s.value;
+                return (
+                  <button
+                    key={s.value}
+                    type="button"
+                    onClick={() => handleScopeChange(s.value)}
+                    aria-label={s.ariaLabel}
+                    aria-pressed={selected}
+                    className={pillClass(selected)}
+                  >
+                    {selected ? <Icon name="check" className="h-4 w-4" /> : null}
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {showYoutubeToggle ? (
+              <button
+                type="button"
+                aria-pressed={youtubeOn}
+                aria-label="Include YouTube results"
+                onClick={handleYoutubeToggle}
+                className={cn(
+                  "ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm transition-colors",
+                  youtubeOn
+                    ? "bg-primary font-semibold text-primary-foreground"
+                    : "border border-input bg-background font-medium hover:bg-muted/60",
+                )}
+              >
+                <Icon
+                  name={youtubeOn ? "check" : "youtube"}
+                  className={cn("h-4 w-4", !youtubeOn && "text-red-500")}
+                />
+                YouTube
+              </button>
+            ) : null}
+          </div>
+          <div role="status" aria-live="polite" className="sr-only">
+            {youtubeAnnouncement}
           </div>
 
           {/* Type filter pills */}
