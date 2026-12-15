@@ -4,6 +4,13 @@ import { getOrCreateAlbum } from "#app/utils/album-management.server";
 import { prisma } from "#app/utils/db.server.ts";
 import { replaceTrackGenresFromStrings } from "#app/utils/track-genres.server.ts";
 import { coerceOptionalInt, pickIntField } from "#app/utils/track-metadata-int.server.ts";
+import {
+  type CuratorEditableField,
+  getCuratorEditedFields,
+} from "./curator-edited-fields.server.ts";
+
+/** One write, plus one retry when the Track changed between read and write. */
+const MAX_WRITE_ATTEMPTS = 2;
 
 function assignOptionalInt(data: Record<string, unknown>, key: string, value: unknown) {
   const coerced = coerceOptionalInt(value);
@@ -28,63 +35,97 @@ export type BackfillTrackMetadataOptions = {
 /**
  * Best-effort metadata backfill from an archived or uploaded audio file.
  * Failures are logged by the caller — persist must not fail when backfill throws.
+ *
+ * Fields a curator has edited keep their stored value; every other field,
+ * and `duration` always, comes from the file (ADR-012 amendment). The scalar
+ * write only lands if the Track has not changed since the edited set was read;
+ * otherwise it retries once with a fresh set, then logs and skips.
  */
 export async function backfillTrackMetadata(
   trackId: string,
   metadata: ExtractedAudioMetadata,
   options: BackfillTrackMetadataOptions = {},
 ): Promise<void> {
-  const trackUpdateData: Record<string, unknown> = {};
-  const existingTrack = await prisma.track.findUnique({
-    where: { id: trackId },
-    select: { artistId: true },
-  });
-
-  if (metadata.title && !options.preserveTitle) trackUpdateData.title = metadata.title;
-  if (metadata.duration !== undefined) trackUpdateData.duration = metadata.duration;
-  if (metadata.albumArtist) trackUpdateData.albumArtist = metadata.albumArtist;
-  assignOptionalInt(trackUpdateData, "bpm", metadata.bpm);
-  if (metadata.label) trackUpdateData.label = metadata.label;
-  if (metadata.isrc) trackUpdateData.isrc = metadata.isrc;
-  assignOptionalInt(trackUpdateData, "originalYear", metadata.originalYear);
-  assignOptionalInt(trackUpdateData, "totalTracks", metadata.totalTracks);
-  assignOptionalInt(trackUpdateData, "totalDiscs", metadata.totalDiscs);
-  if (metadata.lyrics) trackUpdateData.lyrics = metadata.lyrics;
-  assignOptionalInt(trackUpdateData, "trackNumber", metadata.track?.no);
-  const releaseDate = parseOptionalDate(metadata.releaseDate);
-  if (releaseDate) trackUpdateData.releaseDate = releaseDate;
-
-  const originalDate = parseOptionalDate(metadata.originalDate);
-  if (originalDate) trackUpdateData.originalDate = originalDate;
-
-  let artistId = existingTrack?.artistId;
-  if (metadata.artist && !options.preserveArtist) {
-    const artist = await getOrCreateArtist(metadata.artist);
-    artistId = artist.id;
-    trackUpdateData.artistId = artist.id;
-  }
-
-  if (metadata.album && artistId && !options.preserveAlbum) {
-    const album = await getOrCreateAlbum(artistId, metadata.album, pickIntField(metadata.year));
-    if (album) {
-      trackUpdateData.albumId = album.id;
-    }
-  }
-
-  assignOptionalInt(trackUpdateData, "year", metadata.year);
-
-  const hasScalarPatch = Object.keys(trackUpdateData).length > 0;
   const hasGenreBackfill = (metadata.genre?.length ?? 0) > 0;
-  if (!hasScalarPatch && !hasGenreBackfill) return;
+  let edited: Set<CuratorEditableField> = new Set();
 
-  if (hasScalarPatch) {
-    await prisma.track.update({
-      where: { id: trackId },
-      data: trackUpdateData,
+  let written = false;
+  for (let attempt = 1; attempt <= MAX_WRITE_ATTEMPTS && !written; attempt++) {
+    // Compute the edited set before getOrCreateArtist/getOrCreateAlbum so a
+    // kept field never creates an Artist or Album row.
+    const current = await getCuratorEditedFields(trackId);
+    if (!current.trackUpdatedAt) return;
+    edited = current.fields;
+
+    const data = await buildTrackUpdateData(metadata, options, edited, current.artistId);
+    if (Object.keys(data).length === 0) {
+      written = true;
+      break;
+    }
+
+    const { count } = await prisma.track.updateMany({
+      where: { id: trackId, updatedAt: current.trackUpdatedAt },
+      data,
     });
+    written = count > 0;
   }
 
-  if (hasGenreBackfill) {
+  if (!written) {
+    console.warn(
+      `Skipped metadata backfill for track ${trackId}: the track changed during backfill twice`,
+    );
+    return;
+  }
+
+  // Genres are written after the scalar update and sit outside the updatedAt
+  // guard: the window is milliseconds and a genre edit inside it is rare.
+  if (hasGenreBackfill && !edited.has("genre")) {
     await replaceTrackGenresFromStrings(prisma, trackId, metadata.genre);
   }
+}
+
+async function buildTrackUpdateData(
+  metadata: ExtractedAudioMetadata,
+  options: BackfillTrackMetadataOptions,
+  edited: Set<CuratorEditableField>,
+  currentArtistId: string | null,
+): Promise<Record<string, unknown>> {
+  const keep = (field: CuratorEditableField, flag?: boolean) => edited.has(field) || Boolean(flag);
+  const data: Record<string, unknown> = {};
+
+  if (metadata.title && !keep("title", options.preserveTitle)) data.title = metadata.title;
+  // duration is not curator-editable, so it is always backfilled.
+  if (metadata.duration !== undefined) data.duration = metadata.duration;
+  if (metadata.albumArtist && !keep("albumArtist")) data.albumArtist = metadata.albumArtist;
+  if (!keep("bpm")) assignOptionalInt(data, "bpm", metadata.bpm);
+  if (metadata.label && !keep("label")) data.label = metadata.label;
+  if (metadata.isrc && !keep("isrc")) data.isrc = metadata.isrc;
+  if (!keep("originalYear")) assignOptionalInt(data, "originalYear", metadata.originalYear);
+  if (!keep("totalTracks")) assignOptionalInt(data, "totalTracks", metadata.totalTracks);
+  if (!keep("totalDiscs")) assignOptionalInt(data, "totalDiscs", metadata.totalDiscs);
+  if (metadata.lyrics && !keep("lyrics")) data.lyrics = metadata.lyrics;
+  if (!keep("trackNumber")) assignOptionalInt(data, "trackNumber", metadata.track?.no);
+
+  const releaseDate = parseOptionalDate(metadata.releaseDate);
+  if (releaseDate && !keep("releaseDate")) data.releaseDate = releaseDate;
+  const originalDate = parseOptionalDate(metadata.originalDate);
+  if (originalDate && !keep("originalDate")) data.originalDate = originalDate;
+
+  const artistKept = keep("artistId", options.preserveArtist);
+  let artistId = currentArtistId;
+  if (metadata.artist && !artistKept) {
+    const artist = await getOrCreateArtist(metadata.artist);
+    artistId = artist.id;
+    data.artistId = artist.id;
+  }
+
+  // Album follows artist: the file's album belongs to the file's artist.
+  if (metadata.album && artistId && !keep("albumId", options.preserveAlbum) && !artistKept) {
+    const album = await getOrCreateAlbum(artistId, metadata.album, pickIntField(metadata.year));
+    if (album) data.albumId = album.id;
+  }
+
+  if (!keep("year")) assignOptionalInt(data, "year", metadata.year);
+
+  return data;
 }
