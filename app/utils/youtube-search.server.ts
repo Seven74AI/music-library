@@ -112,13 +112,15 @@ export async function searchYouTubeVideos(
     }
 
     if (error instanceof Error) {
-      if (error.message.includes("quota")) {
+      // Case-insensitive: the limit-reached state must not depend on capitalisation (R20).
+      const message = error.message.toLowerCase();
+      if (message.includes("quota")) {
         throw new YouTubeQuotaError();
       }
-      if (error.message.includes("key")) {
+      if (message.includes("key")) {
         throw new YouTubeAuthError();
       }
-      if (error.message.includes("network") || error.message.includes("timeout")) {
+      if (message.includes("network") || message.includes("timeout")) {
         throw new YouTubeNetworkError();
       }
     }
@@ -189,13 +191,15 @@ export async function getYouTubeVideoDetails(videoId: string): Promise<VideoData
     }
 
     if (error instanceof Error) {
-      if (error.message.includes("quota")) {
+      // Case-insensitive: the limit-reached state must not depend on capitalisation (R20).
+      const message = error.message.toLowerCase();
+      if (message.includes("quota")) {
         throw new YouTubeQuotaError();
       }
-      if (error.message.includes("key")) {
+      if (message.includes("key")) {
         throw new YouTubeAuthError();
       }
-      if (error.message.includes("network") || error.message.includes("timeout")) {
+      if (message.includes("network") || message.includes("timeout")) {
         throw new YouTubeNetworkError();
       }
     }
