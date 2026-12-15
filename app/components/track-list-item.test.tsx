@@ -286,15 +286,36 @@ test("drives the Archiving chip and its download title from the ArchiveJob statu
     view.unmount();
   }
 
-  // No job, or a failed job, no audio: the chip stays, without the download title, and the row
-  // does not play.
-  for (const archiveJob of [null, { status: "failed" }]) {
-    const view = renderTrackListItem({ track: { ...mockTrack, archiveJob } });
-    expect(screen.getByText("Archiving")).not.toHaveAttribute("title");
-    await user.click(screen.getByText("Test Song"));
-    expect(mockPlayTrack).not.toHaveBeenCalled();
-    view.unmount();
-  }
+  // No job, no audio: the chip stays, without the download title, and the row does not play.
+  const noJob = renderTrackListItem({ track: { ...mockTrack, archiveJob: null } });
+  expect(screen.getByText("Archiving")).not.toHaveAttribute("title");
+  expect(screen.queryByText("Audio unavailable")).toBeNull();
+  await user.click(screen.getByText("Test Song"));
+  expect(mockPlayTrack).not.toHaveBeenCalled();
+  noJob.unmount();
+
+  // Failed job, no audio (gh-805): "Audio unavailable" replaces "Archiving", no retry in the row,
+  // and the row does not play.
+  const failed = renderTrackListItem({ track: { ...mockTrack, archiveJob: { status: "failed" } } });
+  expect(screen.getByText("Audio unavailable")).toBeDefined();
+  expect(screen.queryByText("Archiving")).toBeNull();
+  expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+  await user.click(screen.getByText("Test Song"));
+  expect(mockPlayTrack).not.toHaveBeenCalled();
+  failed.unmount();
+
+  // A failed job on a deleted video, or once the file has landed: no unavailable chip.
+  const deletedFailed = renderTrackListItem({
+    isDeleted: true,
+    track: { ...mockTrack, archiveJob: { status: "failed" } },
+  });
+  expect(screen.queryByText("Audio unavailable")).toBeNull();
+  deletedFailed.unmount();
+  const landedFailed = renderTrackListItem({
+    track: { ...playableTrack, archiveJob: { status: "failed" } },
+  });
+  expect(screen.queryByText("Audio unavailable")).toBeNull();
+  landedFailed.unmount();
 
   // Completed job but still no audio file: no Archiving chip.
   const completed = renderTrackListItem({
