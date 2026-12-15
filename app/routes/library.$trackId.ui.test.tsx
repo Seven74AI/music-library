@@ -155,6 +155,8 @@ type LoaderData = {
   hasAudioFile?: boolean;
   archiveJobStatus?: string | null;
   audioProcessing?: boolean;
+  audioUnavailable?: boolean;
+  audioRetryable?: boolean;
   hasVideo?: boolean;
   karaokeVersionId?: string | null;
   hasCurrentKaraoke?: boolean;
@@ -885,6 +887,123 @@ test("polling never runs for a playable track, a listener without access, or aft
   processing.unmount();
   await act(() => vi.advanceTimersByTimeAsync(45_000));
   expect(status.calls).toBe(0);
+});
+
+function unavailableData(overrides: Partial<LoaderData> = {}) {
+  return processingData({
+    archiveJobStatus: "failed",
+    audioProcessing: false,
+    audioUnavailable: true,
+    audioRetryable: true,
+    ...overrides,
+  });
+}
+
+/** Stubs `fetch` for the retry resource; `next` decides each answer. */
+function stubRetry() {
+  const retry = {
+    bodies: [] as string[],
+    next: "retried" as "retried" | "refused" | "network-error",
+    release: null as null | (() => void),
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname !== "/resources/track-audio-retry" || init?.method !== "POST") {
+        throw new Error(`unexpected fetch ${url.pathname}`);
+      }
+      retry.bodies.push(String(init.body));
+      await new Promise<void>((resolve) => (retry.release = resolve));
+      if (retry.next === "network-error") throw new TypeError("offline");
+      if (retry.next === "refused") {
+        return Response.json({ status: "error" }, { status: 409 });
+      }
+      return Response.json({ status: "retried" });
+    }),
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return retry;
+}
+
+test("a failed download says Audio unavailable, with Retry only for a listener who has the track", async () => {
+  const user = userEvent.setup();
+  const inLibrary = renderTrack(unavailableData());
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("Audio unavailable.");
+  expect(within(alert).getByRole("button", { name: "Retry download" })).toBeEnabled();
+  const play = screen.getByRole("button", { name: "Play" });
+  expect(play).toBeDisabled();
+  expect(play.getAttribute("aria-describedby")).toBe(alert.id);
+  await user.click(play);
+  expect(player.playTrack).not.toHaveBeenCalled();
+  expect(screen.queryByText("No audio for this track yet.")).not.toBeInTheDocument();
+  expect(screen.queryByText(PROCESSING_LINE)).not.toBeInTheDocument();
+  expectNoExclamation();
+  inLibrary.unmount();
+
+  // Reachable only through a playlist: the line, but no Retry (OQ-5).
+  const playlistOnly = renderTrack(unavailableData({ isInUserLibrary: false, canDownload: true }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Audio unavailable.");
+  expect(screen.queryByRole("button", { name: "Retry download" })).not.toBeInTheDocument();
+  playlistOnly.unmount();
+
+  // In the library but a retry would be refused now (cooldown, cookie failure, downloads off):
+  // the line alone.
+  const notRetryable = renderTrack(unavailableData({ audioRetryable: false }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Audio unavailable.");
+  expect(screen.queryByRole("button", { name: "Retry download" })).not.toBeInTheDocument();
+  notRetryable.unmount();
+
+  // No access at all: plain "No audio", no failed line.
+  renderTrack(
+    unavailableData({ isInUserLibrary: false, canDownload: false, containingPlaylists: [] }),
+  );
+  expect(screen.queryByText("Audio unavailable.")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Play" })).toHaveAccessibleDescription(
+    "No audio for this track yet.",
+  );
+});
+
+test("Retry download shows Retrying…, posts once, and the processing line takes over; a refused or failed retry says so and offers the button again", async () => {
+  const user = userEvent.setup();
+  const retry = stubRetry();
+  const state = renderTrackWithLoader(unavailableData());
+  const button = await screen.findByRole("button", { name: "Retry download" });
+
+  // Refused (for example already retried elsewhere): the button comes back with an error.
+  retry.next = "refused";
+  await user.click(button);
+  const retrying = screen.getByRole("button", { name: "Retrying…" });
+  expect(retrying).toBeDisabled();
+  await user.click(retrying);
+  expect(retry.bodies).toHaveLength(1);
+  await act(async () => retry.release?.());
+  expect(await screen.findByText(/couldn.t retry/i)).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toContainElement(screen.getByText(/couldn.t retry/i));
+  expect(screen.getByRole("button", { name: "Retry download" })).toBeEnabled();
+
+  // A network failure behaves the same and never reaches the error boundary.
+  retry.next = "network-error";
+  await user.click(screen.getByRole("button", { name: "Retry download" }));
+  await act(async () => retry.release?.());
+  expect(await screen.findByRole("button", { name: "Retry download" })).toBeEnabled();
+  expect(screen.getByText(/couldn.t retry/i)).toBeInTheDocument();
+
+  // Success: the job is pending again, the loader says so, the processing line replaces this one.
+  retry.next = "retried";
+  const loadsBefore = state.loads;
+  await user.click(screen.getByRole("button", { name: "Retry download" }));
+  expect(new URLSearchParams(retry.bodies.at(-1)).get("trackId")).toBe("track-1");
+  state.current = processingData();
+  await act(async () => retry.release?.());
+  expect(await screen.findByText(PROCESSING_LINE)).toBeInTheDocument();
+  expect(state.loads).toBe(loadsBefore + 1);
+  expect(screen.queryByText("Audio unavailable.")).not.toBeInTheDocument();
+  expect(screen.queryByText(/couldn.t retry/i)).not.toBeInTheDocument();
+  expect(retry.bodies).toHaveLength(3);
 });
 
 test("Play shows Preparing… with a real ellipsis while the next track loads", () => {

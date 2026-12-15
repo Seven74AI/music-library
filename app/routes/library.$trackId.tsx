@@ -36,7 +36,14 @@ import { Icon } from "#app/components/ui/icon.tsx";
 import { ToastAction } from "#app/components/ui/toast.tsx";
 import { toast } from "#app/components/ui/use-toast.ts";
 import { selectBestAudioFile } from "#app/domain/audio-format.ts";
-import { isAudioProcessing } from "#app/features/audio-archive/audio-processing.ts";
+import {
+  isAudioProcessing,
+  isAudioUnavailable,
+} from "#app/features/audio-archive/audio-processing.ts";
+import {
+  canListenerRetryArchiveJob,
+  isAudioArchiveEnabled,
+} from "#app/features/audio-archive/retry-failed-archive-job.server.ts";
 import { useOptionalPartyRoom } from "#app/features/party-room/party-room-provider.tsx";
 import { hasReadyKaraokeVersion, singReason } from "#app/features/track-video/karaoke-ready.ts";
 import { useTrackVideoRemovedSignal } from "#app/features/track-video/video-presence.ts";
@@ -286,7 +293,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           sampleRate: true,
         },
       },
-      archiveJob: { select: { status: true } },
+      archiveJob: { select: { status: true, lastAttemptAt: true, errorHistory: true } },
       userTracks: {
         where: { userId, isActive: true, deletedAt: null },
         select: { id: true, createdAt: true },
@@ -358,6 +365,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   const { userTracks, servicePlaylistTracks, audioFiles, archiveJob, ...trackRest } = trackRaw;
   const archiveJobStatus = archiveJob?.status ?? null;
+  const audioUnavailable = isAudioUnavailable({
+    hasAudioFile: audioFiles.length > 0,
+    archiveJobStatus,
+  });
   const isInUserLibrary = userTracks.length > 0;
   const canAccessAudio =
     isInUserLibrary || containingPlaylists.length > 0 || servicePlaylistTracks.length > 0;
@@ -375,6 +386,19 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     archiveJobStatus,
     // Before the access filter too: no audio file yet, and the archive worker still owes one.
     audioProcessing: isAudioProcessing({ hasAudioFile: audioFiles.length > 0, archiveJobStatus }),
+    // Before the access filter too: no audio file and the download failed (gh-805).
+    audioUnavailable,
+    // Whether a listener retry would be accepted now (cooldown, not an auth/cookie failure,
+    // downloads on); the page hides Retry otherwise.
+    audioRetryable:
+      audioUnavailable &&
+      canListenerRetryArchiveJob({
+        status: archiveJobStatus,
+        lastAttemptAt: archiveJob?.lastAttemptAt,
+        errorHistory: archiveJob?.errorHistory,
+        now: new Date(),
+        archiveEnabled: isAudioArchiveEnabled(),
+      }),
     // Music video presence for this page (docs/music-videos.md); the player asks on demand.
     hasVideo: video !== null,
     karaokeVersionId: karaoke.editorVersionId,
@@ -846,6 +870,77 @@ function useSingKaraoke(trackId: string) {
   return { sing, pending };
 }
 
+type RetryState = "idle" | "retrying" | "failed";
+
+/**
+ * The failed-download line (gh-805, ux-placement §5.3): "Audio unavailable." and, for a listener
+ * with the track in their library, "Retry download". A plain fetch, not a fetcher: a refused
+ * retry (403, 409) or a network failure must show the inline error, never the route
+ * ErrorBoundary. On success the page revalidates its loader, which swaps this line for the
+ * processing line and its polling.
+ */
+function AudioUnavailableLine({
+  id,
+  trackId,
+  canRetry,
+}: {
+  id: string;
+  trackId: string;
+  canRetry: boolean;
+}) {
+  const revalidator = useRevalidator();
+  const [state, setState] = useState<RetryState>("idle");
+  // A same-tick double click still sends one request.
+  const inFlight = useRef(false);
+
+  const retry = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setState("retrying");
+    let retried = false;
+    try {
+      const response = await fetch("/resources/track-audio-retry", {
+        method: "POST",
+        body: new URLSearchParams({ trackId }),
+        headers: { Accept: "application/json" },
+      });
+      const body = (await response.json().catch(() => null)) as { status?: unknown } | null;
+      retried = response.ok && body?.status === "retried";
+    } catch {
+      retried = false;
+    }
+    // On success stay "Retrying…" until the loader answer replaces this line with the
+    // processing line; if the line is still here after that, offer the button again.
+    if (retried) await revalidator.revalidate().catch(() => undefined);
+    inFlight.current = false;
+    setState(retried ? "idle" : "failed");
+  };
+
+  return (
+    <div role="alert" id={id} className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="flex items-center gap-2 text-destructive">
+        <Icon name="speaker-x-mark" className="h-4 w-4" aria-hidden />
+        Audio unavailable.
+      </span>
+      {canRetry ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={state === "retrying"}
+          onClick={() => void retry()}
+        >
+          {state === "retrying" ? "Retrying…" : "Retry download"}
+        </Button>
+      ) : null}
+      {state === "failed" ? (
+        // Inside the alert region above, so it is announced when it appears.
+        <span className="w-full text-destructive">Couldn't retry. Try again.</span>
+      ) : null}
+    </div>
+  );
+}
+
 export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const { track } = loaderData;
   const isInUserLibrary = loaderData.isInUserLibrary ?? false;
@@ -940,13 +1035,17 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
   const libraryPending = libraryFetcher.state !== "idle";
   const hasAudioFile = loaderData.hasAudioFile ?? false;
   const audioProcessing = loaderData.audioProcessing ?? false;
+  const audioUnavailable = loaderData.audioUnavailable ?? false;
+  const audioRetryable = loaderData.audioRetryable ?? false;
   const playBlocked: PlayBlocked = hasAudio
     ? null
     : hasAudioFile && !canDownload
       ? "no-access"
       : audioProcessing && canDownload
         ? "processing"
-        : "no-audio";
+        : audioUnavailable && canDownload
+          ? "unavailable"
+          : "no-audio";
   const isProcessing = playBlocked === "processing";
   const processingLineId = useId();
 
@@ -1187,6 +1286,16 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
                   <Icon name="clock" className="h-4 w-4" aria-hidden />
                   Audio is processing. This track will be playable when the download finishes.
                 </p>
+              ) : null}
+              {playBlocked === "unavailable" ? (
+                <AudioUnavailableLine
+                  key={track.id}
+                  id={processingLineId}
+                  trackId={track.id}
+                  // OQ-5: only a listener who has the track in their library may retry, and only
+                  // while a retry would be accepted (cooldown, no auth failure, downloads on).
+                  canRetry={Boolean(user) && isInUserLibrary && audioRetryable}
+                />
               ) : null}
               {/* Always present so screen readers pick up the text when it arrives. */}
               <p role="status" className="sr-only">
