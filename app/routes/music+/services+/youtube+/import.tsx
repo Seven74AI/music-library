@@ -177,10 +177,9 @@ export default function YouTubeImportPage() {
             </p>
           </div>
           <p className="text-sm text-green-700 dark:text-green-300 mt-1">
-            Track has been added to your library and queued for audio archiving.
-            {importResult.action === "updated"
-              ? " (Existing track updated)"
-              : " (New track created)"}
+            {importResult.action === "unchanged"
+              ? "This track is already in the catalog. Its title, artist and duration were kept as they are."
+              : "Track has been added to your library and queued for audio archiving. (New track created)"}
           </p>
         </div>
       )}
