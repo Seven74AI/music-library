@@ -105,7 +105,7 @@ describe("YouTubeTrackSyncProcessor", () => {
       expect(trackProcessor.shouldPreserveTrackData(existingTrack, newItem)).toBe(false);
     });
 
-    test("does not preserve data when video is not deleted", () => {
+    test("preserves curator metadata of an existing track when YouTube reports a new title", () => {
       const existingTrack = {
         title: "Original Video Title",
       };
@@ -123,7 +123,7 @@ describe("YouTubeTrackSyncProcessor", () => {
         },
       };
 
-      expect(trackProcessor.shouldPreserveTrackData(existingTrack, newItem)).toBe(false);
+      expect(trackProcessor.shouldPreserveTrackData(existingTrack, newItem)).toBe(true);
     });
 
     test("preserves metadata when the track has archived audio", () => {
@@ -139,6 +139,18 @@ describe("YouTubeTrackSyncProcessor", () => {
       };
 
       expect(trackProcessor.shouldPreserveTrackData(existingTrack, newItem)).toBe(true);
+    });
+
+    test("refreshes an existing track whose title is still a placeholder", () => {
+      const existingTrack = { title: "Unknown Title" };
+      const newItem: YouTubePlaylistItem = {
+        snippet: {
+          title: "Real Song Title",
+          resourceId: { videoId: "test123" },
+        },
+      };
+
+      expect(trackProcessor.shouldPreserveTrackData(existingTrack, newItem)).toBe(false);
     });
 
     test("returns false when no existing track", () => {
