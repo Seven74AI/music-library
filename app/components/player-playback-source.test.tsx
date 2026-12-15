@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import {
   getPlaybackSource,
@@ -116,5 +117,52 @@ describe("PlaybackSourceIndicator", () => {
       "title",
       "Playback recovered to streaming after a media error (downloaded copy failed)",
     );
+  });
+
+  test("tapping the icon explains it; tapping elsewhere or a source change closes it", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <div>
+        <PlaybackSourceIndicator
+          source="stream"
+          hasDownloadedCopy
+          recoveredFromMediaError={false}
+        />
+        <p>Elsewhere</p>
+      </div>,
+    );
+
+    // Screen readers: the tappable button is named by the icon's label.
+    const trigger = screen.getByRole("button", { name: "Streaming" });
+    await user.click(trigger);
+    expect(await screen.findByTestId("player-source-explanation")).toHaveTextContent(
+      "Streaming (downloaded copy available)",
+    );
+    expect(screen.getByTestId("player-source-indicator")).toHaveAttribute(
+      "title",
+      "Streaming (downloaded copy available)",
+    );
+
+    await user.click(screen.getByText("Elsewhere"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("player-source-explanation")).toBeNull();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Streaming" }));
+    expect(await screen.findByTestId("player-source-explanation")).toBeInTheDocument();
+    rerender(
+      <div>
+        <PlaybackSourceIndicator
+          source="cache"
+          hasDownloadedCopy={false}
+          recoveredFromMediaError={false}
+        />
+        <p>Elsewhere</p>
+      </div>,
+    );
+    await waitFor(() => {
+      expect(screen.queryByTestId("player-source-explanation")).toBeNull();
+    });
+    expect(screen.getByRole("button", { name: "Playing from cache" })).toBeInTheDocument();
   });
 });
