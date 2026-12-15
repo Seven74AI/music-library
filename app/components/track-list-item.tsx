@@ -329,6 +329,8 @@ export const TrackListItem = memo(function TrackListItem({
   const handleEditorOpenChange = useCallback((open: boolean) => {
     setIsEditorOpen(open);
     if (open) return;
+    // A restored tab and draft belong to that one reopening, not to later opens.
+    setEditorRestore(null);
     const returnTarget = detailsReturnFocusRef.current;
     detailsReturnFocusRef.current = null;
     window.setTimeout(() => {

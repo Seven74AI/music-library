@@ -202,8 +202,7 @@ test.describe("Global Search", () => {
     await expect(rows.first()).toBeVisible({ timeout: 10000 });
     await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(15);
 
-    const scroller = page
-      .getByRole("list")
+    const scroller = rows
       .first()
       .locator("xpath=ancestor::div[contains(@class, 'overflow-y-auto')][1]");
     await expect
@@ -213,14 +212,21 @@ test.describe("Global Search", () => {
     const scrollerHandle = await scroller.elementHandle();
     if (!scrollerHandle) throw new Error("search scroll container not found");
     const scrollTop = () => scrollerHandle.evaluate((el) => el.scrollTop);
-    expect(await scrollTop()).toBe(0);
 
-    const moreActions = rows.first().getByRole("button", { name: "More actions" });
+    // Scroll the results down and use a row further down that is in view, so a
+    // focus-driven scroll jump on open or close would show.
+    const row = rows.nth(8);
+    await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect.poll(scrollTop).toBeGreaterThan(0);
+    await expect(row).toBeInViewport();
+    const scrolledTo = await scrollTop();
+
+    const moreActions = row.getByRole("button", { name: "More actions" });
     await moreActions.click();
     await page.getByRole("menuitem", { name: "View track details" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("Track Information")).toBeVisible();
-    expect(await scrollTop()).toBe(0);
+    expect(await scrollTop()).toBe(scrolledTo);
     await expect(searchInput).toHaveValue(word);
 
     await page.keyboard.press("Escape");
@@ -230,9 +236,10 @@ test.describe("Global Search", () => {
     // Keyboard: focus returns to the row's menu button inside the list, and the
     // dialog's scroll lock lets go once its close animation ends.
     await expect(moreActions).toBeFocused();
+    expect(await scrollTop()).toBe(scrolledTo);
     await expect(async () => {
       await page.keyboard.press("PageDown");
-      expect(await scrollTop()).toBeGreaterThan(0);
+      expect(await scrollTop()).toBeGreaterThan(scrolledTo);
     }).toPass({ timeout: 5000 });
 
     // Wheel over the list: once the keyboard scroll settles, wheel back up.

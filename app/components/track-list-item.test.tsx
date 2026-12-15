@@ -131,18 +131,25 @@ vi.mock("./track-details-dialog", () => ({
     trackId,
     open,
     initialTab,
+    initialDraft,
     onOpenChange,
   }: {
     trackId: string;
     open: boolean;
     initialTab?: string;
+    initialDraft?: Record<string, unknown> | null;
     onOpenChange: (open: boolean) => void;
   }) =>
     open ? (
       initialTab === "notes" ? (
         <div role="dialog" aria-label={`Notes for ${trackId} on ${initialTab}`} />
       ) : (
-        <div role="dialog" aria-label="Track details dialog">
+        <div
+          role="dialog"
+          aria-label="Track details dialog"
+          data-initial-tab={initialTab}
+          data-has-draft={initialDraft ? "true" : "false"}
+        >
           <span>editor for {trackId}</span>
           <button type="button" onClick={() => onOpenChange(false)}>
             Close details
@@ -768,8 +775,16 @@ test("curator mobile row menu opens TrackDetailsDialog without playing", async (
   expect(mockPlayTrack).not.toHaveBeenCalled();
 });
 
-test("a restored track-edit dialog reopens only for a curator", () => {
-  const restored = [{ dialogType: "track-edit" as const, entityId: "track-1", tab: "history" }];
+test("a restored track-edit dialog reopens only for a curator, once", async () => {
+  const user = userEvent.setup();
+  const restored = [
+    {
+      dialogType: "track-edit" as const,
+      entityId: "track-1",
+      tab: "history",
+      unsavedChanges: { title: "Draft title" },
+    },
+  ];
 
   userState.current = userWithRole("user");
   publishRestoredDialogs(restored);
@@ -780,8 +795,19 @@ test("a restored track-edit dialog reopens only for a curator", () => {
   userState.current = userWithRole("curator");
   publishRestoredDialogs(restored);
   renderTrackListItem({ track: playableTrack });
-  expect(screen.getByRole("dialog", { name: "Track details dialog" })).toBeDefined();
+  const restoredDialog = screen.getByRole("dialog", { name: "Track details dialog" });
+  expect(restoredDialog.getAttribute("data-initial-tab")).toBe("history");
+  expect(restoredDialog.getAttribute("data-has-draft")).toBe("true");
   expect(mockPlayTrack).not.toHaveBeenCalled();
+
+  // After closing, a fresh "View track details" starts on Basic with no draft.
+  await user.click(screen.getByRole("button", { name: "Close details" }));
+  expect(screen.queryByRole("dialog", { name: "Track details dialog" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "View track details" }));
+  const reopened = await screen.findByRole("dialog", { name: "Track details dialog" });
+  expect(reopened.getAttribute("data-initial-tab")).toBe("basic");
+  expect(reopened.getAttribute("data-has-draft")).toBe("false");
   publishRestoredDialogs([]);
 });
 
