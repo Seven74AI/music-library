@@ -47,6 +47,7 @@ model User {
   curatorNotes        CuratorNote[]     @relation("CuratorNotes")
   curatorBadges       CuratorBadge[]    @relation("CuratorBadges")
   passwordResetGrants PasswordResetGrant[]
+  youtubeSearchDailyCounts YouTubeSearchDailyCount[]
 }
 
 model PlayerState {
@@ -101,6 +102,18 @@ model DailyUsageStat {
 
   @@unique([day, metric])
   @@index([metric, day])
+}
+
+/// Per-user YouTube search count for one UTC day (daily cap, gh-799).
+/// Incremented by one atomic INSERT ... ON CONFLICT statement, never count-then-insert.
+model YouTubeSearchDailyCount {
+  userId String
+  /// UTC day as YYYY-MM-DD
+  day    String
+  count  Int    @default(0)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
 }
 
 model DailyActiveUser {
