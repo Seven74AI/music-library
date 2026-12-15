@@ -366,3 +366,74 @@ test("listeners never see a Video tab", () => {
   expect(screen.queryByRole("tab", { name: "Video" })).toBeNull();
   expect(screen.queryByText("Start fake upload")).toBeNull();
 });
+
+const rowTrack = {
+  title: "Offline Song",
+  artist: { name: "Offline Artist" },
+  duration: 245,
+  album: { name: "Offline Album" },
+};
+
+function renderDialogWithFallback() {
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: (
+          <TrackDetailsDialog
+            trackId="track-1"
+            open
+            onOpenChange={vi.fn()}
+            fallbackTrack={rowTrack}
+          />
+        ),
+      },
+    ],
+    { initialEntries: ["/"] },
+  );
+  return render(<RouterProvider router={router} />);
+}
+
+test("offline: shows the row's artist, album and duration without loading", () => {
+  const onLine = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+  try {
+    renderDialogWithFallback();
+    const dialog = screen.getByRole("dialog");
+    expect(mockLoad).not.toHaveBeenCalled();
+    expect(within(dialog).getByText("Artist: Offline Artist")).toBeDefined();
+    expect(within(dialog).getByText("Album: Offline Album")).toBeDefined();
+    expect(within(dialog).getByText("Duration: 4:05")).toBeDefined();
+    expect(within(dialog).queryByRole("tab")).toBeNull();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+
+test("a failed details load shows the row's fields instead of spinning", () => {
+  let rerenderDialog = () => {};
+  function Harness() {
+    const [, setTick] = useState(0);
+    rerenderDialog = () => setTick((tick) => tick + 1);
+    return (
+      <TrackDetailsDialog trackId="track-1" open onOpenChange={vi.fn()} fallbackTrack={rowTrack} />
+    );
+  }
+  const router = createMemoryRouter([{ path: "/", element: <Harness /> }], {
+    initialEntries: ["/"],
+  });
+  render(<RouterProvider router={router} />);
+  expect(mockLoad).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Loading track details...")).toBeDefined();
+
+  // The load runs, then settles with no details: the request failed.
+  fetcherState = "loading";
+  act(() => rerenderDialog());
+  fetcherState = "idle";
+  act(() => rerenderDialog());
+
+  const dialog = screen.getByRole("dialog");
+  expect(screen.queryByText("Loading track details...")).toBeNull();
+  expect(within(dialog).getByText("Artist: Offline Artist")).toBeDefined();
+  expect(within(dialog).getByText("Duration: 4:05")).toBeDefined();
+  expect(mockLoad).toHaveBeenCalledTimes(1);
+});

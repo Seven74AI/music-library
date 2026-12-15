@@ -1186,7 +1186,6 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
                       showAudioFileDownload={relatedTrack.isInUserLibrary}
                       playlistContext={relatedContext}
                       showDuration
-                      isCurator={canCurate}
                     />
                   ))}
                 </div>
