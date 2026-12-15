@@ -54,6 +54,8 @@ interface PlayerChromeProps {
   loopMode: "off" | "all" | "one";
   isShuffleEnabled: boolean;
   isDownloading: boolean;
+  /** When the sleep timer stops playback (epoch ms), or null when none is set. */
+  sleepTimerEndAt: number | null;
   sleepTimerLabel: string | null;
   hasNext: boolean;
   hasPrevious: boolean;
@@ -243,6 +245,7 @@ function PlayerNowPlayingSheet({
   loopMode,
   isShuffleEnabled,
   isDownloading,
+  sleepTimerEndAt,
   sleepTimerLabel,
   playbackSource,
   hasNext,
@@ -519,6 +522,7 @@ function PlayerNowPlayingSheet({
             <Icon name="plus" className="h-4 w-4" />
           </Button>
           <SleepTimerControl
+            sleepTimerEndAt={sleepTimerEndAt}
             sleepTimerLabel={sleepTimerLabel}
             onStart={onStartSleepTimer}
             onClear={onClearSleepTimer}
@@ -637,6 +641,7 @@ function PlayerDesktopBar({
   loopMode,
   isShuffleEnabled,
   isDownloading,
+  sleepTimerEndAt,
   sleepTimerLabel,
   hasNext,
   hasPrevious,
@@ -746,6 +751,7 @@ function PlayerDesktopBar({
         />
       </div>
       <SleepTimerControl
+        sleepTimerEndAt={sleepTimerEndAt}
         sleepTimerLabel={sleepTimerLabel}
         onStart={onStartSleepTimer}
         onClear={onClearSleepTimer}
