@@ -7,7 +7,7 @@
 import { render, screen } from "@testing-library/react";
 import { createMemoryRouter, createRoutesStub, RouterProvider } from "react-router";
 import { parseString } from "set-cookie-parser";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { loader as rootLoader } from "#app/root.tsx";
 import { getSessionExpirationDate, sessionKey } from "#app/utils/auth.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
@@ -19,7 +19,7 @@ import {
   loader,
   ErrorBoundary,
 } from "./fingerprint-failures.tsx";
-import type { FingerprintFailuresLoaderData } from "#app/routes/api+/admin+/fingerprint-failures.tsx";
+import { type FingerprintFailuresLoaderData } from "#app/features/admin/fingerprint-failures.server.ts";
 
 async function createAdminSession() {
   const user = await prisma.user.create({
@@ -51,12 +51,6 @@ async function createAdminSession() {
   }).toString();
 }
 
-function trustedOrigin() {
-  const configured = process.env.SITE_URL?.trim();
-  if (configured) return configured.replace(/\/$/, "");
-  return `http://127.0.0.1:${process.env.PORT || "3000"}`;
-}
-
 const emptyLoaderData: FingerprintFailuresLoaderData = {
   stats: {
     total: 0,
@@ -76,12 +70,46 @@ const emptyLoaderData: FingerprintFailuresLoaderData = {
   totalFailures: 0,
 };
 
+// The page reads in-process; any outbound fetch is a regression and must fail loudly.
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => Response.json(emptyLoaderData)) as unknown as typeof fetch,
+    vi.fn(async () => {
+      throw new TypeError("unexpected fetch");
+    }) as unknown as typeof fetch,
   );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
 });
+
+/** One audio file with a content hash but no fingerprint: a fingerprint failure. */
+async function createFingerprintFailure(format: string) {
+  const service = await prisma.service.upsert({
+    where: { name: "local" },
+    update: {},
+    create: { name: "local", displayName: "Local Upload", baseUrl: "", isActive: true },
+  });
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const track = await prisma.track.create({
+    data: {
+      title: `Failure ${format} ${suffix}`,
+      externalId: `ext-${suffix}`,
+      service: { connect: { id: service.id } },
+      artist: { create: { name: "Meryl", normalizedName: `meryl-${suffix}` } },
+    },
+  });
+  return prisma.trackAudioFile.create({
+    data: {
+      trackId: track.id,
+      objectKey: `audio/test/${track.id}.${format}`,
+      contentHash: `hash-${suffix}`,
+      format,
+      fileSize: 1024,
+      serviceId: service.id,
+    },
+  });
+}
 
 test("track title and View open the library track page", async () => {
   const failureRow: FingerprintFailuresLoaderData["failures"][number] = {
@@ -182,6 +210,7 @@ test("The fingerprint-failures admin page renders heading and stats", async () =
 });
 
 test("The fingerprint-failures admin page shows empty state", async () => {
+  await prisma.trackAudioFile.deleteMany();
   const cookieHeader = await createAdminSession();
 
   const App = createRoutesStub([
@@ -263,33 +292,48 @@ test("Non-admin users get 403 error", async () => {
   await screen.findByText(/you must be an admin/i, {}, { timeout: 5000 });
 });
 
-test("fingerprint-failures lookup uses a trusted origin and only the session cookie", async () => {
+// #783: the page used to fetch its own API over HTTP (to SITE_URL) and parse the
+// body as JSON. A failed request or a non-JSON answer became an unexpected error.
+test.each([
+  [
+    "the internal request is rejected",
+    async () => {
+      throw new TypeError("fetch failed");
+    },
+  ],
+  [
+    "the internal request answers with HTML",
+    async () => new Response("<!doctype html><html></html>", { status: 200 }),
+  ],
+])("fingerprint-failures page loads its data and filters when %s", async (_label, impl) => {
+  await prisma.trackAudioFile.deleteMany();
+  const flac = await createFingerprintFailure("flac");
+  const mp3 = await createFingerprintFailure("mp3");
   const cookieHeader = await createAdminSession();
-  const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-    Response.json(emptyLoaderData),
-  );
+  const fetchMock = vi.fn(impl);
   vi.stubGlobal("fetch", fetchMock);
 
-  const request = new Request(
-    "http://evil.example/music/admin/fingerprint-failures?format=flac&page=2",
-    {
-      headers: {
-        cookie: `${cookieHeader}; theme=dark`,
-        authorization: "Bearer leaked-token",
-        "x-forwarded-host": "evil.example",
-      },
-    },
-  );
+  const load = (search: string) => {
+    const request = new Request(`http://localhost/music/admin/fingerprint-failures${search}`, {
+      headers: { cookie: cookieHeader },
+    });
+    return loader({ request, url: new URL(request.url) } as never);
+  };
 
-  await loader({ request, url: new URL(request.url) } as never);
+  const all = await load("");
+  expect(all.stats).toMatchObject({ total: 2, withContentHash: 2, fingerprintFailed: 2 });
+  expect(all.failures.map((f) => f.id).sort()).toEqual([flac.id, mp3.id].sort());
+  expect(all.availableFormats).toEqual(["flac", "mp3"]);
 
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-  const [fetchedUrl, init] = fetchMock.mock.calls[0]!;
-  expect(String(fetchedUrl)).toBe(
-    `${trustedOrigin()}/api/admin/fingerprint-failures?format=flac&page=2`,
-  );
-  const headers = new Headers(init?.headers);
-  expect(headers.get("cookie")).toBe(cookieHeader);
-  expect(headers.get("authorization")).toBeNull();
-  expect(headers.get("x-forwarded-host")).toBeNull();
+  const flacOnly = await load("?format=flac&service=local&size=small");
+  expect(flacOnly.filters).toEqual({ format: "flac", service: "local", size: "small" });
+  expect(flacOnly.failures.map((f) => f.id)).toEqual([flac.id]);
+  expect(flacOnly.totalFailures).toBe(1);
+
+  const pageTwo = await load("?pageSize=1&page=2");
+  expect(pageTwo.page).toBe(2);
+  expect(pageTwo.totalPages).toBe(2);
+  expect(pageTwo.failures).toHaveLength(1);
+
+  expect(fetchMock).not.toHaveBeenCalled();
 });
