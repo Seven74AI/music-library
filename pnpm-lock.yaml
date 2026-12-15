@@ -296,8 +296,8 @@ importers:
         specifier: ^8.5.2
         version: 8.5.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       remix-auth:
-        specifier: ^5.0.0
-        version: 5.0.0
+        specifier: ^5.1.0
+        version: 5.1.0
       remix-utils:
         specifier: ^10.0.1
         version: 10.0.1(@oslojs/crypto@1.0.1)(@oslojs/encoding@1.1.0)(@standard-schema/spec@1.1.0)(intl-parse-accept-language@1.0.0)(react-router@8.5.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
@@ -5742,8 +5742,8 @@ packages:
   remeda@2.33.4:
     resolution: {integrity: sha512-ygHswjlc/opg2VrtiYvUOPLjxjtdKvjGz1/plDhkG66hjNjFr1xmfrs2ClNFo/E6TyUFiwYNh53bKV26oBoMGQ==}
 
-  remix-auth@5.0.0:
-    resolution: {integrity: sha512-Mhv2Vmf6/wxlRNK6wS6M33Ubkd3wc8OpZ/se4pFfxJks3hzbsh8zp6emMpE6tTuJ1KiHsKilMBs708zwkJCNJA==}
+  remix-auth@5.1.0:
+    resolution: {integrity: sha512-khv9+dR5kt3OgJHMWivjsHANb/cn6dzWjFS9k5GWKA+NFOsmy4cEDCuz4s/hT4yOnBo8d9jNNq02XzL1T+PJnQ==}
     engines: {node: '>=20.0.0'}
 
   remix-flat-routes@0.8.6:
@@ -11848,7 +11848,7 @@ snapshots:
 
   remeda@2.33.4: {}
 
-  remix-auth@5.0.0:
+  remix-auth@5.1.0:
     dependencies:
       '@edgefirst-dev/data': 0.0.4
       '@remix-run/headers': 1.1.0
