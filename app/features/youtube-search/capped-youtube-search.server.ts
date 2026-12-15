@@ -6,22 +6,24 @@
  * `searchYouTubeCapped`:
  *
  * - Repeat queries are served from a 1 h cache shared across users, keyed by
- *   the normalised query. The entry is managed by hand (not cachified) so no
- *   per-user decision is ever shared through an in-flight fetch. A hit never touches the burst guard, the daily
+ *   the normalised query. A hit never touches the burst guard, the daily
  *   counter or the YouTube API.
- * - On a miss (or a forced refresh) a non-admin user passes a 5/min in-memory
- *   burst guard and an atomic per-user, per-UTC-day database counter capped at
- *   20. Admins skip both.
+ * - On a miss (or a forced refresh) a non-admin user first reserves one search
+ *   on an atomic per-user, per-UTC-day database counter capped at 20, then
+ *   passes a 5/min in-memory burst guard. Admins skip both. These checks run
+ *   per user, before the shared fetch, so no user's decision is shared.
+ * - The fetch itself goes through `cachified`, so concurrent misses of one
+ *   query (from users who all passed their own checks) share one YouTube call.
  * - Thrown errors are never cached. A failed YouTube call releases the reserved
  *   count: it returned no results, so it should not spend the daily allowance.
  * - Videos that are already catalog Tracks are dropped on every read.
  */
 
-import { createCacheEntry, isExpired } from "@epic-web/cachified";
+import { isExpired } from "@epic-web/cachified";
 import { z } from "zod";
 import { YOUTUBE_SERVICE } from "#app/constants/services.ts";
 import { getUtcDayStart } from "#app/features/usage-analytics/record-usage.server.ts";
-import { cache } from "#app/utils/cache.server.ts";
+import { cache, cachified } from "#app/utils/cache.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { userHasRoleById } from "#app/utils/permissions.server.ts";
 import { ROLES } from "#app/utils/permissions.ts";
@@ -130,10 +132,8 @@ export async function searchYouTubeCapped({
   const key = `youtube-search:v1:${normalisedQuery}:${RESULTS_PER_SEARCH}`;
 
   try {
-    // The cache entry is read and written by hand, never through cachified: it
-    // merges concurrent fetches of one key into a shared promise, which would
-    // share one user's admin/burst/cap decision with everyone else searching
-    // the same query at that moment.
+    // A hit skips every per-user check. cachified below would also serve it,
+    // but the checks have to run (or not) before entering the shared fetch.
     if (!refresh) {
       const cached = await readCachedSearch(key);
       if (cached) {
@@ -146,36 +146,54 @@ export async function searchYouTubeCapped({
       }
     }
 
-    // Miss or refresh: per-user checks, outside any shared promise. Every
-    // caller that misses is charged for its own call, so the cap stays exact.
+    // Miss or refresh: per-user checks, outside the shared fetch. The daily
+    // reserve goes first so a capped user always hears "daily-cap" and never
+    // spends a burst slot; a burst refusal hands the reservation back.
     const isAdmin = await userHasRoleById(userId, ROLES.admin);
     let reservedDay: string | null = null;
     if (!isAdmin) {
+      reservedDay = utcDayKey(now);
+      if (!(await reserveDailySearch(userId, reservedDay))) {
+        return { status: "limit-reached", reason: "daily-cap" };
+      }
       const burst = burstLimiter.consume(userId, now.getTime());
       if (!burst.allowed) {
+        await releaseDailySearch(userId, reservedDay);
         return {
           status: "limit-reached",
           reason: "burst",
           retryAfterSeconds: burst.retryAfterSeconds,
         };
       }
-      reservedDay = utcDayKey(now);
-      if (!(await reserveDailySearch(userId, reservedDay))) {
-        return { status: "limit-reached", reason: "daily-cap" };
-      }
     }
 
+    // Concurrent callers of one key share a single in-flight getFreshValue
+    // (forceFresh still joins it). Thrown errors are never written to the
+    // cache, and fallbackToCache is off so a failed refresh is reported
+    // instead of quietly serving the stale entry.
     let fresh: CachedSearch;
     try {
-      const results = await searchYouTubeVideos(normalisedQuery, RESULTS_PER_SEARCH);
-      fresh = { results, fetchedAt: now.toISOString() };
+      fresh = await cachified(
+        {
+          key,
+          cache,
+          ttl: CACHE_TTL_MS,
+          swr: 0,
+          forceFresh: refresh,
+          fallbackToCache: false,
+          checkValue: cachedSearchSchema,
+          getFreshValue: async (): Promise<CachedSearch> => ({
+            results: await searchYouTubeVideos(normalisedQuery, RESULTS_PER_SEARCH),
+            fetchedAt: now.toISOString(),
+          }),
+        },
+        // Quiet reporter: YouTube errors are expected outcomes, mapped below.
+        () => () => {},
+      );
     } catch (error) {
       if (reservedDay) await releaseDailySearch(userId, reservedDay);
       throw error;
     }
-
-    // Only successful results are cached; thrown errors never reach this line.
-    await cache.set(key, createCacheEntry(fresh, { ttl: CACHE_TTL_MS, swr: 0 }));
 
     return {
       status: "ok",

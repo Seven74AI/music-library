@@ -237,6 +237,48 @@ describe("searchYouTubeCapped", () => {
     expect(bAgain).toMatchObject({ status: "ok", fromCache: false });
     expect(await dailyCount(capped.id, DAY)).toBe(20);
     expect(await dailyCount(underCap.id, DAY)).toBe(2);
+
+    // Two under-cap users awaiting the same slow miss share one YouTube call,
+    // and each is charged for their own search.
+    const other = await createUserWithRole("user");
+    searchMock.mockClear();
+    const [c, d] = await Promise.all([
+      searchYouTubeCapped({ userId: underCap.id, query: q("shared 3"), now: at(2) }),
+      searchYouTubeCapped({ userId: other.id, query: q("shared 3"), now: at(2) }),
+    ]);
+    expect(c).toMatchObject({ status: "ok" });
+    expect(d).toMatchObject({ status: "ok" });
+    expect(searchMock).toHaveBeenCalledTimes(1);
+    expect(await dailyCount(underCap.id, DAY)).toBe(3);
+    expect(await dailyCount(other.id, DAY)).toBe(1);
+  });
+
+  test("a user at the daily cap is told daily-cap, not burst, and spends no burst slots", async () => {
+    const user = await createUserWithRole("user");
+    await prisma.youTubeSearchDailyCount.create({ data: { userId: user.id, day: DAY, count: 20 } });
+
+    for (let i = 0; i < 6; i++) {
+      expect(
+        await searchYouTubeCapped({ userId: user.id, query: q(`at cap ${i}`), now: at(0) }),
+      ).toEqual({ status: "limit-reached", reason: "daily-cap" });
+    }
+    expect(searchMock).not.toHaveBeenCalled();
+
+    // The refused searches left the burst window empty: same timestamp, five searches run.
+    await prisma.youTubeSearchDailyCount.update({
+      where: { userId_day: { userId: user.id, day: DAY } },
+      data: { count: 0 },
+    });
+    for (let i = 0; i < 5; i++) {
+      expect(
+        await searchYouTubeCapped({ userId: user.id, query: q(`reopened ${i}`), now: at(0) }),
+      ).toMatchObject({ status: "ok", fromCache: false });
+    }
+    // A burst refusal hands its reservation back.
+    expect(
+      await searchYouTubeCapped({ userId: user.id, query: q("reopened 5"), now: at(0) }),
+    ).toMatchObject({ status: "limit-reached", reason: "burst" });
+    expect(await dailyCount(user.id, DAY)).toBe(5);
   });
 
   test("errors and a missing configuration are not cached and do not spend the allowance", async () => {
