@@ -28,7 +28,7 @@ Grounded in `app/routes/search.tsx`, `app/components/search-results.tsx`, `app/c
 ### 1.2 Behaviour and constraints (from the PRD)
 
 - State is plain component state: `useState(false)`. Do not read or write `localStorage`, do not put it in the URL (no `?youtube=1`; `handleSubmit` calls `navigate("/search?q&type", { replace: true })`, which keeps the same mounted page, so the state survives a submit and resets on the next visit). R1.
-- **Rendered only when** `youtubeSearchAvailable && activeScope === "all"`. `youtubeSearchAvailable` comes from the loader and means: signed in (R2), audio archive enabled (R16), YouTube key present (R17). The client does not infer any of these. The loader currently returns `{ playlists: [] }` for guests; add the flag there (`false`).
+- **Rendered only when** `youtubeSearchAvailable && activeScope === "all"`. `youtubeSearchAvailable` comes from the loader and means: signed in (R2), audio archive enabled (R16), YouTube key present (R17). The client does not infer any of these. The loader returns `{ playlists: [] }` for guests; add the flag there (`false`).
 - Hidden, not disabled, in My Library (R3). The `youtubeOn` state is **kept** when the user flips to My Library and back, so the section reappears without a new search. While hidden it sends nothing and shows nothing.
 - Turning it on with text already in the input does **not** fire a search (R4). It shows the prompt row (section 2.4).
 - Turning it off removes the section. It does not clear cached results.
@@ -175,7 +175,7 @@ The section is keyed to the **submitted** query (normalised the same way as the 
 
 ### 2.5 Zero catalog results
 
-Today `SearchResults` shows "No results found / No tracks, albums, artists, or playlists match “q”". With the section on, that is a dead end placed right above the thing that fixes it. Add `youtubeActive` and, when set, render a compact version instead: a one-line `py-4 text-sm text-muted-foreground` "Nothing in the catalog for “q”." with no big icon, and the section directly under it. The jump row is not needed.
+`SearchResults` shows "No results found / No tracks, albums, artists, or playlists match “q”". With the section on, that is a dead end placed right above the thing that fixes it. Add `youtubeActive` and, when set, render a compact version instead: a one-line `py-4 text-sm text-muted-foreground` "Nothing in the catalog for “q”." with no big icon, and the section directly under it. The jump row is not needed.
 
 ### 2.6 Enter and submit wiring (direction only)
 
@@ -263,15 +263,15 @@ Note: the text column in the Added state gains one line (about +16 px of row hei
 
 ## 5. Badges (R13, R15)
 
-### 5.1 What exists today
+### 5.1 What exists
 
 `TrackListItem` (`track-list-item.tsx:357,614`) already shows a small chip, **"Archiving"**, next to the title on any non-deleted track with zero audio files, and the home banner, the profile strips and their tests use the same word (`profile-strips.test.tsx:149-155`). So My Library already marks an unplayable new track; story s6 is mostly about the **track page** and the **failed** state. The track page (`library.$trackId.tsx`) has no unplayable-state signal beyond `playBlocked`.
 
 ### 5.2 My Library (list row)
 
 - **Processing:** keep the existing "Archiving" chip and its classes (`rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground`). Add a `title="Audio is being downloaded"`. Do not add a second chip.
-- **Audio unavailable (R15):** when the ArchiveJob is `failed` (and no TrackAudioFile), render **instead of** "Archiving" a chip with the same geometry: `rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive`, text "Audio unavailable" (the word carries the meaning, never colour alone). The row is not retryable in the list; tapping it does nothing today for unplayable rows, and that stays true. Retry lives on the track page (below).
-- Needs loader data: the list item receives no job status today. Add a boolean (for example `audioFailed`) to the track payload; builder's call how. Do not infer "failed" from "no audio file".
+- **Audio unavailable (R15):** when the ArchiveJob is `failed` (and no TrackAudioFile), render **instead of** "Archiving" a chip with the same geometry: `rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive`, text "Audio unavailable" (the word carries the meaning, never colour alone). The row is not retryable in the list; tapping it does nothing for unplayable rows, and that stays true. Retry lives on the track page (below).
+- Needs loader data: the list item receives no job status. Add a boolean (for example `audioFailed`) to the track payload; builder's call how. Do not infer "failed" from "no audio file".
 
 ### 5.3 Track page
 
@@ -320,7 +320,7 @@ Put a status line directly under the metadata block and above `TrackDetailAction
 - The scope row may wrap on narrow phones and push the dock to about 196 px (section 1.3). Check at 320, 360, 375, 390.
 - Row text column is narrow with the labelled Add button (about 127 px at 375). If titles read badly, take the icon-only fallback.
 - The prompt row and the jump row are new surfaces; keep their copy short and test with the on-screen keyboard open on the 375×667 case from the dock spec.
-- iOS and Android keyboard behaviour is unchanged by this work, but the real-device check from the dock spec is still outstanding and is a prerequisite for trusting any bottom-dock addition.
+- iOS and Android keyboard behaviour is unchanged by this work, but the real-device check from the dock spec is outstanding and is a prerequisite for trusting any bottom-dock addition.
 
 ## 10. As built (gh-802 story s4, gh-803 story s5, gh-804 story s6, gh-805 story s7)
 
@@ -338,4 +338,4 @@ Not built in this story (deferred):
 
 - Jump row (2.2), tracks-only note under Albums/Artists/Playlists (1.4), the "YouTube is on" line in the empty state (2.4), the "everything is already in the catalog" state (2.4), remaining-searches hint (OQ-UX4), 60 s timer for "updated X ago" (4.2).
 - An E2E positive path: it needs `AUDIO_ARCHIVE_ENABLED=true` on the E2E server, which would start the archive worker for every E2E test. Covered by jsdom UI tests (`app/routes/search.ui.test.tsx`); E2E only checks the toggle is hidden with downloads off.
-- Real-device width check of the scope row at 320/360/375/390 px (1.3) has not been done.
+- Real-device width check of the scope row at 320/360/375/390 px (1.3) is pending.
