@@ -196,15 +196,18 @@ jobs:
 
       # Docker Hub rate-limits anonymous pulls from shared CI runner IPs with
       # HTTP 429 on auth.docker.io/token ("too many failed login attempts for
-      # username or IP address"). Retry the build with backoff before failing.
+      # username or IP address"). Retry the build with jittered backoff before
+      # failing — jitter stops every concurrent job from re-throttling in
+      # lockstep.
       - name: 🐳 Build deploy image base stage
         run: |
           for attempt in 1 2 3 4 5; do
             if docker build -f other/Dockerfile --target base -t music-library-base .; then
               exit 0
             fi
-            echo "docker build failed (attempt $attempt); retrying in $((attempt * 30))s"
-            sleep $((attempt * 30))
+            delay=$(( (attempt * 30) + (RANDOM % 15) ))
+            echo "docker build failed (attempt $attempt); retrying in ${delay}s"
+            sleep "$delay"
           done
           exit 1
 
