@@ -194,8 +194,19 @@ jobs:
       - name: ⬇️ Checkout repo
         uses: actions/checkout@v7
 
+      # Docker Hub rate-limits anonymous pulls from shared CI runner IPs with
+      # HTTP 429 on auth.docker.io/token ("too many failed login attempts for
+      # username or IP address"). Retry the build with backoff before failing.
       - name: 🐳 Build deploy image base stage
-        run: docker build -f other/Dockerfile --target base -t music-library-base .
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if docker build -f other/Dockerfile --target base -t music-library-base .; then
+              exit 0
+            fi
+            echo "docker build failed (attempt $attempt); retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+          exit 1
 
       - name: 🔎 Check fpcalc is installed
         run: docker run --rm music-library-base fpcalc -version
