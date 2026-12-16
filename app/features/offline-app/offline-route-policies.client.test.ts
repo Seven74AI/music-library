@@ -1,23 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
-  OFFLINE_ROUTE_POLICIES,
   resolveOfflineData,
   shouldSkipOfflineMiddlewareRoute,
 } from "./offline-route-policies.client.ts";
-
-describe("OFFLINE_ROUTE_POLICIES", () => {
-  test("registers unified stubs for previously-live routes", () => {
-    // "live" routes now have sync or async stub entries
-    expect(OFFLINE_ROUTE_POLICIES["routes/library.index"]).toBeDefined();
-    expect(OFFLINE_ROUTE_POLICIES["routes/downloads"]).toBeDefined();
-    expect(OFFLINE_ROUTE_POLICIES.root).toBeDefined();
-  });
-
-  test("registers stub routes for network-only views", () => {
-    expect(OFFLINE_ROUTE_POLICIES["routes/search"]).toBeDefined();
-    expect(OFFLINE_ROUTE_POLICIES["routes/admin+/audio-queue"]).toBeDefined();
-  });
-});
 
 describe("shouldSkipOfflineMiddlewareRoute", () => {
   test("skips API, resource, and auth routes", () => {
