@@ -9,11 +9,11 @@ As built (#795), where the code differs from this design:
 - Desktop order uses `md:order-1` / `md:order-2` / `md:order-3` on the strip, dock and body, with `md:order-first` on the input row inside the dock.
 - Recent is bottom-aligned with `mt-auto` (not `justify-end`), and the body is scrolled to its bottom when Recent is shown and again whenever the body resizes (a `ResizeObserver`, which also covers Android's `resizes-content` keyboard), so the newest entry stays next to the input when the list overflows. Recent and results share one scroller, so when Recent gives way to results, loading, or the empty/error state, the body returns to the top once; later result updates (load more) keep their position.
 - The `visualViewport` keyboard hook only acts when the visual viewport is unzoomed, so pinch zoom does not resize the overlay. While it is active the dock uses `pb-2`.
-- The real-device keyboard check (iOS Safari, Android Chrome) is not done yet. It is a manual follow-up.
+- The real-device keyboard check (iOS Safari, Android Chrome) is a manual follow-up.
 - The table in section 0 describes the layout before #795.
   Scope: `app/routes/search.tsx` (the `/search` full-screen overlay). No new dependencies, no schema or API change.
 
-## 0. Grounding: what the code does today
+## 0. Grounding: what the code does
 
 Verified against the source, not the brief:
 
@@ -31,7 +31,7 @@ Verified against the source, not the brief:
 
 ## 1. Decision
 
-**Move the search input, back arrow, scope toggle and type pills into a single bottom "dock" on mobile (`< md`). Keep today's top layout from `md` up. Keep results top-aligned and scrolling. Bottom-align the Recent list just above the dock.**
+**Move the search input, back arrow, scope toggle and type pills into a single bottom "dock" on mobile (`< md`). Keep the top layout from `md` up. Keep results top-aligned and scrolling. Bottom-align the Recent list just above the dock.**
 
 ### Alternatives considered
 
@@ -47,7 +47,7 @@ Verified against the source, not the brief:
 
 - The input is the bottom-most row: it is the primary control and the one the keyboard attaches to.
 - Type pills are closer to the thumb than scope: they change per query. Scope is a persisted preference (`localStorage` key `music-library:search-scope`) that changes rarely.
-- The top-to-bottom order of the two filter rows is unchanged from today. Users keep their mental model.
+- The top-to-bottom order of the two filter rows is unchanged. Users keep their mental model.
 
 ## 2. Component layout
 
@@ -73,7 +73,7 @@ Verified against the source, not the brief:
 
 ### Desktop (`>= md`)
 
-Unchanged from today: back arrow, input, scope row, type row at the top, in that order. Implemented with `md:order-first` on the dock and `md:order-*` on its rows. See the a11y note in section 6 on DOM and visual order.
+Unchanged: back arrow, input, scope row, type row at the top, in that order. Implemented with `md:order-first` on the dock and `md:order-*` on its rows. See the a11y note in section 6 on DOM and visual order.
 
 ### Element mapping
 
@@ -83,7 +83,7 @@ Unchanged from today: back arrow, input, scope row, type row at the top, in that
 | **Type pills** (All / Tracks / Albums / Artists / Playlists) | Row 2                       | `handleTypeChange(f.value)` → `setActiveType`, `doSearch(query, type, activeScope)` over `TYPE_FILTERS`                                 | Move only. Same `h-9`, `overflow-x-auto`, `shrink-0`. Add `role="group" aria-label="Result type"` and `aria-pressed`. Keep `aria-label="Filter by …"`. Add `scroll-px` and a right-edge fade so the cut-off pill reads as scrollable.                                            |
 | **Back arrow**                                               | Input row, left of the form | `handleCancel` → `navigate(-1)`                                                                                                         | Move from the top header to the dock. Button becomes `h-11 w-11` (44px). Keep `aria-label="Back"` (`tests/e2e/search.test.ts:96` uses `getByLabel("Back")`).                                                                                                                     |
 | **Search input**                                             | Input row, `flex-1`         | `handleInputChange` → `setQuery`, `doSearch`; `handleSubmit` → `addRecentSearch`, `navigate("/search?q&type", { replace })`; `inputRef` | Move only. Keep `h-12`, `type="search"`, placeholder (e2e keys on it). Add `aria-label="Search music"`, `enterKeyHint="search"`, `autoCapitalize="off"`. Keep a 16px+ font so iOS does not zoom. Keep the auto-focus effect (`focusedLocationKey`, `inputRef.current?.focus()`). |
-| **Clear button**                                             | Inside the input, right     | `setQuery("")`, `setActiveType("all")`, `inputRef.current?.focus()`                                                                     | Hit area grows from `p-1` plus a 16px icon (about 24px) to `h-10 w-10` (40px) with a 16px icon. Input padding goes from `pr-4` to `pr-12`. Today the button overlaps long text, an existing defect that this change fixes. Keep `aria-label="Clear search"`.                     |
+| **Clear button**                                             | Inside the input, right     | `setQuery("")`, `setActiveType("all")`, `inputRef.current?.focus()`                                                                     | Hit area grows from `p-1` plus a 16px icon (about 24px) to `h-10 w-10` (40px) with a 16px icon. Input padding goes from `pr-4` to `pr-12`. The button overlaps long text, an existing defect that this change fixes. Keep `aria-label="Clear search"`.                     |
 | **InRoomChip**                                               | Top strip, unchanged        | n/a                                                                                                                                     | Stays at the top. It is informational, not a frequent control.                                                                                                                                                                                                                   |
 
 The `<form>` keeps `onSubmit={handleSubmit}`. Wrap the whole dock in `<div role="search" aria-label="Search music library">`, so the controls form one landmark. The input stays in the form. The pills are not form controls, so keep `type="button"` on every pill and on the back button, so they never submit the form.
@@ -105,7 +105,7 @@ Why:
 1. Thumb reach is the whole point of the change. A Recent list that hangs from the top forces the same stretch the owner is trying to remove. Recent items are tapped as often as filters.
 2. It mirrors the bottom-bar convention in mobile browsers, where suggestions grow upward from the address bar.
 3. Keeping Recent in the body (not inside the dock) keeps the dock fixed at about 152px. Putting up to 8 rows (about 400px) in the dock would crush the viewport once the keyboard is open.
-4. It disappears when `query` is non-empty, exactly as today (`showRecentSearches = !query.trim() && !isLoading`). Nothing changes in the state logic.
+4. It disappears when `query` is non-empty (`showRecentSearches = !query.trim() && !isLoading`). Nothing changes in the state logic.
 
 Details:
 
@@ -113,14 +113,14 @@ Details:
 - **Order**: render the array reversed (oldest first, newest last) so the newest item is nearest the input **and** DOM order equals visual order. Do not use `flex-col-reverse`, which would break reading and focus order (WCAG 1.3.2, 2.4.3). Screen readers hear oldest first, so give the `<ul>` `aria-label="Recent searches, newest last"`. (If the reversed-order reading is judged too odd, fall back to the existing newest-first top-aligned list. It is the safe default.) This reversal and the scroll-to-end apply only below `md`, where the input sits under the list; the page tracks the breakpoint live with `matchMedia`. At `md` and up, where the input is above the list, keep storage order (newest first), open the body at the top, and label the list "Recent searches".
 - Rows: `min-h-12`; the remove button grows from `p-1` plus a 12px icon (about 20px) to `h-10 w-10`. The tap target for the row stays `handleRecentClick(q)`; removal stays `removeRecentSearch(q)` + `setRecentSearches(getRecentSearches())`.
 - Empty state (no recents): keep it centered in the body. Do not bottom-align.
-- Results state: **top-aligned and scrolling as today**. Do not reverse result lists: infinite scroll (`onLoadMore`, ADR 021) assumes growth downward, and reversed lists complicate scroll anchoring.
+- Results state: **top-aligned and scrolling**. Do not reverse result lists: infinite scroll (`onLoadMore`, ADR 021) assumes growth downward, and reversed lists complicate scroll anchoring.
 - Out of scope: "Clear all" for Recent (candidate follow-up).
 
 ## 4. Back arrow placement
 
 **Move it into the dock, left of the input: `[←] [ input … (×) ]`.**
 
-- Rationale: on mobile the overlay covers the bottom nav (z-52 over z-51), so the back arrow is the only visible exit. If it stayed top-left, one-handed use would still need a thumb stretch to leave search, which defeats the change. Placing it next to the input also matches today's left-to-right arrangement, just lower.
+- Rationale: on mobile the overlay covers the bottom nav (z-52 over z-51), so the back arrow is the only visible exit. If it stayed top-left, one-handed use would still need a thumb stretch to leave search, which defeats the change. Placing it next to the input also matches the left-to-right arrangement, just lower.
 - Cost: about 52px of input width (44px button plus 8px gap). On a 375px viewport the input is still about 290px wide.
 - Behavior is unchanged: `handleCancel` → `navigate(-1)`. System back (Android) and iOS edge-swipe still work.
 - At `md+` it returns to the top-left, in its current place.
@@ -134,7 +134,7 @@ Layers on mobile: bottom nav z-51 and mini player/listener bar z-50 are both **u
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | **No room bar** (default)                         | `inset-0 h-dvh`; the overlay reaches the physical screen bottom                                                                                       | `pb-[max(env(safe-area-inset-bottom),0.5rem)]`. The dock must clear the home indicator.       |
 | **Listener room bar visible** (`roomBarVisible`)  | `inset-x-0 top-0`, `bottom: ROOM_BAR_CLEARANCE`. The overlay ends above the bar and the clearance **already includes** `env(safe-area-inset-bottom)`. | `pb-2` only. Adding the inset again would double-count it and leave a gap above the room bar. |
-| **Player error banner** (`--player-error-height`) | Already inside `ROOM_BAR_CLEARANCE` when the room bar shows; otherwise covered by the overlay as today                                                | No change                                                                                     |
+| **Player error banner** (`--player-error-height`) | Already inside `ROOM_BAR_CLEARANCE` when the room bar shows; otherwise covered by the overlay                                                | No change                                                                                     |
 | **Keyboard open**                                 | See below                                                                                                                                             | See below                                                                                     |
 
 Implementation note: keep `ROOM_BAR_CLEARANCE` as the single source of truth for the room-bar case and do not copy its math into the dock. The dock only chooses between two padding values using the existing `roomBarVisible` boolean.
@@ -160,11 +160,11 @@ Implementation note: keep `ROOM_BAR_CLEARANCE` as the single source of truth for
 ## 7. Open product or behavior questions (with recommended defaults)
 
 1. **Desktop**: bottom dock at all sizes, or mobile only? Default: mobile only (`< md`); desktop keeps the current top layout. Fallback if the dual-layout tab order is judged poor: dock at the bottom everywhere.
-2. **Clear button resets the type filter to "All"** (`setActiveType("all")`, `search.tsx:343`). With filters now prominent, this feels like a surprise. Default: leave as is for this story; it is existing behavior and outside the request. Consider keeping the filter in a follow-up.
+2. **Clear button resets the type filter to "All"** (`setActiveType("all")`, `search.tsx:343`). With the filters prominent, this feels like a surprise. Default: leave as is for this story; it is existing behavior and outside the request. Consider keeping the filter in a follow-up.
 3. **Dock height (about 152px)**: acceptable, or should scope collapse (for example a single combined chip row) when the keyboard is open? Default: keep two rows, measure on 375x667, and revisit only if the results area is judged too small.
 4. **Recent order**: newest nearest the input (recommended), or keep newest-first from the top? Default: newest nearest the input.
 5. **Back with no in-app history** (cold deep link): should Back fall back to `/` instead of leaving the app? Default: no change here; file separately.
-6. **Pending debounce on Clear**: Clear does not cancel a pending debounced fetch (`debounceRef`), so a stale response can arrive after clearing. Harmless today (`showResults` requires a query). Default: out of scope.
+6. **Pending debounce on Clear**: Clear does not cancel a pending debounced fetch (`debounceRef`), so a stale response can arrive after clearing. Harmless (`showResults` requires a query). Default: out of scope.
 
 ## 8. Draft story (ready to file; one story)
 
@@ -178,18 +178,18 @@ Implementation note: keep `ROOM_BAR_CLEARANCE` as the single source of truth for
 On a phone the search input, back arrow, scope toggle and type pills are at the top of the screen. They cannot be reached with one thumb. Owner: "putting the search bar on bottom of the page would be more easier to use for a user. Because it's accessible with only one hand." and "filter should be accessible too".
 
 **Scope**
-Below `md`, move the search dock (scope toggle, type pills, back arrow, input, clear button) to the bottom of the `/search` overlay. Bottom-align the Recent list above it. At `md` and up, keep today's top layout. No change to search behavior, API, URL params, or Recent storage.
+Below `md`, move the search dock (scope toggle, type pills, back arrow, input, clear button) to the bottom of the `/search` overlay. Bottom-align the Recent list above it. At `md` and up, keep the top layout. No change to search behavior, API, URL params, or Recent storage.
 
 **Acceptance criteria**
 
 1. On a viewport narrower than `md`, the order top to bottom is: in-room chip (if a room is open), scrolling body, scope row, type row, input row. The input row is `[Back] [search input with Clear]`.
 2. Every control keeps its current behavior and accessible name: placeholder "What do you want to listen to?", `Back`, `Clear search`, `Search all tracks`, `Search my library`, `Filter by all|tracks|albums|artists|playlists`. Existing handlers (`handleScopeChange`, `handleTypeChange`, `handleCancel`, `handleSubmit`, `handleInputChange`) are reused.
-3. The input is auto-focused on open as today.
+3. The input is auto-focused on open.
 4. With no room bar, the dock clears the home indicator (`env(safe-area-inset-bottom)`). With the listener room bar visible, the overlay still stops at `ROOM_BAR_CLEARANCE`, the dock does not add the inset a second time, and the room bar is never covered (existing `search.ui.test.tsx` cases still pass).
 5. With the keyboard open on Android Chrome and on iOS Safari, the whole dock is visible above the keyboard and not clipped. Document how the iOS case was verified. If it required a `visualViewport` fallback, that lives in `search.tsx` or a local hook with no new dependency.
 6. Recent searches: when the query is empty and recents exist, the list is bottom-aligned directly above the dock, newest nearest the input, with DOM order equal to visual order. The row remove buttons and Clear are at least 40px targets. The empty state stays centered. With a non-empty query, results are top-aligned and infinite scroll works as before.
 7. The type and scope pills expose `aria-pressed`, sit in labelled groups, and the selected pill is distinguishable without color alone. The dock is a `role="search"` landmark. The Clear button no longer overlaps long query text (`pr-12`).
-8. At `md` and up the layout matches today's. Keyboard Tab order at `md` is checked and recorded in the PR; if unacceptable, fall back to the dock at the bottom for all sizes and note it in the PR.
+8. At `md` and up the layout is unchanged. Keyboard Tab order at `md` is checked and recorded in the PR; if unacceptable, fall back to the dock at the bottom for all sizes and note it in the PR.
 9. Docs: if any file in `docs/` describes the search layout, update it in the same PR (`docs/CONTEXT.md` mentions search only generally; check before editing).
 
 **Tests (follow `testingprinciples.md`)**

@@ -5,7 +5,7 @@ Target: PRD `docs/specs/youtube-search-filter/prd.md` R27 (`:41`), OQ-6(c) (`:72
 
 ## Verdict in brief
 
-1. **Signal.** Not "a `TrackEdit` row exists". Use "a curator-owned field of the Track now differs from a `TrackEdit` snapshot of it", derived at backfill time. No schema change.
+1. **Signal.** Not "a `TrackEdit` row exists". Use "a curator-owned field of the Track differs from a `TrackEdit` snapshot of it", derived at backfill time. No schema change.
 2. **Granularity.** Field-level. All-or-nothing would also skip `duration`, which is the reason ADR-012 exists.
 3. **Change.** One helper plus one edit to `backfillTrackMetadata`. All five fields (title, artist, album, releaseDate, plus the other 12 curator-editable ones) are gated by one set. `duration` stays unconditional. The caller `runBackfillBestEffort` needs no change.
 4. **ADR-012.** Amend section 1; draft text below.
@@ -22,7 +22,7 @@ Target: PRD `docs/specs/youtube-search-filter/prd.md` R27 (`:41`), OQ-6(c) (`:72
 ### E2. A bare `TrackEdit` row is a false positive for "curator edited metadata"
 
 - `recordVideoChange` writes a `TrackEdit` with `videoChange` set and an unchanged snapshot on every video attach, replace or remove (`app/features/track-video/track-editor-video.server.ts:125-165`; schema `:773-774`). A curator attaching a video while audio processes would, under the PRD's provisional rule, block all backfill with no metadata edit at all.
-- Writers of `TrackEdit` today (grep, non-test): edit route, bulk edit, restore, `recordVideoChange`. No system writer. So rows with `videoChange = null` are curator metadata actions, but the row still does not say *which* fields.
+- Writers of `TrackEdit` (grep, non-test): edit route, bulk edit, restore, `recordVideoChange`. No system writer. So rows with `videoChange = null` are curator metadata actions, but the row still does not say *which* fields.
 
 ### E3. `duration` is not curator-editable
 
@@ -31,7 +31,7 @@ Target: PRD `docs/specs/youtube-search-filter/prd.md` R27 (`:41`), OQ-6(c) (`:72
 
 ### E4. Backfill overwrites many more curator-editable fields than the PRD lists
 
-`backfill-track-metadata.server.ts:43-74` writes title, artist, album, year, albumArtist, bpm, label, isrc, originalYear, totalTracks, totalDiscs, lyrics, trackNumber, releaseDate, originalDate, and (via `replaceTrackGenresFromStrings`, `:87-89`) genres. All are in the curator edit snapshot. R27 says "must not overwrite fields a curator has edited"; the story must cover all of them, not the four named in R11. A curator who fixes a genre or BPM while the download runs loses it today.
+`backfill-track-metadata.server.ts:43-74` writes title, artist, album, year, albumArtist, bpm, label, isrc, originalYear, totalTracks, totalDiscs, lyrics, trackNumber, releaseDate, originalDate, and (via `replaceTrackGenresFromStrings`, `:87-89`) genres. All are in the curator edit snapshot. R27 says "must not overwrite fields a curator has edited"; the story must cover all of them, not the four named in R11. A curator who fixes a genre or BPM while the download runs loses it.
 
 ### E5. Existing options, and who sets them
 
@@ -51,7 +51,7 @@ Why not the alternatives:
 | Option | Verdict |
 |---|---|
 | `TrackEdit` row exists (PRD provisional) | Rejected. Counts video changes (E2), and cannot say which fields (E1), so it forces all-or-nothing. |
-| Add `Track.curatorEditedFields` / `metadataLockedAt` column | Rejected for now. Needs a migration and a write in four routes (edit, bulk, restore, future), and drifts if one is missed. Cleaner provenance, but more surface than this fix needs. Revisit if a second feature needs field provenance. |
+| Add `Track.curatorEditedFields` / `metadataLockedAt` column | Rejected. Needs a migration and a write in four routes (edit, bulk, restore, future), and drifts if one is missed. Cleaner provenance, but more surface than this fix needs. Revisit if a second feature needs field provenance. |
 | Compare Track to a worker-written "last system value" | Rejected. Not stored anywhere. |
 | Derive from `TrackEdit` snapshots vs current Track (chosen) | No schema change, one read-only helper, reuses the same diff idea as `computeChanges`. |
 
@@ -113,9 +113,9 @@ if (originalDate && !keep("originalDate")) data.originalDate = originalDate;
 
 const artistKept = keep("artistId", options.preserveArtist);
 let artistId = existingTrack?.artistId;
-if (metadata.artist && !artistKept) { /* getOrCreateArtist as today */ }
+if (metadata.artist && !artistKept) { /* getOrCreateArtist (unchanged) */ }
 
-if (metadata.album && artistId && !keep("albumId", options.preserveAlbum) && !artistKept) { /* getOrCreateAlbum as today */ }
+if (metadata.album && artistId && !keep("albumId", options.preserveAlbum) && !artistKept) { /* getOrCreateAlbum (unchanged) */ }
 
 if (hasGenreBackfill && !keep("genre")) await replaceTrackGenresFromStrings(...);
 ```
@@ -176,7 +176,7 @@ Use `docs/CONTEXT.md` terms. Tests follow `testingprinciples.md`; behaviour test
 2. **Untouched fields still backfill.** Same track, the curator changed only title: bpm, label, isrc, lyrics, genres and `duration` are written from the file.
 3. **Duration always written.** Track with any curator edit and `duration = null`: backfill sets `duration` from the file.
 4. **No false positive from video changes.** Track whose only `TrackEdit` has `videoChange = "attached"`: backfill overwrites title, artist, release date as before.
-5. **No edit history = today's behaviour.** Track with no `TrackEdit`: every existing backfill test passes unchanged, including the local-upload `preserve*` cases.
+5. **No edit history = existing behaviour.** Track with no `TrackEdit`: every existing backfill test passes unchanged, including the local-upload `preserve*` cases.
 6. **Artist and album coupling.** Curator edited the artist: file artist is not applied, the album is not applied, and no Artist or Album row is created for the skipped file values.
 7. **Release date and genre.** Curator-edited `releaseDate` is kept. Curator-edited genre set is kept, including a legacy `TrackEdit` with `genreIds = null` (falls back to the `genre` name).
 8. **Field list guard.** A test fails if `TrackEdit` gains a snapshot column that is not in `CURATOR_EDITABLE_FIELDS` and not on an explicit exclusion list (`id`, `trackId`, `editedBy`, `editedAt`, `comment`, `videoChange`, `genreIds`, `user`, `track`).
