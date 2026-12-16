@@ -96,3 +96,26 @@ describe("verification secret encryption at rest", () => {
     expect(await isCodeValid({ code: otp, type: "onboarding", target: user.id })).toBe(true);
   });
 });
+
+describe("isCodeValid", () => {
+  test("accepts an emailed code typed in lowercase", async () => {
+    const user = await createAccount();
+
+    // The emailed charset is uppercase letters + digits; make sure the code
+    // has at least one letter so lowercasing it actually changes it.
+    let otp = "";
+    for (let attempt = 0; attempt < 10 && !/[A-Z]/.test(otp); attempt++) {
+      ({ otp } = await prepareVerification({
+        period: 30,
+        request: request(),
+        type: "onboarding",
+        target: user.id,
+      }));
+    }
+    expect(otp).toMatch(/[A-Z]/);
+
+    expect(
+      await isCodeValid({ code: otp.toLowerCase(), type: "onboarding", target: user.id }),
+    ).toBe(true);
+  });
+});
