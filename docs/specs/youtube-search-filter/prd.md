@@ -10,7 +10,7 @@ Glossary terms (`docs/CONTEXT.md`): Track, UserTrack, ArchiveJob, Auto-enqueue, 
 
 Owner's intent: add a "YouTube" filter to the search page. When it is on, search ALSO returns results from YouTube. The user can add a YouTube result to his library.
 
-Today a song that is not in the catalog can be added by pasting a URL on the import page (`app/routes/music+/services+/youtube+/import.tsx`) or by syncing a playlist. The import page ALSO has an uncapped YouTube search-as-you-type (`import.tsx:57-70` calls `searchYouTubeVideos(query, 10)` with only `requireUserId`), so YouTube search exists but is buried under `/music/services/youtube/import`, uncapped and uncached. The main search page — the place people go first — cannot search YouTube.
+A song that is not in the catalog can be added by pasting a URL on the import page (`app/routes/music+/services+/youtube+/import.tsx`) or by syncing a playlist. The import page ALSO has an uncapped YouTube search-as-you-type (`import.tsx:57-70` calls `searchYouTubeVideos(query, 10)` with only `requireUserId`), so YouTube search exists but is buried under `/music/services/youtube/import`, uncapped and uncached. The main search page — the place people go first — cannot search YouTube.
 
 Goal: from the search page, find a song that is not in the catalog, add it with one click, and have it play once its audio is downloaded.
 
@@ -69,7 +69,7 @@ IDs are stable; stories cite them.
 | OQ-2 | Numbers | 20 YouTube searches per user per day; 10 results per search; 1 h cache with a Refresh button and "updated X ago"; day resets 00:00 UTC; admins exempt. Plus a 5 per minute burst guard (R18). | Change one constant each. Note R22: the app-wide quota, not the per-user number, is the real ceiling. |
 | OQ-4 | Download fails permanently | Keep the track, show "audio unavailable" with a retry, never remove. | Auto-remove from library on permanent failure (rejected as silent data loss). |
 | OQ-5 | (new) Who can retry a failed download? | Any signed-in user who has the track in their library can request one retry; retry re-queues the existing ArchiveJob. Admins can already reset failed jobs (`resetAuthFailedJobs`, `worker.server.ts:454`; admin page `app/routes/admin+/audio-queue`). | Admin-only retry (fewer abuse paths, but the owner of the track cannot fix it). |
-| OQ-6 | (new) How far does "never overwrite curator-edited metadata" reach? | Three write paths touch Track metadata from YouTube data: (a) the import page upsert (R12, fixed in this epic), (b) playlist sync before audio exists (`app/features/service-playlist/batch-processor.server.ts:716-722` spreads the YouTube values into the update), (c) the archive worker backfill after download (`app/features/track-audio-ingest/backfill-track-metadata.server.ts:43-65` overwrites title, artist, duration and more from the audio file by design, ADR-012). RESOLVED by owner (OQ-6 flip): fix ALL THREE paths in this epic — (a) via R12/s3, (b) via R26/s9, (c) via R27/s10. Without (c) fixed, a curator who corrects a title while the audio is still processing would see it replaced when the download finishes. | (Flipped — this is now the default.) |
+| OQ-6 | (new) How far does "never overwrite curator-edited metadata" reach? | Three write paths touch Track metadata from YouTube data: (a) the import page upsert (R12, fixed in this epic), (b) playlist sync before audio exists (`app/features/service-playlist/batch-processor.server.ts:716-722` spreads the YouTube values into the update), (c) the archive worker backfill after download (`app/features/track-audio-ingest/backfill-track-metadata.server.ts:43-65` overwrites title, artist, duration and more from the audio file by design, ADR-012). RESOLVED by owner (OQ-6 flip): fix ALL THREE paths in this epic — (a) via R12/s3, (b) via R26/s9, (c) via R27/s10. Without (c) fixed, a curator who corrects a title while the audio is still processing would see it replaced when the download finishes. | (Flipped — this is the default.) |
 
 | OQ-7 | (new, challenge) The import page already has an uncapped YouTube search that drains the same quota. Cap/cache it in this epic? | Yes — R25 adds the import-page search to the shared cap+cache (story s8). Root-cause: an uncapped import-page search defeats the cap. | Leave the import-page search uncapped (quota stays drainable outside the cap). |
 
@@ -117,7 +117,7 @@ covers = ["R1", "R2", "R3", "R4", "R5", "R7", "R8", "R16", "R17", "R20", "R21", 
 after = ["s1"]
 hitl = true
 verify = "E2E/UI test: signed out, no YouTube filter; signed in, filter is off on every fresh visit; turning it on and typing sends no YouTube request; pressing Enter shows a YouTube section with up to 10 rows under All and Tracks and nothing under Albums, Artists, Playlists; in My Library scope the filter is hidden; a song already in the catalog appears once, as a normal track; the limit-reached state shows \"YouTube search limit reached, try later\" with catalog results still visible and a link out to YouTube search; with audio downloads disabled the filter is not shown. Each row has a link out to YouTube."
-note = "hitl: placement on the page is Sally's call (R5). Do not build the layout before the UX design lands. Search overlay was just reworked (bottom-anchored search bar, #796), so read docs/specs/search-ux/bottom-search-bar.md and docs/specs/youtube-search-filter/ux-placement.md first. Dev mock ids are 12 chars (fail the 11-char rule in extractYouTubeVideoId) and return at most 5 rows — fix the mock to real-looking 11-char ids and 10 rows for E2E (challenge finding)."
+note = "hitl: placement on the page is Sally's call (R5). Do not build the layout before the UX design lands. Search overlay was reworked (bottom-anchored search bar, #796), so read docs/specs/search-ux/bottom-search-bar.md and docs/specs/youtube-search-filter/ux-placement.md first. Dev mock ids are 12 chars (fail the 11-char rule in extractYouTubeVideoId) and return at most 5 rows — fix the mock to real-looking 11-char ids and 10 rows for E2E (challenge finding)."
 
 [[entry]]
 id = "s5"
@@ -178,7 +178,7 @@ The owner runs this on a deployed or dev build with `AUDIO_ARCHIVE_ENABLED=true`
 
 Plus three checks from the requirements, so Done is not only the happy path:
 
-7. Search the same song again. It now appears as a normal catalog track, not as a YouTube result.
+7. Search the same song again. It appears as a normal catalog track, not as a YouTube result.
 8. Edit that track's title as a curator, then import the same video by URL on the import page. The title you set is still there.
 9. Use up the daily cap (or lower it for the test). The page says "YouTube search limit reached, try later" with a link out to YouTube search, and catalog results are still shown.
 
