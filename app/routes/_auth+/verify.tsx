@@ -109,6 +109,10 @@ export default function VerifyRoute({ actionData }: Route.ComponentProps) {
                 }}
                 inputProps={{
                   ...getInputProps(fields[codeQueryParam], { type: "text" }),
+                  // 2FA codes are numeric; emailed codes are alphanumeric, so
+                  // they need a text keyboard (input-otp defaults to numeric).
+                  inputMode: type === "2fa" ? "numeric" : "text",
+                  autoCapitalize: type === "2fa" ? undefined : "characters",
                   autoComplete: "one-time-code",
                   autoFocus: true,
                 }}

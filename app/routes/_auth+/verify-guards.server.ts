@@ -112,7 +112,9 @@ export async function isCodeValid({
   });
   if (!verification) return false;
   const result = await verifyTOTP({
-    otp: code,
+    // Emailed codes use an uppercase-only charset; accept lowercase entry.
+    // A no-op for numeric 2FA codes.
+    otp: code.toUpperCase(),
     ...verification,
     secret: decryptVerificationSecret(verification.secret),
   });
