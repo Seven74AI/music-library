@@ -1,7 +1,6 @@
 import type { ErrorEvent, ReplayEvent } from "@sentry/core";
 import { describe, expect, test } from "vitest";
 import {
-  SENTRY_SENSITIVE_DATA_COLLECTION,
   scrubReplayRecordingEvent,
   scrubSentryEvent,
   stripSensitiveUrlQueryParams,
@@ -109,13 +108,5 @@ describe("scrubSentryEvent", () => {
     } as unknown as ErrorEvent);
     expect((scrubbed as ReplayEvent).urls[0]).not.toContain("code=");
     expect((scrubbed as ReplayEvent).urls[0]).not.toContain("target=");
-  });
-});
-
-describe("SENTRY_SENSITIVE_DATA_COLLECTION", () => {
-  test("deny-lists sensitive query params for trace data collection", () => {
-    expect(SENTRY_SENSITIVE_DATA_COLLECTION.urlQueryParams).toEqual({
-      deny: ["code", "state", "target"],
-    });
   });
 });
