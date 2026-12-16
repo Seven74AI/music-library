@@ -50,14 +50,12 @@ const mockPlaylistsFetcher = {
 };
 
 let fetcherIndex = 0;
-let useFetcherCallCount = 0;
 
 vi.mock("react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router")>();
   return {
     ...actual,
     useFetcher: () => {
-      useFetcherCallCount += 1;
       const idx = fetcherIndex % 3;
       fetcherIndex += 1;
       if (idx === 0) return mockFetcher;
@@ -69,7 +67,6 @@ vi.mock("react-router", async (importOriginal) => {
 });
 
 beforeEach(() => {
-  useFetcherCallCount = 0;
   fetcherIndex = 0;
   mockFetcher.state = "idle";
   mockFetcher.data = undefined;
