@@ -19,6 +19,8 @@ export function useIsMobile() {
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
+    // Test environments (jsdom) may have no matchMedia: stay on the desktop answer.
+    if (typeof window.matchMedia !== "function") return;
     const checkMobile = () => {
       setIsMobile(window.matchMedia("(max-width: 767px)").matches);
     };
