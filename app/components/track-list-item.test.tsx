@@ -435,15 +435,48 @@ test("shows Add to Playlist when playlists is an empty array", async () => {
   expect(screen.getByText("Add to Playlist")).toBeDefined();
 });
 
-test("hides queue actions when track has no audio files", async () => {
+test("shows play and queue actions disabled while the audio is pending or failed (gh-841)", async () => {
   const user = userEvent.setup();
 
-  renderTrackListItem();
+  for (const status of ["pending", "failed"]) {
+    const view = renderTrackListItem({ track: { ...mockTrack, archiveJob: { status } } });
+    await user.hover(screen.getByText("Test Song"));
+    expect(screen.getByRole("button", { name: /^Play Test Song/ })).toBeDisabled();
 
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    for (const label of ["Play next", "Add to up next", "Add to queue"]) {
+      const item = screen.getByRole("menuitem", { name: label });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      await user.click(item);
+    }
+    expect(mockPlayTrack).not.toHaveBeenCalled();
+    expect(mockPlayNextTrack).not.toHaveBeenCalled();
+    expect(mockAddToUpNext).not.toHaveBeenCalled();
+    expect(mockAddToQueue).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    view.unmount();
+  }
+});
+
+test("hides queue actions for a deleted video, no job, or a completed job without audio", async () => {
+  const user = userEvent.setup();
+
+  const deleted = renderTrackListItem({ isDeleted: true });
   await user.click(screen.getByRole("button", { name: "More actions" }));
   expect(screen.queryByText("Play next")).toBeNull();
-  expect(screen.queryByText("Add to up next")).toBeNull();
   expect(screen.queryByText("Add to queue")).toBeNull();
+  await user.keyboard("{Escape}");
+  deleted.unmount();
+
+  for (const archiveJob of [null, { status: "completed" }]) {
+    const view = renderTrackListItem({ track: { ...mockTrack, archiveJob } });
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.queryByText("Play next")).toBeNull();
+    expect(screen.queryByText("Add to up next")).toBeNull();
+    expect(screen.queryByText("Add to queue")).toBeNull();
+    await user.keyboard("{Escape}");
+    view.unmount();
+  }
 });
 
 test("shows queue actions when track has audio files", async () => {

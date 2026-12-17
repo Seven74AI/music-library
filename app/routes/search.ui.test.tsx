@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -163,8 +164,13 @@ function renderSearch(
     }),
   );
 
-  const view = render(<RouterProvider router={router} />);
-  return { urls, youtubeUrls, addedVideoIds, addBodyKeys, router, ...view };
+  const queryClient = new QueryClient();
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { urls, youtubeUrls, addedVideoIds, addBodyKeys, router, queryClient, ...view };
 }
 
 function overlay() {
@@ -698,7 +704,7 @@ test("adding a YouTube result: one request, failures can be retried, Added survi
   ];
   let resolveAdd: (response: Response) => void = () => {};
   let catalogHasVideo = false;
-  const { urls, youtubeUrls, addedVideoIds, addBodyKeys } = renderSearch("/search", {
+  const { urls, youtubeUrls, addedVideoIds, addBodyKeys, queryClient } = renderSearch("/search", {
     youtubeSearchAvailable: true,
     // Once added, the catalog has the track and YouTube's list drops it (server dedupe).
     catalog: (q) =>
@@ -720,6 +726,8 @@ test("adding a YouTube result: one request, failures can be retried, Added survi
         resolveAdd = resolve;
       }),
   });
+  // The library list cache (gh-841) is dropped only after a successful add.
+  const removeQueries = vi.spyOn(queryClient, "removeQueries");
   fireEvent.click(await screen.findByRole("button", { name: "Include YouTube results" }));
   const input = await typeAndWaitForCatalog(urls, "abc");
   await pressEnter(input, urls);
@@ -755,8 +763,10 @@ test("adding a YouTube result: one request, failures can be retried, Added survi
   expect(within(row()).getByRole("link")).toHaveAttribute("href", firstVideo.serviceUrl);
 
   serverHasVideo = true;
+  expect(removeQueries).not.toHaveBeenCalled();
   await act(async () => resolveAdd(Response.json({ status: "added" })));
   expect(within(row()).getByRole("status")).toHaveTextContent("Added · audio processing");
+  expect(removeQueries).toHaveBeenCalledWith({ queryKey: ["user-tracks"] });
   expect(within(row()).queryByRole("button")).not.toBeInTheDocument();
   // It stays in the YouTube section until the next submit.
   expect(within(section).getByText(firstVideo.title)).toBeInTheDocument();
