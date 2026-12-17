@@ -13,7 +13,9 @@
  * - An existing Track is never written to (curator edits win, R11) and costs
  *   no YouTube call: the DB is checked first.
  * - A new Track takes the raw YouTube title and channel name (R10), created
- *   with its ArchiveJob in one transaction.
+ *   with its ArchiveJob in one transaction. Its cover is the video thumbnail,
+ *   stored as a CoverImage before the transaction (gh-840); a failed download
+ *   leaves the Track without a cover instead of failing the add.
  * - Idempotent: an empty-update upsert absorbs most races; a unique-constraint
  *   error from a true race retries the step once, which finds the Track.
  */
@@ -25,6 +27,11 @@ import {
 } from "#app/features/audio-archive/auto-enqueue.server.ts";
 import { addTrackToUserLibrary } from "#app/features/user-library/user-library.server.ts";
 import { getOrCreateArtistTx } from "#app/utils/artist-management.server.ts";
+import {
+  cleanupFailedCoverUpload,
+  downloadExternalImage,
+  findOrCreateCoverImage,
+} from "#app/utils/cover-management.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { isUniqueConstraintError } from "#app/utils/prisma-errors.ts";
 import {
@@ -50,6 +57,25 @@ function trackKey(videoId: string) {
   return { serviceId_externalId: { serviceId: YOUTUBE_SERVICE.ID, externalId: videoId } };
 }
 
+/**
+ * Store a new Track's YouTube thumbnail as a (content-hash deduped) CoverImage.
+ * Runs outside any transaction so a slow download never holds the write lock.
+ * Never throws: a missing cover must not cost the user the library add.
+ */
+async function coverImageIdForThumbnail(thumbnailUrl: string): Promise<string | null> {
+  if (!thumbnailUrl) return null;
+  try {
+    const imageBuffer = await downloadExternalImage(thumbnailUrl);
+    if (!imageBuffer) return null;
+    const cover = await findOrCreateCoverImage({ imageBuffer });
+    return cover.id;
+  } catch (error) {
+    console.warn(`Storing the YouTube thumbnail ${thumbnailUrl} as a cover failed`, error);
+    await cleanupFailedCoverUpload(error);
+    return null;
+  }
+}
+
 async function findOrCreateTrack(videoId: string): Promise<TrackStep> {
   const existing = await prisma.track.findUnique({
     where: trackKey(videoId),
@@ -63,6 +89,7 @@ async function findOrCreateTrack(videoId: string): Promise<TrackStep> {
   }
 
   const video = await getYouTubeVideoMetadata(videoId);
+  const coverImageId = await coverImageIdForThumbnail(video.thumbnailUrl);
 
   const result = await prisma.$transaction(async (tx) => {
     // Another add may have committed since the read above: keep its Track as is.
@@ -83,6 +110,7 @@ async function findOrCreateTrack(videoId: string): Promise<TrackStep> {
           serviceUrl: video.serviceUrl,
           duration: video.duration,
           releaseDate: video.publishedAt ? new Date(video.publishedAt) : null,
+          coverImageId,
         },
         select: { id: true },
       });
