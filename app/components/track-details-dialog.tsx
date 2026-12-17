@@ -565,7 +565,7 @@ export function TrackDetailsDialog({
               <div
                 aria-hidden
                 data-testid="track-editor-handle"
-                className="-mb-2 flex h-6 shrink-0 touch-none items-center justify-center md:hidden"
+                className="flex h-11 shrink-0 touch-none items-center justify-center md:hidden"
                 {...sheetGestureProps}
               >
                 <span className="h-1 w-10 rounded-full bg-muted-foreground/40" />
@@ -632,9 +632,9 @@ export function TrackDetailsDialog({
                         )}
                       >
                         <span title={track.artist.name}>{track.artist.name}</span>
-                        {isCurator && track.albumRecord ? ` · ${track.albumRecord.name}` : null}
-                        {isCurator && track.duration ? (
-                          <span className="max-md:hidden"> · {formatDuration(track.duration)}</span>
+                        {/* "{artist} · {album}" is the phone header; desktop keeps the artist only. */}
+                        {isCurator && track.albumRecord ? (
+                          <span className="md:hidden"> · {track.albumRecord.name}</span>
                         ) : null}
                       </div>
                       {isCurator && (

@@ -494,6 +494,7 @@ test.describe("Music Library", () => {
 
     // Swiping the handle down with unsaved changes asks first and the sheet snaps back.
     const handle = (await dialog.getByTestId("track-editor-handle").boundingBox())!;
+    expect(handle.height).toBeGreaterThanOrEqual(44);
     const handleX = handle.x + handle.width / 2;
     const handleY = handle.y + handle.height / 2;
     await page.mouse.move(handleX, handleY);
