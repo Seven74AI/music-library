@@ -4,7 +4,7 @@ import { Icon } from "#app/components/ui/icon.tsx";
 
 export function OfflineHome() {
   return (
-    <main className="py-12">
+    <main className="py-6">
       <div className="mx-auto max-w-xl text-center">
         <Icon name="download" className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
         <h1 className="heading-page">Listening offline</h1>

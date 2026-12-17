@@ -248,7 +248,7 @@ export default function AdminUserDetailRoute({ loaderData, actionData }: Route.C
   const deleteCheck = useDoubleCheck();
 
   return (
-    <div className="container py-8">
+    <div className="container">
       <p className="text-muted-foreground mb-2 text-sm">
         <Link to="/admin/users" className="underline">
           ← Users

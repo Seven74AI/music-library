@@ -84,7 +84,7 @@ export default function UsersRoute({ loaderData }: Route.ComponentProps) {
   }, 400);
 
   return (
-    <div className="container mt-36 mb-48 flex flex-col items-center justify-center gap-6">
+    <div className="container mt-30 mb-42 flex flex-col items-center justify-center gap-6">
       <h1 className="heading-page">Music Library Users</h1>
       <div className="w-full max-w-[700px]">
         <Form

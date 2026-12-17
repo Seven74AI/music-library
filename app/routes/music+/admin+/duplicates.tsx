@@ -319,7 +319,7 @@ export default function DuplicatesRoute({ loaderData }: Route.ComponentProps) {
   const activeFilter = (searchParams.get("filter") ?? "all") as FilterOption;
 
   return (
-    <div className="container py-8">
+    <div className="container">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="heading-page">Duplicate Management</h1>

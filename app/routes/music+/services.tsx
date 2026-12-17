@@ -12,7 +12,7 @@ export function loader() {
 
 export default function ServicesLayout() {
   return (
-    <main className="container flex min-h-[400px] flex-1 px-0 pb-12">
+    <main className="container flex min-h-[400px] flex-1 px-0 pb-6">
       <div className="w-full">
         <Outlet />
       </div>

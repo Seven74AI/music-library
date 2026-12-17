@@ -132,7 +132,7 @@ export default function ResetPasswordPage({ loaderData, actionData }: Route.Comp
   });
 
   return (
-    <div className="container flex flex-col justify-center pt-20 pb-32">
+    <div className="container flex flex-col justify-center pt-14 pb-26">
       <div className="text-center">
         <h1 className="heading-page">Password Reset</h1>
         <p className="text-body-md text-muted-foreground mt-3">

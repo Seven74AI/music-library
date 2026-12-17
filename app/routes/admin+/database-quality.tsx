@@ -602,7 +602,7 @@ export default function DatabaseQualityRoute({ loaderData }: Route.ComponentProp
   };
 
   return (
-    <div className="container py-8">
+    <div className="container">
       <div className="mb-6">
         <h1 className="heading-page">Database Quality & Health</h1>
         <p className="text-muted-foreground mt-1 text-sm">

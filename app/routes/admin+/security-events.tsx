@@ -156,7 +156,7 @@ export default function SecurityEventsRoute({ loaderData, actionData }: Route.Co
     loaderData;
 
   return (
-    <div className="container py-8">
+    <div className="container">
       <p className="text-muted-foreground mb-2 text-sm">
         <Link to="/admin" className="underline">
           ← Admin overview

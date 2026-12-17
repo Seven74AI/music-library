@@ -134,7 +134,7 @@ export default function OnboardingProviderRoute({ loaderData, actionData }: Rout
   });
 
   return (
-    <div className="container flex min-h-full flex-col justify-center pt-20 pb-32">
+    <div className="container flex min-h-full flex-col justify-center pt-14 pb-26">
       <div className="mx-auto w-full max-w-lg">
         <div className="flex flex-col gap-3 text-center">
           <h1 className="heading-page">Welcome aboard {loaderData.email}!</h1>

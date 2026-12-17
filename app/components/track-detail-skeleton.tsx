@@ -68,7 +68,7 @@ function FactCards() {
 export function TrackDetailSkeleton() {
   return (
     <div
-      className="container flex min-h-[400px] flex-1 px-0 pb-12"
+      className="container flex min-h-[400px] flex-1 px-0 pb-6"
       role="status"
       aria-busy="true"
       aria-label="Loading track"
@@ -77,7 +77,7 @@ export function TrackDetailSkeleton() {
       <span className="sr-only">Loading track</span>
       <div className="w-full" aria-hidden="true">
         <Skeleton className="mb-6 h-5 w-40" />
-        <div className="py-8">
+        <div>
           <div className="mb-8 flex flex-col items-center gap-4 text-center md:flex-row md:items-end md:gap-6 md:text-left">
             <Skeleton data-skeleton-cover className="h-48 w-48 shrink-0 rounded-[10px] shadow-lg" />
             <div className="flex w-full min-w-0 flex-1 flex-col items-center gap-1 md:items-start">

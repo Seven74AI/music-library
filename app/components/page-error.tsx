@@ -62,7 +62,7 @@ export function PageErrorBoundary({ withLayout = false }: { withLayout?: boolean
 
   // The route's own layout is replaced by this boundary, so keep its landmark and breadcrumbs.
   return (
-    <main className="container flex min-h-[400px] flex-1 px-0 pb-12">
+    <main className="container flex min-h-[400px] flex-1 px-0 pb-6">
       <div className="w-full">
         <Breadcrumbs />
         {boundary}

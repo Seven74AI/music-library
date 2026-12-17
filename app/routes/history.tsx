@@ -196,7 +196,7 @@ export default function HistoryPage({ loaderData }: Route.ComponentProps) {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   return (
-    <div className="py-8">
+    <div>
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="heading-page">Play History</h1>

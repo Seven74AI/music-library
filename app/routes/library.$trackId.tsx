@@ -1225,7 +1225,7 @@ export default function TrackRoute({ loaderData }: Route.ComponentProps) {
 
   return (
     <OfflineRouteBlocker>
-      <div className="py-8">
+      <div>
         <MusicEntityHeader
           label="Track"
           title={track.title}

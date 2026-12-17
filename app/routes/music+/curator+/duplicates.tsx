@@ -213,7 +213,7 @@ export default function DuplicatesPage() {
   };
 
   return (
-    <div className="container mx-auto max-w-5xl overflow-x-hidden px-4 py-8">
+    <div className="container mx-auto max-w-5xl overflow-x-hidden px-4">
       <div className="mb-8">
         <h1 className="heading-page mb-2">Duplicate Detection</h1>
         <p className="text-muted-foreground">

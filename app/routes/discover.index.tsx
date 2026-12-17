@@ -296,7 +296,7 @@ export default function DiscoverIndexRoute({ loaderData }: Route.ComponentProps)
   }
 
   return (
-    <div className="py-8">
+    <div>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
           <h1 className="heading-page">Discover Music</h1>

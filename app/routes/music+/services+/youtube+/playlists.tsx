@@ -280,7 +280,7 @@ export default function YouTubePlaylistsPage() {
   }, [typedPlaylists, searchQuery, sortOption]);
 
   return (
-    <div className="py-8">
+    <div>
       <div className="mb-8">
         <div className="flex items-center gap-4 mb-4">
           <Button asChild variant="outline">

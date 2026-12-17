@@ -120,7 +120,7 @@ export default function ForgotPasswordRoute() {
   });
 
   return (
-    <div className="container pt-20 pb-32">
+    <div className="container pt-14 pb-26">
       <div className="flex flex-col justify-center">
         <div className="text-center">
           <h1 className="heading-page">Forgot Password</h1>
