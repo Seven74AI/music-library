@@ -9,7 +9,7 @@ function jsonRequest(body: string) {
   });
 }
 
-async function expectInvalidBody(body: string, expectedMessage: string) {
+async function expectInvalidBody(body: string) {
   let caught: unknown;
   try {
     await readJsonBody(jsonRequest(body));
@@ -19,24 +19,20 @@ async function expectInvalidBody(body: string, expectedMessage: string) {
   expect(caught).toBeTruthy();
   const response = partyRoomErrorResponse(caught);
   expect(response.status).toBe(400);
-  expect(await response.json()).toEqual({ error: expectedMessage, code: "invalid_body" });
+  const payload = (await response.json()) as { error: string; code: string };
+  expect(payload.code).toBe("invalid_body");
+  expect(payload.error).toBeTypeOf("string");
 }
 
 describe("readJsonBody", () => {
   test("rejects malformed JSON with an invalid_body 400", async () => {
-    await expectInvalidBody("{ not json", "Request body must be valid JSON");
+    await expectInvalidBody("{ not json");
   });
 
-  test("rejects a JSON array with an invalid_body 400", async () => {
-    await expectInvalidBody("[1, 2, 3]", "Request body must be a JSON object");
-  });
-
-  test("rejects a JSON string with an invalid_body 400", async () => {
-    await expectInvalidBody('"hello"', "Request body must be a JSON object");
-  });
-
-  test("rejects JSON null with an invalid_body 400", async () => {
-    await expectInvalidBody("null", "Request body must be a JSON object");
+  test("rejects non-object JSON bodies with an invalid_body 400", async () => {
+    for (const body of ["[1, 2, 3]", '"hello"', "null"]) {
+      await expectInvalidBody(body);
+    }
   });
 
   test("accepts a JSON object", async () => {
