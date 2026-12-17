@@ -88,5 +88,7 @@ describe("generateOfflineShellHtml", () => {
     expect(html).toContain("Loading…");
     expect(html).toContain("You're offline. Opening saved music");
     expect(html).toContain("navigator.onLine");
+    // Pinch and double-tap zoom stay off in the offline shell too (#843).
+    expect(html).toContain("user-scalable=no");
   });
 });

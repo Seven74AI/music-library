@@ -1,4 +1,5 @@
 import { THEME_BACKGROUND } from "./theme.ts";
+import { APP_VIEWPORT_CONTENT } from "./zoom-guard.ts";
 
 /**
  * Build a static HTML shell for PWA offline cold start.
@@ -109,7 +110,7 @@ export async function generateOfflineShellHtml(assets: OfflineShellAssets): Prom
     "<head>",
     '  <meta charset="utf-8" />',
     '  <meta name="color-scheme" content="light dark" />',
-    '  <meta name="viewport" content="width=device-width,initial-scale=1" />',
+    `  <meta name="viewport" content="${APP_VIEWPORT_CONTENT}" />`,
     `  <script>${OFFLINE_SHELL_THEME_SCRIPT}</script>`,
     "  <title>Music Library</title>",
   ];

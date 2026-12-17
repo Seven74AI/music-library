@@ -229,6 +229,7 @@ Target: **WCAG 2.2 AA**. Visual contrast values are in [`DESIGN.md` › Colors](
   - The progress bar is a `slider` with value text “1:04 of 2:48”.
 - **Generated covers** are decorative (`alt=""`), because the title is always shown beside them. Real artwork that adds no information is also `alt=""`.
 - **Reflow and zoom (1.4.10, 1.4.4).** It works at 320 px wide and at 200% text zoom, with no clipped controls in the mini player or sheets.
+  - Page zoom is off on phones by design (#843): pinch and double-tap zoom broke the fixed overlays (search overlay, now-playing bar, dialogs). The viewport sets `maximum-scale=1,user-scalable=no`, `html` has `touch-action: manipulation`, and a `gesturestart` guard covers iOS Safari, which ignores `user-scalable=no`. Text zoom comes from the browser or OS text size setting, which still applies.
 
 ## Inspiration & Anti-patterns
 
