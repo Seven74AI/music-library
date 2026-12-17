@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -241,4 +241,54 @@ test("submits a track restore as JSON", async () => {
   });
   expect(screen.queryByText(/Application Error/i)).toBeNull();
   expect(router.state.location.pathname).toBe("/");
+});
+
+test("a failed edit keeps the changes and Retry resends them with the same comment", async () => {
+  const user = userEvent.setup();
+  const submissions: Submission[] = [];
+  let fail = true;
+
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: <TrackDetailsDialog trackId="track-1" open onOpenChange={vi.fn()} />,
+      },
+      {
+        path: "/resources/track-details",
+        loader: () => ({ track, isCurator: true, notesCount: 0, currentUserId: "user-1" }),
+      },
+      {
+        path: "/api/metadata/tracks/:trackId/edit",
+        action: async ({ request }) => {
+          submissions.push(await readSubmission(request));
+          return fail ? { error: "Database unavailable" } : { edit: { id: "edit-1" } };
+        },
+      },
+    ],
+    { initialEntries: ["/"] },
+  );
+
+  render(<RouterProvider router={router} />);
+
+  await user.type(await screen.findByRole("textbox", { name: /^Label/ }), "New Label");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await user.type(screen.getByLabelText(/^Comment/), "Fix the label");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+
+  const saveBar = screen.getByTestId("details-save-bar");
+  const retry = await within(saveBar).findByRole("button", { name: "Retry" });
+  expect(within(saveBar).getByRole("status")).not.toHaveTextContent(/unsaved/);
+  expect(screen.getByRole("textbox", { name: /^Label/ })).toHaveValue("New Label");
+
+  fail = false;
+  await user.click(retry);
+  await waitFor(() => expect(submissions).toHaveLength(2));
+  // No second comment prompt: the retry carries the comment already given.
+  expect(screen.queryByLabelText(/^Comment/)).toBeNull();
+  expect(submissions[1]!.body).toEqual(submissions[0]!.body);
+  expect(submissions[1]!.body).toEqual(
+    expect.objectContaining({ label: "New Label", comment: "Fix the label" }),
+  );
+  await waitFor(() => expect(within(saveBar).queryByRole("button", { name: "Retry" })).toBeNull());
 });
