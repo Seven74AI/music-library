@@ -32,7 +32,7 @@ export function OfflineAwareErrorBoundary({
 
   if (shouldShowOfflineErrorFallback(error)) {
     return (
-      <div className="container flex items-center justify-center p-20">
+      <div className="container flex items-center justify-center p-20 [.app-shell_&]:py-14">
         <OfflineErrorFallback />
       </div>
     );

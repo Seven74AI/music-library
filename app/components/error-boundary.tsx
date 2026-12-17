@@ -69,14 +69,14 @@ export function GeneralErrorBoundary({
 
   if (recoveringManifest) {
     return (
-      <div className="text-h2 container flex items-center justify-center p-20">
+      <div className="text-h2 container flex items-center justify-center p-20 [.app-shell_&]:py-14">
         <p>Updating the app… reloading.</p>
       </div>
     );
   }
 
   return (
-    <div className="text-h2 container flex items-center justify-center p-20">
+    <div className="text-h2 container flex items-center justify-center p-20 [.app-shell_&]:py-14">
       {isResponse
         ? (statusHandlers?.[error.status] ?? defaultStatusHandlerProp)({
             error,
