@@ -26,6 +26,8 @@ interface ArtistAutocompleteProps {
   label?: React.ReactNode;
   required?: boolean;
   disabled?: boolean;
+  /** Called when the text field loses focus. */
+  onBlur?: () => void;
 }
 
 export function ArtistAutocomplete({
@@ -38,6 +40,7 @@ export function ArtistAutocomplete({
   label = "Artist",
   required = false,
   disabled = false,
+  onBlur,
 }: ArtistAutocompleteProps) {
   const artistId = value || null;
   const knownName = artistName || null;
@@ -48,6 +51,7 @@ export function ArtistAutocomplete({
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputId = `${useId()}-artist-input`;
   const listboxId = `${inputId}-listbox`;
+  const errorId = `${inputId}-error`;
   const searchFetcher = useFetcher<{ artists: Artist[] }>();
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -248,9 +252,11 @@ export function ArtistAutocomplete({
               handleSearch(inputValue);
             }
           }}
+          onBlur={onBlur}
           placeholder="Search or create artist..."
           disabled={disabled || isCreating}
           aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           className={cn(error && "border-input-invalid")}
         />
         {isSearching && (
@@ -302,11 +308,11 @@ export function ArtistAutocomplete({
         </div>
       )}
 
-      {error && (
-        <div className="min-h-[32px] px-4 pt-1 pb-3">
-          <div className="text-[10px] text-destructive">{error}</div>
-        </div>
-      )}
+      {error ? (
+        <p id={errorId} className="pt-1 text-[13px] text-destructive">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

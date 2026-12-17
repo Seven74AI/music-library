@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { type TrackDetails } from "../track-details-dialog";
@@ -33,6 +33,10 @@ vi.mock("react-router", async (importOriginal) => {
                   ]
                 : [],
             });
+            return;
+          }
+          if (url.startsWith("/api/artists/search")) {
+            setData({ artists: [{ id: "artist-miles", name: "Miles Davis", trackCount: 3 }] });
             return;
           }
           setData({ genres: [] });
@@ -275,4 +279,251 @@ test("a save the server trims clears its markers when the track reloads", async 
   );
   expect(within(saveBar()).getByRole("status")).toHaveTextContent("No changes");
   expect(field(/^lyrics$/i)).toHaveValue("Line one\nLine two\nLine three");
+});
+
+test("the Sections nav moves to a section, follows changes, and marks the section in view", async () => {
+  const user = userEvent.setup();
+  render(<DetailsForm track={track} onSave={vi.fn()} />);
+
+  const nav = screen.getByRole("navigation", { name: "Sections" });
+  const link = (name: RegExp) => within(nav).getByRole("link", { name });
+  expect(within(nav).getAllByRole("link")).toHaveLength(4);
+  expect(link(/^Essentials/)).toHaveAttribute("aria-current", "true");
+  expect(link(/^Release/)).toHaveAttribute("href", "#section-release");
+
+  await user.click(link(/^Release/));
+  expect(screen.getByRole("heading", { name: "Release" })).toHaveFocus();
+  expect(link(/^Release/)).toHaveAttribute("aria-current", "true");
+  expect(link(/^Essentials/)).not.toHaveAttribute("aria-current");
+
+  // An unsaved change dots its section; changing it back removes the dot.
+  expect(link(/^Release$/)).toBeInTheDocument();
+  await user.clear(number(/^year/i));
+  await user.type(number(/^year/i), "2001");
+  expect(link(/^Release changed$/)).toBeInTheDocument();
+  expect(link(/^Essentials$/)).toBeInTheDocument();
+  await user.clear(number(/^year/i));
+  await user.type(number(/^year/i), "2023");
+  expect(link(/^Release$/)).toBeInTheDocument();
+});
+
+test("fields are checked on blur and on Save, and a failed Save moves to the first invalid field", async () => {
+  const user = userEvent.setup();
+  const onSave = vi.fn();
+  render(<DetailsForm track={track} onSave={onSave} />);
+  const nextYear = new Date().getFullYear() + 1;
+  const messages = {
+    title: "Add a title.",
+    artist: "Choose an artist.",
+    year: `Use a year between 1900 and ${nextYear}.`,
+    bpm: "Use a BPM between 1 and 300.",
+    trackNumber: "Track number is higher than the total.",
+  };
+  const expectInvalid = (input: HTMLElement, message: string) => {
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input.getAttribute("aria-describedby")).toBeTruthy();
+    expect(input).toHaveAccessibleDescription(message);
+  };
+  const expectValid = (input: HTMLElement) => {
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(input).not.toHaveAccessibleDescription(/\S/);
+  };
+
+  // Title: nothing while typing; checked when it loses focus.
+  await user.clear(field(/^title/i));
+  expectValid(field(/^title/i));
+  await user.tab();
+  expectInvalid(field(/^title/i), messages.title);
+  await user.type(field(/^title/i), "Coca");
+  expectInvalid(field(/^title/i), messages.title);
+  await user.tab();
+  expectValid(field(/^title/i));
+
+  // Artist: empty on blur; choosing one clears the message.
+  const artist = screen.getByRole("combobox", { name: /^artist/i });
+  await user.clear(artist);
+  await user.tab();
+  expectInvalid(artist, messages.artist);
+  await user.type(artist, "Mil");
+  await user.click(await screen.findByRole("option", { name: /Miles Davis/ }));
+  expectValid(artist);
+
+  // Year: 1900 to next year; empty is fine.
+  for (const [value, valid] of [
+    ["1899", false],
+    [String(nextYear + 1), false],
+    [String(nextYear), true],
+    ["", true],
+  ] as const) {
+    await user.clear(number(/^year/i));
+    if (value) await user.type(number(/^year/i), value);
+    await user.tab();
+    if (valid) expectValid(number(/^year/i));
+    else expectInvalid(number(/^year/i), messages.year);
+  }
+
+  // BPM: 1 to 300.
+  for (const [value, valid] of [
+    ["0", false],
+    ["301", false],
+    ["300", true],
+  ] as const) {
+    await user.clear(number(/^bpm/i));
+    await user.type(number(/^bpm/i), value);
+    await user.tab();
+    if (valid) expectValid(number(/^bpm/i));
+    else expectInvalid(number(/^bpm/i), messages.bpm);
+  }
+
+  // Track number above the total: the message sits on Track number, rechecked from either field.
+  await user.clear(number(/^Track number/));
+  await user.type(number(/^Track number/), "15");
+  await user.tab();
+  expectInvalid(number(/^Track number/), messages.trackNumber);
+  await user.clear(number(/^Total tracks/));
+  await user.type(number(/^Total tracks/), "16");
+  await user.tab();
+  expectValid(number(/^Track number/));
+
+  // Several invalid fields: nothing is sent; the first in section order gets focus.
+  await user.clear(field(/^title/i));
+  await user.clear(number(/^bpm/i));
+  await user.type(number(/^bpm/i), "500");
+  await user.click(saveButton());
+  expect(onSave).not.toHaveBeenCalled();
+  expect(field(/^title/i)).toHaveFocus();
+  expectInvalid(field(/^title/i), messages.title);
+  expectInvalid(number(/^bpm/i), messages.bpm);
+
+  // Only an Original year left invalid, behind the closed disclosure: Save reopens and focuses it.
+  await user.type(field(/^title/i), "Coca-Cola Mentos");
+  await user.clear(number(/^bpm/i));
+  await user.type(number(/^bpm/i), "120");
+  const disclosure = screen.getByRole("button", { name: /First released earlier/ });
+  await user.click(disclosure);
+  await user.type(number(/^Original year/), "1800");
+  await user.click(disclosure);
+  expect(screen.queryByRole("spinbutton", { name: /^Original year/ })).toBeNull();
+  await user.click(saveButton());
+  expect(onSave).not.toHaveBeenCalled();
+  expect(number(/^Original year/)).toHaveFocus();
+  expectInvalid(number(/^Original year/), messages.year);
+  const nav = screen.getByRole("navigation", { name: "Sections" });
+  expect(within(nav).getByRole("link", { name: /^Release changed$/ })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+
+  await user.clear(number(/^Original year/));
+  await user.click(saveButton());
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({ artistId: "artist-miles", bpm: 120, originalYear: null }),
+  );
+});
+
+test("the save bar names the curator holding the lock, and offers Retry after a failed save", async () => {
+  const user = userEvent.setup();
+  const onRetry = vi.fn();
+  const { rerender } = render(<DetailsForm track={track} onSave={vi.fn()} lockedBy="Ana" />);
+
+  expect(within(saveBar()).getByRole("status")).toHaveTextContent(/Ana/);
+  expect(within(saveBar()).queryByRole("button")).toBeNull();
+  expect(field(/^title/i)).toBeDisabled();
+  // Section links still work while locked.
+  await user.click(screen.getByRole("link", { name: /^Lyrics/ }));
+  expect(screen.getByRole("heading", { name: "Lyrics" })).toHaveFocus();
+
+  const onSave = vi.fn();
+  const onDiscard = vi.fn();
+  rerender(
+    <DetailsForm track={track} onSave={onSave} saveError onRetry={onRetry} onDiscard={onDiscard} />,
+  );
+  // With nothing to resend, the bar is the usual one.
+  expect(within(saveBar()).getByRole("status")).toHaveTextContent("No changes");
+  await user.type(field(/^label/i), "!");
+  expect(saveBar()).toHaveTextContent("Label");
+  expect(within(saveBar()).queryByRole("button", { name: "Save changes" })).toBeNull();
+  await user.click(within(saveBar()).getByRole("button", { name: "Retry" }));
+  expect(onRetry).toHaveBeenCalledWith(expect.objectContaining({ label: "Old Label!" }));
+  // Enter in a field retries too, never the comment prompt of a fresh save.
+  await user.type(field(/^label/i), "{Enter}");
+  expect(onRetry).toHaveBeenCalledTimes(2);
+  expect(onSave).not.toHaveBeenCalled();
+  // Discard tells the parent, which drops the failed save.
+  await user.click(within(saveBar()).getByRole("button", { name: "Discard" }));
+  expect(onDiscard).toHaveBeenCalledTimes(1);
+  await user.type(field(/^label/i), "!");
+
+  rerender(<DetailsForm track={track} onSave={vi.fn()} onRetry={onRetry} />);
+  expect(within(saveBar()).getByRole("status")).toHaveTextContent("1 unsaved change");
+  expect(within(saveBar()).queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+test("the highlighted section follows the scroll, and the bottom of the form highlights Lyrics", () => {
+  let observe = () => {};
+  class FakeIntersectionObserver {
+    constructor(callback: () => void) {
+      observe = callback;
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  }
+  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+  try {
+    render(<DetailsForm track={track} onSave={vi.fn()} />);
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    const current = () =>
+      within(nav)
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("aria-current") === "true")
+        .map((link) => link.getAttribute("href"));
+
+    const container = document.getElementById("section-essentials")!.parentElement!;
+    vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+      height: 1000,
+    } as DOMRect);
+    const tops: Record<string, number> = {
+      essentials: 0,
+      release: 600,
+      credits: 1100,
+      lyrics: 1500,
+    };
+    for (const id of Object.keys(tops)) {
+      vi.spyOn(
+        document.getElementById(`details-${id}`)!,
+        "getBoundingClientRect",
+      ).mockImplementation(() => ({ top: tops[id] }) as DOMRect);
+    }
+    const scrollTo = (next: Record<string, number>) => {
+      Object.assign(tops, next);
+      act(() => observe());
+    };
+
+    scrollTo({});
+    expect(current()).toEqual(["#section-essentials"]);
+    // Release's heading enters the top 40% of the form.
+    scrollTo({ essentials: -400, release: 300, credits: 700, lyrics: 1100 });
+    expect(current()).toEqual(["#section-release"]);
+    scrollTo({ release: -200, credits: 350, lyrics: 750 });
+    expect(current()).toEqual(["#section-credits"]);
+    // Scrolling back up inside Release highlights Release again.
+    scrollTo({ release: 100, credits: 650, lyrics: 1050 });
+    expect(current()).toEqual(["#section-release"]);
+
+    // Scrolled to the bottom: Lyrics, even though its heading never reaches the top 40%.
+    Object.defineProperty(container, "scrollTop", { configurable: true, value: 800 });
+    Object.defineProperty(container, "clientHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(container, "scrollHeight", { configurable: true, value: 1800 });
+    act(() => {
+      fireEvent.scroll(container);
+    });
+    expect(current()).toEqual(["#section-lyrics"]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
