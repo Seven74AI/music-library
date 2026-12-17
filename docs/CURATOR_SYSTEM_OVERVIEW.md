@@ -115,7 +115,7 @@ Added curator-specific terms:
 
 ### Key Features Summary
 
-1. **Metadata Editing** - Track/artist/album edit dialogs with 3 tabs (Basic, Extended, History)
+1. **Metadata Editing** - Track/artist/album edit dialogs (the track editor has Details, Video, History and Notes tabs)
 2. **Bulk Operations** - Selection mode + bulk edit with live progress
 3. **Merge & Split** - Duplicate detection + artist/album merge + artist split
 4. **Review Queue** - User reports + system detection + curator flags

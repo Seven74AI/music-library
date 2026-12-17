@@ -23,7 +23,7 @@ interface ArtistAutocompleteProps {
   onCreateNew?: (name: string) => Promise<void>;
   error?: string;
   className?: string;
-  label?: string;
+  label?: React.ReactNode;
   required?: boolean;
   disabled?: boolean;
 }

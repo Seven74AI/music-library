@@ -403,7 +403,7 @@ test.describe("Global Search", () => {
       await detailsResponse;
 
       const dialog = page.getByRole("dialog");
-      for (const tab of ["Basic", "Extended", "History", "Notes"]) {
+      for (const tab of ["Details", "Video", "History", "Notes"]) {
         await expect(dialog.getByRole("tab", { name: tab })).toBeVisible();
       }
       await expect(page.getByText("Track Information")).toHaveCount(0);

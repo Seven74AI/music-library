@@ -271,19 +271,32 @@ test.describe("Music Library", () => {
     await detailsResponse;
 
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("tab", { name: "Basic" })).toBeVisible();
-    await expect(dialog.getByRole("tab", { name: "Extended" })).toBeVisible();
-    await expect(dialog.getByRole("tab", { name: "History" })).toBeVisible();
-    await expect(dialog.getByRole("tab", { name: "Notes" })).toBeVisible();
+    for (const tab of ["Details", "Video", "History", "Notes"]) {
+      await expect(dialog.getByRole("tab", { name: tab })).toBeVisible();
+    }
+    await expect(dialog.getByRole("tab", { name: "Details" })).toHaveAttribute(
+      "data-state",
+      "active",
+    );
+    for (const section of ["Essentials", "Release", "Credits & tags", "Lyrics"]) {
+      await expect(dialog.getByRole("heading", { name: section })).toBeAttached();
+    }
     await expect(page.getByTestId("player-desktop-bar")).toHaveCount(0);
     await expect(page.getByTestId("player-mini-bar")).toHaveCount(0);
     expect(page.viewportSize()).toEqual({ width: 1280, height: 800 });
 
-    await dialog.getByRole("tab", { name: "Extended" }).click();
-    await expect(dialog.getByRole("tab", { name: "Extended" })).toHaveAttribute(
-      "data-state",
-      "active",
-    );
+    // The form scrolls under a pinned save bar.
+    const saveBar = dialog.getByTestId("details-save-bar");
+    await expect(saveBar.getByRole("status")).toHaveText("No changes");
+    await dialog.getByRole("textbox", { name: /^Lyrics/ }).scrollIntoViewIfNeeded();
+    await expect(saveBar).toBeInViewport();
+    await dialog.getByRole("textbox", { name: /^Label/ }).fill("E2E Label");
+    await expect(saveBar.getByRole("status")).toHaveText("1 unsaved change");
+    await expect(saveBar.getByRole("button", { name: "Save changes" })).toBeEnabled();
+
+    await dialog.getByRole("tab", { name: "History" }).click();
+    await dialog.getByRole("tab", { name: "Details" }).click();
+    await expect(dialog.getByRole("textbox", { name: /^Label/ })).toHaveValue("E2E Label");
     await expect(page.getByTestId("player-desktop-bar")).toHaveCount(0);
   });
 
@@ -341,8 +354,8 @@ test.describe("Music Library", () => {
     await detailsResponse;
 
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("tab", { name: "Basic" })).toBeVisible();
-    await expect(dialog.getByRole("tab", { name: "Extended" })).toBeVisible();
+    await expect(dialog.getByRole("tab", { name: "Details" })).toBeVisible();
+    await expect(dialog.getByRole("tab", { name: "Video" })).toBeVisible();
     await expect(dialog.getByRole("tab", { name: "History" })).toBeVisible();
     await expect(dialog.getByRole("tab", { name: "Notes" })).toBeVisible();
 
@@ -407,7 +420,7 @@ test.describe("Music Library", () => {
     await expect(dialog.getByText("Track Information")).toBeVisible();
     await expect(dialog.getByText(/Artist: Test Artist/)).toBeVisible();
     await expect(dialog.getByText(/Added:/)).toBeVisible();
-    await expect(dialog.getByRole("tab", { name: "Basic" })).toHaveCount(0);
+    await expect(dialog.getByRole("tab", { name: "Details" })).toHaveCount(0);
     await expect(page.getByTestId("player-desktop-bar")).toHaveCount(0);
   });
 

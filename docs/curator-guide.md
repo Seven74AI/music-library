@@ -5,14 +5,14 @@ Curators and admins edit library metadata, clean up duplicates, and work the rev
 ## Edit a track
 
 1. Open a track’s overflow menu and choose **View track details**.
-2. Update the basic or extended fields and save. A comment is stored with the edit.
+2. On the **Details** tab, edit any field in its four sections (Essentials, Release, Credits & tags, Lyrics). Changed fields show an indigo dot, and the save bar at the bottom counts and names them. **Save changes** sends every field in one edit, with an optional comment; **Discard** puts every field back.
 3. Use the History tab to restore an earlier snapshot.
 
 The dialog keeps an edit lock while it is open so two curators do not overwrite each other.
 
 ## A track's video
 
-The **Video** tab (Basic, Extended, Video, History, Notes) shows the track's one video: "No video yet." or "Video attached" with its format and size. From there you can:
+The **Video** tab (Details, Video, History, Notes) shows the track's one video: "No video yet." or "Video attached" with its format and size. From there you can:
 
 - **Use this track's YouTube video** (only for a track with a YouTube link), **Upload a file** (up to the configured limit, 500 MB by default) or paste a **YouTube link** and press **Attach**. With a video already attached this replaces it; the current video stays until the new one is ready, and a failed attempt leaves it as it was. Closing the dialog during an upload asks first ("Stop uploading?"); a YouTube attach keeps running on the server.
 - **Remove video** asks first. The stored file is deleted unless another track uses the same file. Karaoke versions that used the video show "No video" and cannot be sung until a video is added again in the karaoke editor; attaching a new video here does not give it back to them.

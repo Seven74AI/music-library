@@ -892,13 +892,13 @@ test("a restored track-edit dialog reopens only for a curator, once", async () =
   expect(restoredDialog.getAttribute("data-has-draft")).toBe("true");
   expect(mockPlayTrack).not.toHaveBeenCalled();
 
-  // After closing, a fresh "View track details" starts on Basic with no draft.
+  // After closing, a fresh "View track details" starts on Details with no draft.
   await user.click(screen.getByRole("button", { name: "Close details" }));
   expect(screen.queryByRole("dialog", { name: "Track details dialog" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "More actions" }));
   await user.click(screen.getByRole("menuitem", { name: "View track details" }));
   const reopened = await screen.findByRole("dialog", { name: "Track details dialog" });
-  expect(reopened.getAttribute("data-initial-tab")).toBe("basic");
+  expect(reopened.getAttribute("data-initial-tab")).toBe("details");
   expect(reopened.getAttribute("data-has-draft")).toBe("false");
   publishRestoredDialogs([]);
 });
