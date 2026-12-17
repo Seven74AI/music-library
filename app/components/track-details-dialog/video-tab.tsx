@@ -512,7 +512,7 @@ export function VideoTab({
           <Label htmlFor={ids.link}>YouTube link</Label>
           <div className="flex gap-2">
             <Input
-              className="min-w-0 flex-1"
+              className="min-w-0 flex-1 max-md:h-11"
               id={ids.link}
               type="url"
               inputMode="url"

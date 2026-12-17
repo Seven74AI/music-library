@@ -236,6 +236,17 @@ export const TrackListItem = memo(function TrackListItem({
   const libraryFetcher = useFetcher();
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
+  // Stays true for SHEET_CLOSE_MS after the editor closes, so its exit animation (the phone sheet
+  // sliding down, 380 ms) plays before the dialog unmounts.
+  const [isEditorMounted, setIsEditorMounted] = useState(false);
+  useEffect(() => {
+    if (isEditorOpen) {
+      setIsEditorMounted(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setIsEditorMounted(false), SHEET_CLOSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [isEditorOpen]);
   const [editorRestore, setEditorRestore] = useState<{
     tab?: string;
     unsavedChanges?: Record<string, unknown>;
@@ -1269,7 +1280,7 @@ export const TrackListItem = memo(function TrackListItem({
         dialog picks the curator editor or the read-only panel from the
         server's role decision.
       */}
-      {isEditorOpen ? (
+      {isEditorOpen || isEditorMounted ? (
         <TrackDetailsDialog
           trackId={track.id}
           open={isEditorOpen}
