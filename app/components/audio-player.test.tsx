@@ -1485,12 +1485,12 @@ test("keeps player chrome visible while the next track audio URL is loading", as
   });
 });
 
-test("renders the mobile mini player as a labelled card with play and queue controls", async () => {
+test("renders the mobile mini player as a labelled card with play, queue and close controls", async () => {
   await renderPlayer();
 
   const miniBar = screen.getByTestId("player-mini-bar");
   expect(within(miniBar).getByRole("button", { name: /^(Play|Pause) Test Song$/ })).toBeTruthy();
-  expect(within(miniBar).queryByLabelText("Close player")).toBeNull();
+  expect(within(miniBar).getByRole("button", { name: "Close player" })).toBeTruthy();
   expect(within(miniBar).getByLabelText("Open queue")).toBeTruthy();
 });
 
@@ -1914,18 +1914,45 @@ test("a vertical drag on the card is not a tap and does not open the full player
   expect(screen.queryByTestId("player-now-playing-sheet")).toBeNull();
 });
 
-test("the queue sheet closes the player on mobile via a Close player row", async () => {
+test("the mini player X closes the player without opening the full player", async () => {
   const user = userEvent.setup();
-  const closePlayer = vi.fn();
-  vi.mocked(useAudioPlayer).mockReturnValue(
-    createAudioPlayerMock({ closePlayer }) as unknown as ReturnType<typeof useAudioPlayer>,
+  const onClose = vi.fn();
+  await renderPlayer({ onClose });
+
+  await user.click(
+    within(screen.getByTestId("player-mini-bar")).getByRole("button", { name: "Close player" }),
   );
+
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(screen.queryByTestId("player-now-playing-sheet")).toBeNull();
+});
+
+test("the queue sheet has no Close player row", async () => {
+  const user = userEvent.setup();
   await renderPlayer();
 
   await user.click(within(screen.getByTestId("player-mini-bar")).getByLabelText("Open queue"));
-  await user.click(await screen.findByRole("button", { name: "Close player" }));
+  const sheet = await screen.findByRole("dialog");
 
-  expect(closePlayer).toHaveBeenCalledOnce();
+  expect(within(sheet).queryByRole("button", { name: "Close player" })).toBeNull();
+});
+
+test("a drag that starts on the mini player X does not skip", async () => {
+  const onNext = vi.fn();
+  await renderPlayer({ onNext, hasNext: true, hasPrevious: true });
+  const miniBar = screen.getByTestId("player-mini-bar");
+  const closeButton = within(miniBar).getByRole("button", { name: "Close player" });
+  const init = { pointerId: 1, isPrimary: true, button: 0, pointerType: "touch" };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.spyOn(miniBar, "getBoundingClientRect").mockReturnValue({ width: 300 } as DOMRect);
+
+  fireEvent.pointerDown(closeButton, { ...init, clientX: 280, clientY: 10 });
+  fireEvent.pointerMove(closeButton, { ...init, clientX: 100, clientY: 10 });
+  fireEvent.pointerUp(closeButton, { ...init, clientX: 100, clientY: 10 });
+  await flushSwipeAnimation();
+
+  expect(onNext).not.toHaveBeenCalled();
+  expect(miniBar.style.transform).toBe("");
 });
 
 test("the mini player is a region labelled Now playing", async () => {

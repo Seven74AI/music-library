@@ -58,7 +58,7 @@ function prefersReducedMotion() {
  * skip fires once, and the next track enters from the other side. Anything else snaps back.
  * Vertical drags are left to the page (the card sets `touch-action: pan-y`).
  *
- * Elements marked `data-swipe-ignore` (the play button, the queue button) never start a drag
+ * Elements marked `data-swipe-ignore` (the play, Show lyrics, queue and close buttons) never start a drag
  * and never count as a tap on the card.
  */
 export function useSwipeSkip({ hasNext, hasPrevious, onNext, onPrevious }: UseSwipeSkipOptions) {
