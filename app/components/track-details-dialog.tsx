@@ -27,6 +27,7 @@ import { BasicMetadataTab } from "./track-details-dialog/basic-metadata-tab";
 import { ExtendedMetadataTab } from "./track-details-dialog/extended-metadata-tab";
 import { HistoryTab } from "./track-details-dialog/history-tab";
 import { VideoTab } from "./track-details-dialog/video-tab";
+import { CoverTab } from "./track-details-dialog/cover-tab";
 import { CommentDialog } from "./track-details-dialog/comment-dialog";
 import { CuratorNotes } from "./curator-notes";
 import { LockBanner } from "./lock-banner";
@@ -84,7 +85,7 @@ interface TrackDetailsDialogProps {
   fallbackTrack?: TrackDetailsFallback;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialTab?: "basic" | "extended" | "video" | "history" | "notes";
+  initialTab?: "basic" | "extended" | "video" | "cover" | "history" | "notes";
   initialDraft?: Record<string, unknown> | null;
 }
 
@@ -136,6 +137,9 @@ export function TrackDetailsDialog({
   const [confirmStopUpload, setConfirmStopUpload] = useState(false);
   const abortVideoUploadRef = useRef<(() => void) | null>(null);
   if (activeTab === "video" && !videoTabVisited) setVideoTabVisited(true);
+  // Cover tab: kept mounted once visited too, so a running upload's result is not lost.
+  const [coverTabVisited, setCoverTabVisited] = useState(initialTab === "cover");
+  if (activeTab === "cover" && !coverTabVisited) setCoverTabVisited(true);
 
   // Once the file is sent it can no longer be stopped: take the question away.
   useEffect(() => {
@@ -192,6 +196,7 @@ export function TrackDetailsDialog({
     setShowUndoToast(false);
     setFieldDraft(null);
     setVideoTabVisited(false);
+    setCoverTabVisited(false);
   }, [trackId]);
 
   useEffect(() => {
@@ -435,6 +440,9 @@ export function TrackDetailsDialog({
                     <TabsTrigger value="video" className="flex-1 shrink-0">
                       Video
                     </TabsTrigger>
+                    <TabsTrigger value="cover" className="flex-1 shrink-0">
+                      Cover
+                    </TabsTrigger>
                     <TabsTrigger value="history" className="flex-1 shrink-0">
                       History
                     </TabsTrigger>
@@ -481,6 +489,22 @@ export function TrackDetailsDialog({
                         disabled={isLockedByOther}
                         onUploadingChange={setVideoUploading}
                         abortUploadRef={abortVideoUploadRef}
+                      />
+                    ) : null}
+                  </TabsContent>
+
+                  <TabsContent
+                    value="cover"
+                    forceMount
+                    className="mt-4 data-[state=inactive]:hidden"
+                  >
+                    {coverTabVisited ? (
+                      <CoverTab
+                        key={trackId}
+                        trackId={trackId}
+                        title={track.title}
+                        artist={track.artist.name}
+                        disabled={isLockedByOther}
                       />
                     ) : null}
                   </TabsContent>

@@ -12,12 +12,21 @@ The dialog keeps an edit lock while it is open so two curators do not overwrite 
 
 ## A track's video
 
-The **Video** tab (Basic, Extended, Video, History, Notes) shows the track's one video: "No video yet." or "Video attached" with its format and size. From there you can:
+The **Video** tab (Basic, Extended, Video, Cover, History, Notes) shows the track's one video: "No video yet." or "Video attached" with its format and size. From there you can:
 
 - **Use this track's YouTube video** (only for a track with a YouTube link), **Upload a file** (up to the configured limit, 500 MB by default) or paste a **YouTube link** and press **Attach**. With a video already attached this replaces it; the current video stays until the new one is ready, and a failed attempt leaves it as it was. Closing the dialog during an upload asks first ("Stop uploading?"); a YouTube attach keeps running on the server.
 - **Remove video** asks first. The stored file is deleted unless another track uses the same file. Karaoke versions that used the video show "No video" and cannot be sung until a video is added again in the karaoke editor; attaching a new video here does not give it back to them.
 
 One attach runs per track at a time, for every curator. Someone else's karaoke edit lock refuses a change ("Someone is editing this track's karaoke. Try again later."); the tab never takes that lock. The track's edit lock covers the tab like the other ones. Each attach, replace and remove is a row in History (who, when, format and size); it has no Restore, and restoring any row never changes the video. Listeners see the change without a reload; one watching a removed video is told when it next fails to load. Details: [music-videos.md](music-videos.md#curators).
+
+## A track's cover
+
+The **Cover** tab shows the track's cover with its format and size, or "No cover yet." with the generated cover that shows instead. From there you can:
+
+- **Get cover from YouTube** (only for a track with a YouTube link) downloads the video's thumbnail, or **Choose image** uploads a file (up to 10 MB). With a cover already set this replaces it; a failed attempt leaves the cover as it was. Identical images are stored once and shared.
+- **Remove cover** asks first. The track shows its generated cover again; the stored image is kept, since other tracks or albums may share it.
+
+One cover change runs per track at a time, for every curator. The track's edit lock covers the tab like the other ones. Cover changes are not rows in History, and album covers are not changed here. The dialog header and the library show the new cover at once.
 
 ## Bulk edit
 
