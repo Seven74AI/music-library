@@ -131,10 +131,12 @@ test("submits a track edit as JSON and a successful save does not throw", async 
 
   render(<RouterProvider router={router} />);
 
-  const title = await screen.findByLabelText(/Title/);
+  const title = await screen.findByRole("textbox", { name: /^Title/ });
   await user.clear(title);
   await user.type(title, "Updated Title");
-  await user.click(screen.getByRole("button", { name: "Save Changes" }));
+  // A Release field and an Essentials field go out in the same request.
+  await user.type(screen.getByRole("textbox", { name: /^Label/ }), "New Label");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
   await user.type(screen.getByLabelText(/^Comment/), "Correct the title");
   await user.click(screen.getByRole("button", { name: "Save" }));
 
@@ -148,6 +150,7 @@ test("submits a track edit as JSON and a successful save does not throw", async 
       title: "Updated Title",
       artistId: "artist-1",
       genreIds: [],
+      label: "New Label",
       comment: "Correct the title",
     }),
   );
@@ -221,7 +224,7 @@ test("submits a track restore as JSON", async () => {
 
   render(<RouterProvider router={router} />);
 
-  await screen.findByLabelText(/Title/);
+  await screen.findByRole("textbox", { name: /^Title/ });
   await user.click(screen.getByRole("tab", { name: "History" }));
   await user.click(await screen.findByRole("button", { name: "Restore" }));
   await user.type(screen.getByLabelText(/^Comment/), "Reverting a bad edit");

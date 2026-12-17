@@ -20,7 +20,7 @@ interface GenreSelectorProps {
   onCreateNew?: (name: string) => Promise<Genre>;
   error?: string;
   className?: string;
-  label?: string;
+  label?: React.ReactNode;
   required?: boolean;
   disabled?: boolean;
   maxGenres?: number;

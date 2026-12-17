@@ -108,8 +108,8 @@ Admins work within same audit trail requirements (no special override powers).
 
 **UI**:
 
-- 3-tab dialog: Basic, Extended, History
-- Auto-save disabled (explicit "Save Changes" button)
+- Tabs: Details, Video, Cover, History, Notes. Details is one form in four sections (Essentials, Release, Credits & tags, Lyrics)
+- Auto-save disabled: a save bar pinned under the form counts the changed fields, with Discard and "Save changes"
 - Validation: required fields, number ranges
 - Comment dialog (optional for edits, required for restores)
 
@@ -609,8 +609,8 @@ For admins (existing):
 1. User opens track (library, queue, player, etc.)
 2. Click "Edit Metadata" (overflow menu or player edit icon)
 3. Dialog opens, lock acquired
-4. Curator edits fields across Basic/Extended tabs
-5. Click "Save Changes"
+4. Curator edits fields on the Details tab
+5. Click "Save changes" in the save bar
 6. Optional comment dialog appears
 7. Submit (with or without comment)
 8. Lock released, BroadcastChannel notifies other tabs
@@ -1016,8 +1016,7 @@ app/
 
     track-details-dialog/
       track-details-dialog.tsx       # Main dialog wrapper
-      basic-metadata-tab.tsx         # Basic fields form
-      extended-metadata-tab.tsx      # Extended fields form
+      details-form.tsx               # Details tab: one form in four sections, save bar
       history-tab.tsx                # Edit history timeline
       notes-tab.tsx                  # Curator notes
       comment-dialog.tsx             # Optional comment modal

@@ -23,7 +23,7 @@ interface AlbumAutocompleteProps {
   albumName?: string | null;
   onChange: (albumId: string | null, albumName: string) => void;
   className?: string;
-  label?: string;
+  label?: React.ReactNode;
   placeholder?: string;
   disabled?: boolean;
 }
