@@ -658,6 +658,12 @@ html {
   );
 }
 
+/* No double-tap zoom (#843), even on browsers that ignore the viewport's `user-scalable=no`.
+   Panning is still allowed; descendants narrow it (swipe-to-skip card `pan-y`, karaoke `pan-x`). */
+html {
+  touch-action: manipulation;
+}
+
 @media (min-width: 48rem) {
   html {
     scroll-padding-bottom: var(--toast-bottom-offset, 0px);

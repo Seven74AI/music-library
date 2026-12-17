@@ -65,6 +65,7 @@ import { getThemeRootStyle } from "./utils/theme.ts";
 import { makeTimings, time } from "./utils/timing.server.ts";
 import { getToast } from "./utils/toast.server.ts";
 import { useOptionalUser } from "./utils/user.ts";
+import { APP_VIEWPORT_CONTENT, installZoomGuard } from "./utils/zoom-guard.ts";
 
 // Lazy-loaded components — reduces initial bundle by deferring non-critical UI
 // UserDropdown: ~87KB (dropdown-menu 66KB + select 21KB from Radix primitives)
@@ -231,10 +232,7 @@ function Document({
         <ClientHintCheck nonce={nonce} />
         <Meta />
         <meta charSet="utf-8" />
-        <meta
-          name="viewport"
-          content="width=device-width,initial-scale=1,interactive-widget=resizes-content"
-        />
+        <meta name="viewport" content={APP_VIEWPORT_CONTENT} />
         {allowIndexing ? null : <meta name="robots" content="noindex, nofollow" />}
         <Links nonce={nonce} />
       </head>
@@ -266,6 +264,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const loaderData = useLoaderData<typeof loader | null>();
   const nonce = useNonce();
   const theme = useOptionalTheme();
+  // iOS Safari ignores the viewport's `user-scalable=no`; this stops pinch-zoom there (#843).
+  // In Layout, not App, so error pages are covered too.
+  useEffect(() => installZoomGuard(), []);
   return (
     <Document nonce={nonce} theme={theme} env={loaderData?.ENV}>
       {children}
