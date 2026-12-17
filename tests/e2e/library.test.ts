@@ -298,6 +298,22 @@ test.describe("Music Library", () => {
     await dialog.getByRole("tab", { name: "Details" }).click();
     await expect(dialog.getByRole("textbox", { name: /^Label/ })).toHaveValue("E2E Label");
     await expect(page.getByTestId("player-desktop-bar")).toHaveCount(0);
+
+    // Closing with unsaved changes asks first, as a centred alert dialog on desktop.
+    await page.keyboard.press("Escape");
+    const prompt = page.getByRole("alertdialog", { name: "Save your changes?" });
+    await expect(prompt).toBeVisible();
+    await expect(prompt).toContainText(
+      "You changed the label of “Curator Editor Track”. They aren't saved yet.",
+    );
+    await expect(prompt.getByRole("button", { name: "Keep editing" })).toBeFocused();
+    await prompt.getByRole("button", { name: "Keep editing" }).click();
+    await expect(prompt).toHaveCount(0);
+    await expect(dialog.getByRole("textbox", { name: /^Label/ })).toHaveValue("E2E Label");
+
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await prompt.getByRole("button", { name: "Discard changes" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
   test("admin opens the metadata editor from the library row on mobile without playing", async ({
@@ -387,6 +403,27 @@ test.describe("Music Library", () => {
     await expect(page.getByText("Track Information")).toHaveCount(0);
     await expect(page.getByTestId("player-desktop-bar")).toHaveCount(0);
     await expect(page.getByTestId("player-mini-bar")).toHaveCount(0);
+
+    // Closing with unsaved changes: the prompt is a bottom sheet with full-width 48 px buttons.
+    await dialog.getByRole("textbox", { name: /^Label/ }).fill("Mobile Label");
+    await page.keyboard.press("Escape");
+    const prompt = page.getByRole("alertdialog", { name: "Save your changes?" });
+    await expect(prompt).toBeVisible();
+    await expect(prompt.getByRole("button", { name: "Keep editing" })).toBeFocused();
+    await expect(async () => {
+      const box = (await prompt.boundingBox())!;
+      expect(Math.round(box.y + box.height)).toBe(844);
+      expect(Math.round(box.x)).toBe(0);
+      expect(Math.round(box.width)).toBe(390);
+    }).toPass({ timeout: 5000 });
+    const promptBox = (await prompt.boundingBox())!;
+    for (const name of ["Save changes", "Discard changes", "Keep editing"]) {
+      const button = (await prompt.getByRole("button", { name }).boundingBox())!;
+      expect(Math.round(button.height)).toBe(48);
+      expect(button.width).toBeGreaterThan(promptBox.width - 64);
+    }
+    await prompt.getByRole("button", { name: "Keep editing" }).click();
+    await expect(dialog.getByRole("textbox", { name: /^Label/ })).toHaveValue("Mobile Label");
   });
 
   test("non-curator library row opens the same read-only track details panel as the player", async ({

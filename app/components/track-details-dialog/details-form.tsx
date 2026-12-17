@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { AlbumAutocomplete } from "#app/components/album-autocomplete";
 import { ArtistAutocomplete } from "#app/components/artist-autocomplete";
 import { GenreSelector, type Genre } from "#app/components/genre-selector";
@@ -11,6 +11,16 @@ import { cn } from "#app/utils/misc";
 import { type TrackDetails } from "../track-details-dialog";
 
 type Draft = Record<string, unknown>;
+
+/** What the editor's close prompt asks of the form (Save changes / Discard changes). */
+export interface DetailsFormActions {
+  /** Saves like the save bar (same checks). False when nothing was sent. */
+  save: () => boolean;
+  /** Puts every field back to the saved value. */
+  discard: () => void;
+  /** Labels of the changed fields, in section order; empty when nothing changed. */
+  changedLabels: () => string[];
+}
 
 interface DetailsFormProps {
   track: TrackDetails;
@@ -29,6 +39,11 @@ interface DetailsFormProps {
   onRetry?: (changes: TrackMetadataChanges) => void;
   /** Discard put every field back to the saved value. */
   onDiscard?: () => void;
+  /** The optional history note sent with the save ("Why this change?"). */
+  note?: string;
+  onNoteChange?: (note: string) => void;
+  /** Lets the editor's close prompt save or discard through the form. */
+  actionsRef?: React.Ref<DetailsFormActions>;
 }
 
 /** Date inputs need YYYY-MM-DD. Single-fetch revives Prisma dates as Date objects. */
@@ -367,6 +382,9 @@ export function DetailsForm({
   saveError = false,
   onRetry,
   onDiscard,
+  note = "",
+  onNoteChange,
+  actionsRef,
 }: DetailsFormProps) {
   const saved = useMemo(() => toValues(track), [track]);
   const [values, setValues] = useState<Values>(() => fromDraft(saved, initialDraft));
@@ -529,19 +547,19 @@ export function DetailsForm({
     return false;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (readOnly || changed.length === 0) return;
-    // After a failed save, Enter retries like the Retry button (no comment prompt again).
-    if (saveError) return handleRetry();
-    if (!validateAll()) return;
-    onSave(toChanges(values));
+  /** Save, or Retry after a failed save; false when nothing was sent. */
+  const submitChanges = () => {
+    if (readOnly || changed.length === 0) return false;
+    if (!validateAll()) return false;
+    if (saveError) onRetry?.(toChanges(values));
+    else onSave(toChanges(values));
+    return true;
   };
 
-  const handleRetry = () => {
-    if (readOnly || changed.length === 0) return;
-    if (!validateAll()) return;
-    onRetry?.(toChanges(values));
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    // After a failed save, Enter retries like the Retry button.
+    submitChanges();
   };
 
   const handleDiscard = () => {
@@ -549,6 +567,22 @@ export function DetailsForm({
     setErrors({});
     onDiscard?.();
   };
+
+  useImperativeHandle(actionsRef, () => ({
+    save: submitChanges,
+    discard: handleDiscard,
+    changedLabels: () => changed.map((field) => field.label),
+  }));
+
+  // "Add a note" opens the note field above the save bar; it folds away once nothing is unsaved.
+  const [noteOpen, setNoteOpen] = useState(false);
+  const noteRef = useRef<HTMLInputElement>(null);
+  const focusNote = useRef(false);
+  useEffect(() => {
+    if (!noteOpen || !focusNote.current) return;
+    focusNote.current = false;
+    noteRef.current?.focus();
+  }, [noteOpen]);
 
   const goToSection = (e: React.MouseEvent<HTMLAnchorElement>, id: SectionId) => {
     e.preventDefault();
@@ -567,6 +601,12 @@ export function DetailsForm({
   };
 
   const count = changed.length;
+  if (noteOpen && count === 0) setNoteOpen(false);
+  // Nothing left to save: the note goes too, so it never rides along with a later, unrelated change.
+  useEffect(() => {
+    if (count === 0 && note !== "") onNoteChange?.("");
+  }, [count, note, onNoteChange]);
+  const showNote = !locked && count > 0 && (noteOpen || note !== "");
   const showSaveError = saveError && !locked && count > 0;
   const status = locked
     ? `${lockedBy} is editing this track.`
@@ -875,57 +915,85 @@ export function DetailsForm({
 
       <div
         data-testid="details-save-bar"
-        className="flex shrink-0 flex-wrap items-center gap-3 border-t bg-background pt-4"
+        className="shrink-0 space-y-3 border-t bg-background pt-4"
       >
-        <div className="min-w-0 flex-1 text-sm">
-          <p
-            role="status"
-            aria-live="polite"
-            className={cn(
-              "flex items-center gap-2 font-medium",
-              showSaveError && "text-destructive",
-            )}
-          >
-            {count > 0 && !locked && !showSaveError ? (
-              <span aria-hidden className="inline-block size-[7px] rounded-full bg-primary" />
-            ) : null}
-            {status}
-          </p>
-          {count > 0 && !locked ? (
-            <p className="truncate text-muted-foreground">
-              {summarize(changed.map((field) => field.label))}
+        {showNote ? (
+          <div>
+            <Label htmlFor="details-note">Why this change? (optional)</Label>
+            <Input
+              ref={noteRef}
+              id="details-note"
+              value={note}
+              onChange={(e) => onNoteChange?.(e.target.value)}
+              disabled={readOnly}
+              maxLength={500}
+            />
+          </div>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1 text-sm">
+            <p
+              role="status"
+              aria-live="polite"
+              className={cn(
+                "flex items-center gap-2 font-medium",
+                showSaveError && "text-destructive",
+              )}
+            >
+              {count > 0 && !locked && !showSaveError ? (
+                <span aria-hidden className="inline-block size-[7px] rounded-full bg-primary" />
+              ) : null}
+              {status}
             </p>
-          ) : null}
-        </div>
-        {locked ? null : (
-          <>
-            {count > 0 ? (
-              <Button
+            {count > 0 && !locked ? (
+              <p className="truncate text-muted-foreground">
+                {summarize(changed.map((field) => field.label))}
+              </p>
+            ) : null}
+            {count > 0 && !locked && !showNote ? (
+              <button
                 type="button"
-                variant="outline"
-                className="min-h-11 md:min-h-10"
-                onClick={handleDiscard}
+                className="min-h-11 text-primary underline-offset-4 hover:underline md:min-h-0"
+                onClick={() => {
+                  focusNote.current = true;
+                  setNoteOpen(true);
+                }}
                 disabled={readOnly}
               >
-                Discard
-              </Button>
+                Add a note
+              </button>
             ) : null}
-            {showSaveError ? (
-              // A submit button, so Enter in a field retries as well (see handleSubmit).
-              <Button type="submit" className="min-h-11 md:min-h-10" disabled={readOnly}>
-                {saving ? "Saving…" : "Retry"}
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                className="min-h-11 md:min-h-10"
-                disabled={count === 0 || readOnly}
-              >
-                {saving ? "Saving…" : "Save changes"}
-              </Button>
-            )}
-          </>
-        )}
+          </div>
+          {locked ? null : (
+            <>
+              {count > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11 md:min-h-10"
+                  onClick={handleDiscard}
+                  disabled={readOnly}
+                >
+                  Discard
+                </Button>
+              ) : null}
+              {showSaveError ? (
+                // A submit button, so Enter in a field retries as well (see handleSubmit).
+                <Button type="submit" className="min-h-11 md:min-h-10" disabled={readOnly}>
+                  {saving ? "Saving…" : "Retry"}
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  className="min-h-11 md:min-h-10"
+                  disabled={count === 0 || readOnly}
+                >
+                  {saving ? "Saving…" : "Save changes"}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </form>
   );
