@@ -1275,13 +1275,12 @@ export const TrackListItem = memo(function TrackListItem({
           open={isEditorOpen}
           onOpenChange={handleEditorOpenChange}
           initialTab={
-            editorRestore?.tab === "extended" ||
             editorRestore?.tab === "video" ||
             editorRestore?.tab === "cover" ||
             editorRestore?.tab === "history" ||
             editorRestore?.tab === "notes"
               ? editorRestore.tab
-              : "basic"
+              : "details"
           }
           initialDraft={editorRestore?.unsavedChanges ?? null}
           fallbackTrack={track}

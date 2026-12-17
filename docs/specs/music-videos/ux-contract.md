@@ -156,7 +156,7 @@ Every control above is at least 44 px on touch. The 2 px focus ring is used on a
 
 ## Track editor — Video tab
 
-A fifth tab, **Video**, in the curator tabs, in the order Basic, Extended, Video, Cover, History, Notes. Tab labels never wrap or clip at 320 px; the tab list may scroll sideways. Listeners never see it (R6).
+A tab, **Video**, in the curator tabs, in the order Details, Video, Cover, History, Notes. Tab labels never wrap or clip at 320 px; the tab list may scroll sideways. Listeners never see it (R6).
 
 **Layout**, top to bottom:
 

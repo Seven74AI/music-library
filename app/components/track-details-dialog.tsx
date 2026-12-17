@@ -24,8 +24,7 @@ import { Icon } from "#app/components/ui/icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#app/components/ui/tabs";
 import { formatDuration } from "#app/utils/format-duration";
 import { formatServiceDateAdded } from "#app/utils/service-date.ts";
-import { BasicMetadataTab } from "./track-details-dialog/basic-metadata-tab";
-import { ExtendedMetadataTab } from "./track-details-dialog/extended-metadata-tab";
+import { DetailsForm } from "./track-details-dialog/details-form";
 import { HistoryTab } from "./track-details-dialog/history-tab";
 import { VideoTab } from "./track-details-dialog/video-tab";
 import { CoverTab } from "./track-details-dialog/cover-tab";
@@ -86,8 +85,13 @@ interface TrackDetailsDialogProps {
   fallbackTrack?: TrackDetailsFallback;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialTab?: "basic" | "extended" | "video" | "cover" | "history" | "notes";
+  /** "basic" and "extended" are the old tabs (saved sessions): both open Details. */
+  initialTab?: "details" | "basic" | "extended" | "video" | "cover" | "history" | "notes";
   initialDraft?: Record<string, unknown> | null;
+}
+
+function editorTab(tab: TrackDetailsDialogProps["initialTab"]) {
+  return tab === "basic" || tab === "extended" || tab == null ? "details" : tab;
 }
 
 type MetadataWriteResult = {
@@ -106,10 +110,11 @@ export function TrackDetailsDialog({
   trackId,
   open,
   onOpenChange,
-  initialTab = "basic",
+  initialTab: requestedTab,
   initialDraft = null,
   fallbackTrack,
 }: TrackDetailsDialogProps) {
+  const initialTab = editorTab(requestedTab);
   const isOnline = useOnlineStatus();
   const detailsFetcher = useFetcher<{
     track: TrackDetails;
@@ -175,6 +180,8 @@ export function TrackDetailsDialog({
     !loadFailed &&
     (detailsFetcher.state !== "idle" || detailsFetcher.data == null || isStale);
   const showFallback = loadFailed && fallbackTrack != null;
+  // The curator editor pins its header, tabs and save bar; only the tab content scrolls.
+  const showEditor = !showFallback && !isLoading && !isStale && track != null && isCurator;
 
   // Lock integration - only acquire if curator
   const {
@@ -327,7 +334,8 @@ export function TrackDetailsDialog({
       clearSessionState?.("dialogs");
       return;
     }
-    const unsavedChanges = pendingChanges ?? fieldDraft ?? undefined;
+    // The Details draft covers every field; the pending save payload adds nothing to it.
+    const unsavedChanges = fieldDraft ?? undefined;
     const timer = window.setTimeout(() => {
       saveSessionState({
         type: "dialogs",
@@ -344,7 +352,7 @@ export function TrackDetailsDialog({
       });
     }, SESSION_SAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [open, trackId, activeTab, pendingChanges, fieldDraft]);
+  }, [open, trackId, activeTab, fieldDraft]);
 
   const serviceDateAdded = track
     ? formatServiceDateAdded({
@@ -393,7 +401,11 @@ export function TrackDetailsDialog({
         <DialogContent
           overlayClassName="z-[80]"
           overlayTestId="track-details-overlay"
-          className="z-[80] max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto"
+          className={
+            showEditor
+              ? "z-[80] flex max-h-[90vh] w-[calc(100%-2rem)] max-w-[760px] flex-col overflow-hidden"
+              : "z-[80] max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto"
+          }
         >
           {showFallback ? (
             <FallbackTrackInfo track={fallbackTrack} />
@@ -415,7 +427,7 @@ export function TrackDetailsDialog({
             </>
           ) : (
             <>
-              <DialogHeader>
+              <DialogHeader className="shrink-0">
                 <DialogTitle className="text-left">
                   <div className="flex items-center gap-3">
                     <TrackThumbnail
@@ -427,7 +439,11 @@ export function TrackDetailsDialog({
                     />
                     <div className="min-w-0 flex-1">
                       <div
-                        className="text-sm leading-snug font-medium break-words"
+                        className={
+                          isCurator
+                            ? "heading-card break-words"
+                            : "text-sm leading-snug font-medium break-words"
+                        }
                         title={track.title}
                       >
                         {track.title}
@@ -455,6 +471,7 @@ export function TrackDetailsDialog({
               {/* Lock Banner */}
               {isCurator && isLockedByOther && lock && (
                 <LockBanner
+                  className="shrink-0"
                   lockedByName={lock.lockedByName}
                   entityType="track"
                   onRefresh={refreshLock}
@@ -462,14 +479,15 @@ export function TrackDetailsDialog({
               )}
 
               {isCurator ? (
-                <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-4 min-w-0">
+                <Tabs
+                  value={activeTab}
+                  onValueChange={setActiveTab}
+                  className="flex min-h-0 min-w-0 flex-1 flex-col"
+                >
                   {/* Labels never wrap or clip at 320 px: the list scrolls sideways instead. */}
-                  <TabsList className="flex w-full justify-start overflow-x-auto">
-                    <TabsTrigger value="basic" className="flex-1 shrink-0">
-                      Basic
-                    </TabsTrigger>
-                    <TabsTrigger value="extended" className="flex-1 shrink-0">
-                      Extended
+                  <TabsList className="flex w-full shrink-0 justify-start overflow-x-auto">
+                    <TabsTrigger value="details" className="flex-1 shrink-0">
+                      Details
                     </TabsTrigger>
                     <TabsTrigger value="video" className="flex-1 shrink-0">
                       Video
@@ -490,30 +508,28 @@ export function TrackDetailsDialog({
                     </TabsTrigger>
                   </TabsList>
 
-                  <TabsContent value="basic" className="mt-4">
-                    <BasicMetadataTab
+                  {/* Force-mounted: Details edits survive a switch to another tab. */}
+                  <TabsContent
+                    value="details"
+                    forceMount
+                    className="mt-4 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden"
+                  >
+                    <DetailsForm
                       key={track.id}
                       track={track}
                       onSave={handleSaveChanges}
-                      disabled={isLockedByOther}
+                      // Read-only until a reload lands, so a save just made can't be sent twice.
+                      disabled={isLockedByOther || detailsFetcher.state !== "idle"}
+                      saving={editFetcher.state !== "idle"}
                       initialDraft={initialDraft}
                       onDraftChange={setFieldDraft}
-                    />
-                  </TabsContent>
-
-                  <TabsContent value="extended" className="mt-4">
-                    <ExtendedMetadataTab
-                      key={track.id}
-                      track={track}
-                      onSave={handleSaveChanges}
-                      disabled={isLockedByOther}
                     />
                   </TabsContent>
 
                   <TabsContent
                     value="video"
                     forceMount
-                    className="mt-4 data-[state=inactive]:hidden"
+                    className="mt-4 min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
                   >
                     {videoTabVisited ? (
                       <VideoTab
@@ -530,7 +546,7 @@ export function TrackDetailsDialog({
                   <TabsContent
                     value="cover"
                     forceMount
-                    className="mt-4 data-[state=inactive]:hidden"
+                    className="mt-4 min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
                   >
                     {coverTabVisited ? (
                       <CoverTab
@@ -544,11 +560,11 @@ export function TrackDetailsDialog({
                     ) : null}
                   </TabsContent>
 
-                  <TabsContent value="history" className="mt-4">
+                  <TabsContent value="history" className="mt-4 min-h-0 flex-1 overflow-y-auto">
                     <HistoryTab key={trackId} trackId={trackId} onRestore={handleRestore} />
                   </TabsContent>
 
-                  <TabsContent value="notes" className="mt-4">
+                  <TabsContent value="notes" className="mt-4 min-h-0 flex-1 overflow-y-auto">
                     {detailsFetcher.data?.currentUserId && (
                       <CuratorNotes
                         key={trackId}

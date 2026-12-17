@@ -150,7 +150,10 @@ const curatorTrack = {
 
 function renderDialog(
   open = false,
-  props: { initialTab?: "basic" | "extended" | "video" | "cover" | "history" | "notes" } = {},
+  props: {
+    initialTab?: "details" | "basic" | "extended" | "video" | "cover" | "history" | "notes";
+    initialDraft?: Record<string, unknown> | null;
+  } = {},
 ) {
   const router = createMemoryRouter(
     [
@@ -263,7 +266,7 @@ test("opens the notes tab for curators when initialTab is notes", () => {
   expect(screen.getByText("Add a note")).toBeDefined();
 });
 
-test("keeps curators on the basic tab when no initial tab is requested", () => {
+test("curators start on Details, and the old Basic and Extended tabs open Details with their draft", () => {
   fetcherData = {
     track: curatorTrack,
     isCurator: true,
@@ -271,9 +274,36 @@ test("keeps curators on the basic tab when no initial tab is requested", () => {
     currentUserId: "user-1",
   };
 
+  const { unmount } = renderDialog(true);
+  expect(screen.getByRole("tab", { name: "Details" }).getAttribute("data-state")).toBe("active");
+  unmount();
+
+  for (const initialTab of ["basic", "extended"] as const) {
+    const view = renderDialog(true, { initialTab, initialDraft: { label: "Draft Label" } });
+    expect(screen.getByRole("tab", { name: "Details" }).getAttribute("data-state")).toBe("active");
+    expect(screen.getByRole("textbox", { name: /^Label changed/ })).toHaveValue("Draft Label");
+    view.unmount();
+  }
+});
+
+test("the save bar sits outside the scrolling form, and Details edits survive a tab switch", async () => {
+  const user = userEvent.setup();
+  fetcherData = curatorPayload("track-1", "Test Song", "Test Artist");
   renderDialog(true);
 
-  expect(screen.getByRole("tab", { name: "Basic" }).getAttribute("data-state")).toBe("active");
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.className).toContain("flex-col");
+  expect(dialog.className).toContain("overflow-hidden");
+  const saveBar = screen.getByTestId("details-save-bar");
+  const scroller = screen.getByRole("heading", { name: "Essentials" }).closest(".overflow-y-auto");
+  expect(scroller).not.toBeNull();
+  expect(scroller!.contains(saveBar)).toBe(false);
+
+  await user.type(screen.getByRole("textbox", { name: /^Label/ }), "Fresh Label");
+  await user.click(screen.getByRole("tab", { name: "History" }));
+  await user.click(screen.getByRole("tab", { name: "Details" }));
+  expect(screen.getByRole("textbox", { name: /^Label changed/ })).toHaveValue("Fresh Label");
+  expect(within(saveBar).getByRole("status")).toHaveTextContent("1 unsaved change");
 });
 
 function curatorPayload(id: string, title: string, artistName: string) {
@@ -368,8 +398,7 @@ test("curators get a Video tab third; closing during an upload asks first and St
   render(<RouterProvider router={router} />);
 
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-    "Basic",
-    "Extended",
+    "Details",
     "Video",
     "Cover",
     "History",
