@@ -118,6 +118,6 @@ test("an offline library row shows the track's artist and duration after View tr
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("Artist: Offline Artist")).toBeDefined();
   expect(within(dialog).getByText("Duration: 4:05")).toBeDefined();
-  expect(within(dialog).queryByText("Loading track details...")).toBeNull();
+  expect(within(dialog).queryByRole("status", { name: "Loading track" })).toBeNull();
   expect(detailsLoader).not.toHaveBeenCalled();
 });

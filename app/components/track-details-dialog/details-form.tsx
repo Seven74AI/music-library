@@ -618,7 +618,12 @@ export function DetailsForm({
 
   return (
     // noValidate: the form checks its own fields (min/max would block Save without a message).
-    <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+    // Phones: 44 px fields (touch targets).
+    <form
+      noValidate
+      onSubmit={handleSubmit}
+      className="flex min-h-0 flex-1 flex-col max-md:[&_input]:h-11"
+    >
       <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row md:gap-6">
         <nav aria-label="Sections" className="min-w-0 shrink-0 md:w-[168px]">
           <ul className="flex gap-2 overflow-x-auto px-1 pt-1 pb-1 whitespace-nowrap md:flex-col md:gap-1 md:overflow-visible md:whitespace-normal">
@@ -658,6 +663,7 @@ export function DetailsForm({
 
         <div
           ref={scrollRef}
+          data-editor-scroll
           className="min-h-0 min-w-0 flex-1 space-y-8 overflow-y-auto px-1 pt-1 pb-6"
         >
           <section
@@ -967,10 +973,11 @@ export function DetailsForm({
           {locked ? null : (
             <>
               {count > 0 ? (
+                // Desktop only: on phones Discard lives in the close prompt.
                 <Button
                   type="button"
                   variant="outline"
-                  className="min-h-11 md:min-h-10"
+                  className="min-h-11 max-md:hidden md:min-h-10"
                   onClick={handleDiscard}
                   disabled={readOnly}
                 >
@@ -988,7 +995,13 @@ export function DetailsForm({
                   className="min-h-11 md:min-h-10"
                   disabled={count === 0 || readOnly}
                 >
-                  {saving ? "Saving…" : "Save changes"}
+                  {saving ? (
+                    "Saving…"
+                  ) : (
+                    <>
+                      Save <span className="max-md:hidden">changes</span>
+                    </>
+                  )}
                 </Button>
               )}
             </>

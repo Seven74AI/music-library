@@ -32,10 +32,13 @@ type Drag = {
  * drag never starts and the sheet stays open. Captured events still bubble through the wrapper,
  * and a tap's click still targets the hit node, so the Close button keeps its click (capturing
  * the wrapper would retarget that click to the wrapper).
+ *
+ * `onClose` may return `false` to refuse the close (the track editor asks first when there are
+ * unsaved changes): the sheet then snaps back as after a short release.
  */
 export function useSheetSwipeDown(
   sheetRef: React.RefObject<HTMLElement | null>,
-  onClose: () => void,
+  onClose: () => void | boolean,
 ) {
   const dragRef = useRef<Drag | null>(null);
   const didDragRef = useRef(false);
@@ -107,8 +110,7 @@ export function useSheetSwipeDown(
       const flick = dy >= MIN_FLICK_DISTANCE && drag.velocity > FLICK_VELOCITY;
       if (!cancelled && didDragRef.current && (dy >= SHEET_SWIPE_CLOSE_DISTANCE || flick)) {
         // Keep --sheet-drag: the closing animation starts from here.
-        onCloseRef.current();
-        return;
+        if (onCloseRef.current() !== false) return;
       }
       // Snap back. The var is cleared once the transition has run.
       setDrag(0, true);

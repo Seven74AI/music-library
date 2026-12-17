@@ -7,6 +7,33 @@ import {
   dismissVisibleToasts,
 } from "#tests/playwright-utils.ts";
 
+/** The editor's five tabs fill the width on a phone: no sideways scroll, nothing clipped, 44 px. */
+async function expectEditorTabsFit(dialog: import("@playwright/test").Locator) {
+  const tabList = dialog.getByRole("tablist");
+  const fit = await tabList.evaluate((list) => {
+    const listBox = list.getBoundingClientRect();
+    const tabs = [...list.querySelectorAll<HTMLElement>("[role=tab]")];
+    return {
+      scrolls: list.scrollWidth > list.clientWidth,
+      tabs: tabs.map((tab) => {
+        const box = tab.getBoundingClientRect();
+        return {
+          height: box.height,
+          inside: box.left >= listBox.left - 0.5 && box.right <= listBox.right + 0.5,
+          clipped: tab.scrollWidth > tab.clientWidth,
+        };
+      }),
+    };
+  });
+  expect(fit.scrolls).toBe(false);
+  expect(fit.tabs).toHaveLength(5);
+  for (const tab of fit.tabs) {
+    expect(tab.inside).toBe(true);
+    expect(tab.clipped).toBe(false);
+    expect(tab.height).toBeGreaterThanOrEqual(44);
+  }
+}
+
 test.describe("Music Library", () => {
   test("can view library page", { tag: "@smoke" }, async ({ page, login }) => {
     await login();
@@ -380,7 +407,9 @@ test.describe("Music Library", () => {
     const heading = dialog.getByRole("heading").first();
     for (const text of [track.title, longArtist]) {
       const line = heading.getByText(text, { exact: true });
-      const box = await line.evaluate((el) => {
+      // The artist is an inline span in the subtitle line: measure that block line.
+      const box = await line.evaluate((found) => {
+        const el = getComputedStyle(found).display === "inline" ? found.parentElement! : found;
         const style = getComputedStyle(el);
         return {
           height: el.getBoundingClientRect().height,
@@ -424,6 +453,156 @@ test.describe("Music Library", () => {
     }
     await prompt.getByRole("button", { name: "Keep editing" }).click();
     await expect(dialog.getByRole("textbox", { name: /^Label/ })).toHaveValue("Mobile Label");
+
+    // The editor is a bottom sheet: flush with the bottom and sides, 24 px from the top.
+    await expect(async () => {
+      const box = (await dialog.boundingBox())!;
+      expect(Math.round(box.y + box.height)).toBe(844);
+      expect(Math.round(box.y)).toBe(24);
+      expect(Math.round(box.x)).toBe(0);
+      expect(Math.round(box.width)).toBe(390);
+    }).toPass({ timeout: 5000 });
+    expect(await dialog.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("22px");
+    await expect(dialog.getByTestId("track-editor-handle")).toBeVisible();
+    const close = (await dialog.getByRole("button", { name: "Close" }).boundingBox())!;
+    expect(Math.round(close.height)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(close.width)).toBeGreaterThanOrEqual(44);
+    await expectEditorTabsFit(dialog);
+
+    // With a field focused the save bar stays in the viewport. On phones Save reads "Save" and
+    // Discard lives in the close prompt.
+    const saveBar = dialog.getByTestId("details-save-bar");
+    await dialog.getByRole("textbox", { name: /^Label/ }).focus();
+    await expect(saveBar).toBeInViewport({ ratio: 1 });
+    await expect(saveBar.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+    await expect(saveBar.getByRole("button", { name: "Discard" })).toBeHidden();
+    const labelBox = (await dialog.getByRole("textbox", { name: /^Label/ }).boundingBox())!;
+    expect(Math.round(labelBox.height)).toBe(44);
+
+    // Scrolling the form shrinks the header to the title and Close; back at the top it returns.
+    // (Focusing Label above scrolled the form, so the header is compact already.)
+    const subtitle = heading.getByText(longArtist, { exact: true });
+    const scroller = dialog.locator("#section-essentials").locator("..");
+    await expect(subtitle).toBeHidden();
+    await scroller.evaluate((el) => el.scrollTo({ top: 0 }));
+    await expect(subtitle).toBeVisible();
+    await scroller.evaluate((el) => el.scrollTo({ top: 600 }));
+    await expect(subtitle).toBeHidden();
+    await expect(heading.getByText(track.title, { exact: true })).toBeVisible();
+    await scroller.evaluate((el) => el.scrollTo({ top: 0 }));
+    await expect(subtitle).toBeVisible();
+
+    // Swiping the handle down with unsaved changes asks first and the sheet snaps back.
+    const handle = (await dialog.getByTestId("track-editor-handle").boundingBox())!;
+    expect(handle.height).toBeGreaterThanOrEqual(44);
+    const handleX = handle.x + handle.width / 2;
+    const handleY = handle.y + handle.height / 2;
+    await page.mouse.move(handleX, handleY);
+    await page.mouse.down();
+    await page.mouse.move(handleX, handleY + 80, { steps: 4 });
+    await page.mouse.move(handleX, handleY + 200, { steps: 4 });
+    await page.mouse.up();
+    await expect(prompt).toBeVisible();
+    await prompt.getByRole("button", { name: "Keep editing" }).click();
+    await expect(prompt).toHaveCount(0);
+    await expect(async () => {
+      const box = (await dialog.boundingBox())!;
+      expect(Math.round(box.y)).toBe(24);
+    }).toPass({ timeout: 5000 });
+
+    // Back asks too, and works again after Keep editing.
+    await page.evaluate(() => window.history.back());
+    await expect(prompt).toBeVisible();
+    // Back while the prompt shows answers it like Keep editing; the page stays.
+    await page.evaluate(() => window.history.back());
+    await expect(prompt).toHaveCount(0);
+    await expect(page).toHaveURL(/\/library/);
+    await expect(dialog.getByRole("textbox", { name: /^Label/ })).toHaveValue("Mobile Label");
+    await page.evaluate(() => window.history.back());
+    await expect(prompt).toBeVisible();
+    await prompt.getByRole("button", { name: "Discard changes" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/library/);
+  });
+
+  test("the mobile editor's tabs fit a 320 px phone with no sideways scroll", async ({
+    page,
+    loginAsAdmin,
+    insertNewTrack,
+  }) => {
+    test.setTimeout(45_000);
+    await page.setViewportSize({ width: 320, height: 640 });
+    // Reduced motion: the sheet appears without sliding.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const user = await loginAsAdmin();
+    const track = await insertNewTrack({ title: "Narrow Phone Editor Track" }, user.id);
+    // A note count badge makes the Notes tab the widest it gets.
+    await testPrisma.curatorNote.createMany({
+      data: Array.from({ length: 12 }, (_, i) => ({
+        entityType: "track",
+        entityId: track.id,
+        curatorId: user.id,
+        content: `Note ${i + 1}`,
+      })),
+    });
+    await testPrisma.trackAudioFile.create({
+      data: {
+        trackId: track.id,
+        serviceId: track.serviceId,
+        objectKey: `audio/${track.id}.mp3`,
+        format: "mp3",
+        mimeType: "audio/mpeg",
+      },
+    });
+
+    await page.goto("/library");
+    await page.waitForLoadState("domcontentloaded");
+    await expect(page.getByText("Narrow Phone Editor Track").first()).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(async () => {
+      await page.getByRole("button", { name: "More actions" }).first().click();
+      await expect(page.getByRole("button", { name: "View track details" })).toBeVisible({
+        timeout: 1500,
+      });
+    }).toPass({ timeout: 10000 });
+    const detailsResponse = page.waitForResponse(
+      (response) =>
+        response.url().includes("/resources/track-details") &&
+        response.url().includes(track.id) &&
+        response.ok(),
+    );
+    await page.getByRole("button", { name: "View track details" }).click();
+    await detailsResponse;
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("tab", { name: "Details" })).toBeVisible();
+    await expect(dialog.getByRole("tab", { name: "Notes 12" })).toBeVisible();
+    await expect(async () => {
+      const box = (await dialog.boundingBox())!;
+      expect(Math.round(box.y + box.height)).toBe(640);
+      expect(Math.round(box.y)).toBe(24);
+      expect(Math.round(box.x)).toBe(0);
+      expect(Math.round(box.width)).toBe(320);
+    }).toPass({ timeout: 5000 });
+    await expectEditorTabsFit(dialog);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await dialog.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+    expect(
+      await page
+        .getByTestId("track-details-overlay")
+        .evaluate((el) => getComputedStyle(el).animationName),
+    ).toBe("none");
+
+    // A large phone in landscape (640–767 px) keeps the sheet's corners.
+    await page.setViewportSize({ width: 700, height: 640 });
+    await expect(async () => {
+      const radii = await dialog.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [style.borderTopLeftRadius, style.borderBottomLeftRadius];
+      });
+      expect(radii).toEqual(["22px", "0px"]);
+    }).toPass({ timeout: 5000 });
   });
 
   test("non-curator library row opens the same read-only track details panel as the player", async ({

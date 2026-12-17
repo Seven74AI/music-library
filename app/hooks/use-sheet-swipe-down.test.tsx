@@ -6,7 +6,7 @@ import { useRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useSheetSwipeDown } from "./use-sheet-swipe-down.ts";
 
-function Harness({ onClose, onTap }: { onClose: () => void; onTap?: () => void }) {
+function Harness({ onClose, onTap }: { onClose: () => void | boolean; onTap?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const { gestureProps, consumeDrag } = useSheetSwipeDown(ref, onClose);
   return (
@@ -155,4 +155,28 @@ test("a press dragged up or sideways off the handle is cancelled, not a tap", ()
 
   expect(onTap).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
+});
+
+test("a close the owner refuses snaps the sheet back", () => {
+  vi.useFakeTimers();
+  try {
+    const onClose = vi.fn(() => false);
+    render(<Harness onClose={onClose} />);
+    const handle = screen.getByTestId("handle");
+    const sheet = screen.getByTestId("sheet");
+
+    pointer("pointerDown", handle, 100);
+    pointer("pointerMove", handle, 250);
+    expect(sheet.style.getPropertyValue("--sheet-drag")).toBe("150px");
+    pointer("pointerUp", handle, 250);
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // Back to the top, animated, then the drag is cleared.
+    expect(sheet.style.getPropertyValue("--sheet-drag")).toBe("0px");
+    expect(sheet.style.transition).toContain("transform");
+    vi.advanceTimersByTime(300);
+    expect(sheet.style.getPropertyValue("--sheet-drag")).toBe("");
+  } finally {
+    vi.useRealTimers();
+  }
 });

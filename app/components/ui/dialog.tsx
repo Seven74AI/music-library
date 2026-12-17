@@ -65,6 +65,8 @@ const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     overlayClassName?: string;
     overlayTestId?: string;
+    /** Extra classes for the built-in Close button (e.g. a 44 px target on phones). */
+    closeClassName?: string;
   }
 >(
   (
@@ -75,6 +77,7 @@ const DialogContent = React.forwardRef<
       onInteractOutside,
       overlayClassName,
       overlayTestId,
+      closeClassName,
       ...props
     },
     ref,
@@ -103,7 +106,12 @@ const DialogContent = React.forwardRef<
       >
         <ClearStuckBodyPointerEvents />
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+        <DialogPrimitive.Close
+          className={cn(
+            "absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground",
+            closeClassName,
+          )}
+        >
           <Icon name="cross-1" className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>

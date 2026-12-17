@@ -195,12 +195,16 @@ test("stacks the dialog above the now-playing sheet", () => {
   expect(overlay?.className).not.toMatch(/\bz-53\b/);
 });
 
-test("shows loading spinner while fetching", () => {
+test("shows a skeleton, not a spinner, while fetching", () => {
   fetcherState = "loading";
   renderDialog(true);
 
-  const spinner = document.querySelector(".animate-spin");
-  expect(spinner).toBeTruthy();
+  const skeleton = screen.getByRole("status", { name: "Loading track" });
+  expect(skeleton.getAttribute("aria-busy")).toBe("true");
+  expect(skeleton.querySelectorAll(".skeleton-shimmer").length).toBeGreaterThan(0);
+  expect(document.querySelector(".animate-spin")).toBeNull();
+  // Nothing in the skeleton takes focus.
+  expect(skeleton.querySelector("button, a, input, [tabindex]")).toBeNull();
 });
 
 test("shows track details when loaded", () => {
@@ -593,6 +597,29 @@ test("closing during an upload with unsaved changes asks to stop the upload firs
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
+test("the skeleton and the curator editor are the phone sheet; the listener panel stays the centred dialog", () => {
+  fetcherState = "loading";
+  const { unmount } = renderDialog(true);
+  expect(screen.getByRole("dialog").classList.contains("track-editor-sheet")).toBe(true);
+  expect(screen.getByTestId("track-editor-handle")).toBeDefined();
+  unmount();
+
+  fetcherState = "idle";
+  fetcherData = curatorPayload("track-1", "Test Song", "Test Artist");
+  const curator = renderDialog(true);
+  expect(screen.getByRole("dialog").classList.contains("track-editor-sheet")).toBe(true);
+  curator.unmount();
+
+  fetcherData = { ...curatorPayload("track-1", "Test Song", "Test Artist"), isCurator: false };
+  renderDialog(true);
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.classList.contains("track-editor-sheet")).toBe(false);
+  expect(screen.queryByTestId("track-editor-handle")).toBeNull();
+  expect(
+    screen.getByTestId("track-details-overlay").classList.contains("track-editor-backdrop"),
+  ).toBe(false);
+});
+
 test("listeners never see a Video tab", () => {
   fetcherData = { ...curatorPayload("track-1", "Test Song", "Test Artist"), isCurator: false };
   renderDialog(true, { initialTab: "video" });
@@ -713,6 +740,9 @@ test("offline: shows the row's artist, album and duration without loading", () =
     expect(within(dialog).getByText("Album: Offline Album")).toBeDefined();
     expect(within(dialog).getByText("Duration: 4:05")).toBeDefined();
     expect(within(dialog).queryByRole("tab")).toBeNull();
+    // The offline fallback stays the centred dialog, not the phone sheet.
+    expect(dialog.classList.contains("track-editor-sheet")).toBe(false);
+    expect(screen.queryByTestId("track-editor-handle")).toBeNull();
   } finally {
     onLine.mockRestore();
   }
@@ -732,7 +762,7 @@ test("a failed details load shows the row's fields instead of spinning", () => {
   });
   render(<RouterProvider router={router} />);
   expect(mockLoad).toHaveBeenCalledTimes(1);
-  expect(screen.getByText("Loading track details...")).toBeDefined();
+  expect(screen.getByRole("status", { name: "Loading track" })).toBeDefined();
 
   // The load runs, then settles with no details: the request failed.
   fetcherState = "loading";
@@ -741,8 +771,48 @@ test("a failed details load shows the row's fields instead of spinning", () => {
   act(() => rerenderDialog());
 
   const dialog = screen.getByRole("dialog");
-  expect(screen.queryByText("Loading track details...")).toBeNull();
+  expect(screen.queryByRole("status", { name: "Loading track" })).toBeNull();
+  expect(within(dialog).queryByText("Couldn't load this track.")).toBeNull();
   expect(within(dialog).getByText("Artist: Offline Artist")).toBeDefined();
   expect(within(dialog).getByText("Duration: 4:05")).toBeDefined();
   expect(mockLoad).toHaveBeenCalledTimes(1);
+});
+
+test("a failed details load with no row to fall back on offers Retry", async () => {
+  const user = userEvent.setup();
+  let rerenderDialog = () => {};
+  function Harness() {
+    const [, setTick] = useState(0);
+    rerenderDialog = () => setTick((tick) => tick + 1);
+    return <TrackDetailsDialog trackId="track-1" open onOpenChange={vi.fn()} />;
+  }
+  const router = createMemoryRouter([{ path: "/", element: <Harness /> }], {
+    initialEntries: ["/"],
+  });
+  render(<RouterProvider router={router} />);
+  expect(mockLoad).toHaveBeenCalledTimes(1);
+
+  fetcherState = "loading";
+  act(() => rerenderDialog());
+  fetcherState = "idle";
+  act(() => rerenderDialog());
+
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Couldn't load this track.")).toBeDefined();
+  expect(within(dialog).queryByText("Unable to load track details")).toBeNull();
+
+  await user.click(within(dialog).getByRole("button", { name: "Retry" }));
+  expect(mockLoad).toHaveBeenCalledTimes(2);
+  expect(mockLoad).toHaveBeenLastCalledWith("/resources/track-details?trackId=track-1");
+  // The skeleton shows again while the retry runs.
+  expect(screen.getByRole("status", { name: "Loading track" })).toBeDefined();
+  expect(within(dialog).queryByText("Couldn't load this track.")).toBeNull();
+
+  // The retry fails too: the error and Retry come back.
+  fetcherState = "loading";
+  act(() => rerenderDialog());
+  fetcherState = "idle";
+  act(() => rerenderDialog());
+  expect(within(dialog).getByText("Couldn't load this track.")).toBeDefined();
+  expect(mockLoad).toHaveBeenCalledTimes(2);
 });

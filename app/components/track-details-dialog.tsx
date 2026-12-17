@@ -1,6 +1,6 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { useFetcher, useRevalidator } from "react-router";
-import { useContext, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type UIEvent, useContext, useEffect, useRef, useState } from "react";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
 import {
   AlertDialog,
@@ -21,6 +21,8 @@ import {
   DialogTitle,
 } from "#app/components/ui/dialog";
 import { Icon } from "#app/components/ui/icon";
+import { useBackToClose } from "#app/components/ui/bottom-sheet";
+import { Skeleton } from "#app/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#app/components/ui/tabs";
 import { formatDuration } from "#app/utils/format-duration";
 import { cn } from "#app/utils/misc";
@@ -33,6 +35,8 @@ import { CuratorNotes } from "./curator-notes";
 import { LockBanner } from "./lock-banner";
 import { useLock } from "#app/hooks/use-lock";
 import { useOnlineStatus } from "#app/hooks/use-online-status.ts";
+import { useSheetSwipeDown } from "#app/hooks/use-sheet-swipe-down";
+import { useIsSheetViewport } from "#app/utils/use-mobile";
 import { broadcastCuratorMessage, listenToCuratorSync } from "#app/features/curator/sync.client";
 import {
   clearSessionState,
@@ -175,33 +179,57 @@ export function TrackDetailsDialog({
     if (!videoUploading) setConfirmStopUpload(false);
   }, [videoUploading]);
 
-  /** Closes at once, or asks first when the Details form has unsaved changes. */
+  /**
+   * Closes at once, or asks first when the Details form has unsaved changes. True when it closed
+   * (a refused swipe snaps the sheet back).
+   */
   const requestClose = () => {
     // The form is read-only until the reload lands: there can be no newer edits to lose.
     if (reloadAfterSave.current) {
       onOpenChange(false);
-      return;
+      return true;
     }
     const fields = formActions.current?.changedLabels() ?? [];
     if (fields.length === 0) {
       onOpenChange(false);
-      return;
+      return true;
     }
     setClosePromptFields(fields);
     setConfirmClose(true);
+    return false;
   };
 
+  /**
+   * The single close path: Close, Escape, the backdrop, a swipe down and back all come here.
+   * True when the editor closed.
+   */
   const handleOpenChange = (next: boolean) => {
     if (next) {
       onOpenChange(true);
-      return;
+      return true;
     }
     // "Stop uploading?" comes first; the unsaved-changes check follows Stop upload.
     if (videoUploading) {
       setConfirmStopUpload(true);
-      return;
+      return false;
     }
-    requestClose();
+    return requestClose();
+  };
+
+  // Once the form scrolls the phone header shrinks to the title and Close.
+  const [compactHeader, setCompactHeader] = useState(false);
+  const handleContentScroll = (event: UIEvent<HTMLDivElement>) => {
+    const target = event.target;
+    // Only the editor's own scrollers count (the form, a tab's panel): not the section chips,
+    // a field scrolling its text sideways, or an autocomplete list. The listener panel never compacts.
+    if (!showEditor || !(target instanceof HTMLElement)) return;
+    if (!target.matches("[data-editor-scroll]")) return;
+    updateCompactHeader(target);
+  };
+  const updateCompactHeader = (scroller: HTMLElement | null | undefined) => {
+    const top = scroller?.scrollTop ?? 0;
+    if (top > 16) setCompactHeader(true);
+    else if (top <= 0) setCompactHeader(false);
   };
 
   const loadedTrack = detailsFetcher.data?.track;
@@ -217,6 +245,26 @@ export function TrackDetailsDialog({
   const showFallback = loadFailed && fallbackTrack != null;
   // The curator editor pins its header, tabs and save bar; only the tab content scrolls.
   const showEditor = !showFallback && !isLoading && !isStale && track != null && isCurator;
+
+  // Phones (< 48rem, the same query as the sheet CSS): the editor is a bottom sheet. Swipe down on
+  // the handle or header, and back, close it through handleOpenChange, so unsaved changes still ask
+  // first. The read-only listener panel and the offline fallback stay the centred dialog.
+  const isSheetViewport = useIsSheetViewport();
+  const showLoading = isLoading || (isStale && !loadFailed);
+  const asSheet = !(showFallback || (!showLoading && track != null && !isCurator));
+  const isPhone = isSheetViewport && asSheet;
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const { gestureProps } = useSheetSwipeDown(sheetRef, () => handleOpenChange(false));
+  const sheetGestureProps = isPhone ? gestureProps : {};
+  // Not while a prompt is open: a back press the prompt refused re-registers after Keep editing.
+  useBackToClose(isPhone && open && !confirmClose && !confirmStopUpload, (next) => {
+    handleOpenChange(next);
+  });
+  // While a prompt shows, back answers it like its safe button (Keep editing / Keep uploading),
+  // instead of leaving the page under it.
+  useBackToClose(isPhone && open && confirmClose, setConfirmClose);
+  useBackToClose(isPhone && open && confirmStopUpload, setConfirmStopUpload);
+  const keyboardInset = useKeyboardInset(open && isPhone);
 
   // Lock integration - only acquire if curator
   const {
@@ -238,6 +286,7 @@ export function TrackDetailsDialog({
   ) {
     setSyncedOpening({ open, initialTab, trackId });
     if (open) setActiveTab(initialTab);
+    setCompactHeader(false);
   }
 
   useEffect(() => {
@@ -425,6 +474,13 @@ export function TrackDetailsDialog({
       })
     : null;
 
+  // "Couldn't load this track." Retry: load again; the skeleton shows while it runs.
+  const retryLoad = () => {
+    setFailedTrackId(null);
+    requestedTrackId.current = trackId;
+    detailsFetcher.load(`/resources/track-details?trackId=${encodeURIComponent(trackId)}`);
+  };
+
   // Save and Retry send the current note; an empty note sends no comment.
   const submitEdit = (changes: TrackMetadataChanges) => {
     const comment = note.trim();
@@ -483,35 +539,70 @@ export function TrackDetailsDialog({
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent
-          overlayClassName="z-[80]"
+          ref={sheetRef}
+          overlayClassName={cn("z-[80]", asSheet && "track-editor-backdrop max-md:bg-black/35")}
           overlayTestId="track-details-overlay"
-          className={
+          closeClassName={asSheet ? editorClose : undefined}
+          onScrollCapture={handleContentScroll}
+          style={
+            keyboardInset > 0
+              ? ({ "--editor-keyboard-inset": `${keyboardInset}px` } as CSSProperties)
+              : undefined
+          }
+          className={cn(
             showEditor
               ? "z-[80] flex max-h-[90vh] w-[calc(100%-2rem)] max-w-[760px] flex-col overflow-hidden"
-              : "z-[80] max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto"
-          }
+              : "z-[80] max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto",
+            // The read-only listener panel and the offline fallback stay the centred dialog.
+            asSheet && editorSheet,
+            asSheet &&
+              "max-md:top-6 max-md:flex max-md:max-h-none max-md:flex-col max-md:overflow-hidden",
+          )}
         >
+          {asSheet ? (
+            <>
+              {/* Decorative: Close, Escape, the backdrop and back are the alternatives to swiping. */}
+              <div
+                aria-hidden
+                data-testid="track-editor-handle"
+                className="flex h-11 shrink-0 touch-none items-center justify-center md:hidden"
+                {...sheetGestureProps}
+              >
+                <span className="h-1 w-10 rounded-full bg-muted-foreground/40" />
+              </div>
+            </>
+          ) : null}
           {showFallback ? (
             <FallbackTrackInfo track={fallbackTrack} />
-          ) : isLoading || (isStale && !loadFailed) ? (
-            <>
-              <div className="flex items-center justify-center py-12">
-                <Icon name="update" className="h-6 w-6 animate-spin text-muted-foreground" />
-              </div>
-              <DialogDescription className="sr-only">Loading track details...</DialogDescription>
-            </>
+          ) : showLoading ? (
+            <TrackEditorSkeleton />
           ) : !track ? (
             <>
-              <div className="py-8 text-center text-sm text-muted-foreground">
-                Unable to load track details
+              <DialogTitle className="sr-only">Track details</DialogTitle>
+              <div className="flex flex-1 flex-col items-center justify-center gap-4 py-8 text-center">
+                <DialogDescription>Couldn&apos;t load this track.</DialogDescription>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={retryLoad}
+                  // Offline the request can't run: Retry comes back with the connection.
+                  disabled={!isOnline}
+                >
+                  Retry
+                </Button>
               </div>
-              <DialogDescription className="sr-only">
-                Failed to load track details
-              </DialogDescription>
             </>
           ) : (
             <>
-              <DialogHeader className="shrink-0">
+              <DialogHeader
+                className={cn(
+                  "shrink-0 max-md:touch-none max-md:pr-12",
+                  compactHeader && "max-md:pt-2",
+                )}
+                data-compact={compactHeader ? "true" : undefined}
+                {...sheetGestureProps}
+              >
                 <DialogTitle className="text-left">
                   <div className="flex items-center gap-3">
                     <TrackThumbnail
@@ -520,26 +611,34 @@ export function TrackDetailsDialog({
                       coverImage={track.coverImage}
                       alt={track.title}
                       size="md"
+                      className={cn(compactHeader && "max-md:hidden")}
                     />
                     <div className="min-w-0 flex-1">
                       <div
-                        className={
+                        className={cn(
                           isCurator
                             ? "heading-card break-words"
-                            : "text-sm leading-snug font-medium break-words"
-                        }
+                            : "text-sm leading-snug font-medium break-words",
+                          compactHeader && "max-md:line-clamp-1",
+                        )}
                         title={track.title}
                       >
                         {track.title}
                       </div>
                       <div
-                        className="text-xs leading-snug break-words text-muted-foreground"
-                        title={track.artist.name}
+                        className={cn(
+                          "text-xs leading-snug break-words text-muted-foreground",
+                          compactHeader && "max-md:hidden",
+                        )}
                       >
-                        {track.artist.name}
+                        <span title={track.artist.name}>{track.artist.name}</span>
+                        {/* "{artist} · {album}" is the phone header; desktop keeps the artist only. */}
+                        {isCurator && track.albumRecord ? (
+                          <span className="md:hidden"> · {track.albumRecord.name}</span>
+                        ) : null}
                       </div>
                       {isCurator && (
-                        <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-foreground/10 px-2 py-0.5 text-xs text-foreground">
+                        <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-foreground/10 px-2 py-0.5 text-xs text-foreground max-md:hidden">
                           <Icon name="pencil-1" className="h-3 w-3" />
                           Curator
                         </div>
@@ -565,27 +664,38 @@ export function TrackDetailsDialog({
               {isCurator ? (
                 <Tabs
                   value={activeTab}
-                  onValueChange={setActiveTab}
+                  onValueChange={(tab) => {
+                    setActiveTab(tab);
+                    // Follow the new tab's scroller: Details keeps its scroll position (force-mounted).
+                    requestAnimationFrame(() =>
+                      updateCompactHeader(
+                        sheetRef.current?.querySelector<HTMLElement>(
+                          '[role="tabpanel"][data-state="active"][data-editor-scroll], [role="tabpanel"][data-state="active"] [data-editor-scroll]',
+                        ),
+                      ),
+                    );
+                  }}
                   className="flex min-h-0 min-w-0 flex-1 flex-col"
                 >
-                  {/* Labels never wrap or clip at 320 px: the list scrolls sideways instead. */}
-                  <TabsList className="flex w-full shrink-0 justify-start overflow-x-auto">
-                    <TabsTrigger value="details" className="flex-1 shrink-0">
+                  {/* Labels never wrap or clip: at 320 px the five tabs fill the width (phones);
+                      from 768 px the list may scroll sideways. */}
+                  <TabsList className="flex w-full shrink-0 justify-start md:overflow-x-auto max-md:h-auto max-md:justify-between">
+                    <TabsTrigger value="details" className={editorTabTrigger}>
                       Details
                     </TabsTrigger>
-                    <TabsTrigger value="video" className="flex-1 shrink-0">
+                    <TabsTrigger value="video" className={editorTabTrigger}>
                       Video
                     </TabsTrigger>
-                    <TabsTrigger value="cover" className="flex-1 shrink-0">
+                    <TabsTrigger value="cover" className={editorTabTrigger}>
                       Cover
                     </TabsTrigger>
-                    <TabsTrigger value="history" className="flex-1 shrink-0">
+                    <TabsTrigger value="history" className={editorTabTrigger}>
                       History
                     </TabsTrigger>
-                    <TabsTrigger value="notes" className="flex-1 shrink-0">
+                    <TabsTrigger value="notes" className={editorTabTrigger}>
                       Notes
                       {detailsFetcher.data?.notesCount ? (
-                        <span className="ml-1 rounded-full bg-foreground/15 px-1.5 py-0.5 text-xs">
+                        <span className="ml-1 rounded-full bg-foreground/15 px-1.5 py-0.5 text-xs max-md:ml-0.5 max-md:px-1">
                           {detailsFetcher.data.notesCount}
                         </span>
                       ) : null}
@@ -620,6 +730,7 @@ export function TrackDetailsDialog({
                   <TabsContent
                     value="video"
                     forceMount
+                    data-editor-scroll
                     className="mt-4 min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
                   >
                     {videoTabVisited ? (
@@ -637,6 +748,7 @@ export function TrackDetailsDialog({
                   <TabsContent
                     value="cover"
                     forceMount
+                    data-editor-scroll
                     className="mt-4 min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
                   >
                     {coverTabVisited ? (
@@ -651,11 +763,19 @@ export function TrackDetailsDialog({
                     ) : null}
                   </TabsContent>
 
-                  <TabsContent value="history" className="mt-4 min-h-0 flex-1 overflow-y-auto">
+                  <TabsContent
+                    value="history"
+                    data-editor-scroll
+                    className="mt-4 min-h-0 flex-1 overflow-y-auto"
+                  >
                     <HistoryTab key={trackId} trackId={trackId} onRestore={handleRestore} />
                   </TabsContent>
 
-                  <TabsContent value="notes" className="mt-4 min-h-0 flex-1 overflow-y-auto">
+                  <TabsContent
+                    value="notes"
+                    data-editor-scroll
+                    className="mt-4 min-h-0 flex-1 overflow-y-auto"
+                  >
                     {detailsFetcher.data?.currentUserId && (
                       <CuratorNotes
                         key={trackId}
@@ -788,6 +908,25 @@ export function TrackDetailsDialog({
 }
 
 /**
+ * Below 768 px the editor is a bottom sheet: flush with the bottom (above the on-screen keyboard)
+ * and sides, 22 px top corners, sliding up (`.track-editor-sheet` in tailwind.css). From 768 px
+ * these classes do nothing and it stays the centred dialog.
+ */
+const editorSheet = cn(
+  "track-editor-sheet",
+  "max-md:inset-x-0 max-md:bottom-[var(--editor-keyboard-inset,0px)] max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0",
+  // Important: the dialog's own `sm:rounded-lg` would otherwise win from 640 to 767 px.
+  "max-md:rounded-t-[22px]! max-md:rounded-b-none! max-md:border-x-0 max-md:border-b-0 max-md:shadow-[0_10px_24px_rgba(15,23,42,0.2)]",
+  "max-md:px-4 max-md:pt-0 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]",
+);
+/** Close: a 44 px target on phones, beside the title. */
+const editorClose =
+  "max-md:top-5 max-md:right-2 max-md:flex max-md:size-11 max-md:items-center max-md:justify-center max-md:rounded-full max-md:data-[state=open]:bg-transparent";
+/** Tabs: equal shares on desktop; on phones they fill the width, at least 44 px tall. */
+const editorTabTrigger =
+  "flex-1 shrink-0 max-md:min-h-11 max-md:min-w-0 max-md:flex-auto max-md:shrink max-md:px-1.5";
+
+/**
  * Below 768 px the close prompt sits at the bottom as a sheet with full-width 48 px buttons;
  * from 768 px it is the centred alert dialog.
  */
@@ -805,6 +944,73 @@ function joinFieldNames(labels: string[]) {
   );
   if (names.length <= 1) return names.join("");
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** Loading: the header, tabs and two sections, announced once as "Loading track". */
+function TrackEditorSkeleton() {
+  return (
+    <>
+      <DialogTitle className="sr-only">Track details</DialogTitle>
+      <DialogDescription className="sr-only">Loading track</DialogDescription>
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label="Loading track"
+        data-testid="track-editor-skeleton"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden"
+      >
+        <div className="flex items-center gap-3 max-md:pr-12">
+          <Skeleton className="size-12 shrink-0 rounded-lg" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-5 w-3/4" />
+            <Skeleton className="h-3 w-1/2" />
+          </div>
+        </div>
+        <Skeleton className="h-10 w-full max-md:h-12" />
+        {[0, 1].map((section) => (
+          <div key={section} className="space-y-3">
+            <Skeleton className="h-5 w-28" />
+            <Skeleton className="h-10 w-full max-md:h-11" />
+            <div className="grid grid-cols-2 gap-4">
+              <Skeleton className="h-10 max-md:h-11" />
+              <Skeleton className="h-10 max-md:h-11" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** A keyboard is a gap this tall (px) under the unzoomed visual viewport (as on Search). */
+const KEYBOARD_GAP_PX = 150;
+
+/**
+ * Height of the on-screen keyboard covering the layout viewport (iOS), so the save bar can sit
+ * above it. Android resizes the layout viewport itself (`interactive-widget=resizes-content`).
+ */
+function useKeyboardInset(active: boolean) {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!active || !vv) {
+      setInset(0);
+      return;
+    }
+    const update = () => {
+      const gap = window.innerHeight - (vv.offsetTop + vv.height);
+      // Pinch zoom also shrinks the visual viewport; only an unzoomed gap is a keyboard.
+      setInset(Math.abs(vv.scale - 1) < 0.01 && gap >= KEYBOARD_GAP_PX ? Math.round(gap) : 0);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, [active]);
+  return inset;
 }
 
 function FallbackTrackInfo({ track }: { track: TrackDetailsFallback }) {
