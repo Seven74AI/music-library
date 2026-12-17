@@ -57,7 +57,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (fileType && !fileType.startsWith("image/")) {
       return coverError("invalid_image", 400, "That file isn't an image we can read. Try another.");
     }
-    return await linkUploadedCover(trackId, imageBuffer);
+    return await linkUploadedCover(trackId, userId, imageBuffer);
   } finally {
     endCoverAttach(trackId);
   }

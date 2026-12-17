@@ -292,6 +292,25 @@ describe("backfillTrackMetadata with curator edits (ADR-012 amendment)", () => {
     expect(updated.duration).toBe(245);
   });
 
+  test("a cover change protects nothing", async () => {
+    const { track, curator } = await createCuratedTrack("Cover Only");
+    // A differing title snapshot would protect the title if cover rows counted.
+    await recordEdit(track.id, curator.id, {
+      title: "Earlier Title",
+      coverChange: "removed",
+      coverImageId: "cover-1",
+    });
+
+    await backfillTrackMetadata(track.id, fileMetadata);
+
+    const updated = await prisma.track.findUniqueOrThrow({
+      where: { id: track.id },
+      include: { artist: true },
+    });
+    expect(updated.title).toBe("File Title");
+    expect(updated.artist.name).toBe("File Artist");
+  });
+
   test("a curator artist, release date and genre set are kept, and no file Artist or Album row is created", async () => {
     const { track, artist, curator } = await createCuratedTrack("Artist Edit");
     const originalArtist = await prisma.artist.create({
@@ -344,6 +363,8 @@ describe("backfillTrackMetadata with curator edits (ADR-012 amendment)", () => {
       "editedAt",
       "comment",
       "videoChange",
+      "coverChange",
+      "coverImageId",
       "genreIds",
     ];
     const editable: readonly string[] = CURATOR_EDITABLE_FIELDS;

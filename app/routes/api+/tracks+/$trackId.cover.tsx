@@ -35,13 +35,13 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (intent === "attach-own-youtube-cover") {
     const blocked = await guardCoverChange(trackId, userId);
     if (blocked) return blocked;
-    return attachOwnYoutubeCover(trackId);
+    return attachOwnYoutubeCover(trackId, userId);
   }
 
   if (intent === "remove") {
     const blocked = await guardCoverChange(trackId, userId);
     if (blocked) return blocked;
-    return removeTrackCover(trackId);
+    return removeTrackCover(trackId, userId);
   }
 
   return coverError("bad_request", 400, "Unknown intent");

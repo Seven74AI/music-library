@@ -54,6 +54,9 @@ beforeEach(async () => {
   mocks.download.mockResolvedValue(thumb);
 });
 
+/** User id behind the cookie `createSessionCookie` made last. */
+let lastSessionUserId = "";
+
 async function createSessionCookie(roles: string[] = ["curator"]) {
   for (const name of roles) {
     await prisma.role.upsert({ where: { name }, update: {}, create: { name, description: name } });
@@ -66,6 +69,7 @@ async function createSessionCookie(roles: string[] = ["curator"]) {
     select: { id: true },
     data: { expirationDate: getSessionExpirationDate(), userId: user.id },
   });
+  lastSessionUserId = user.id;
   const authSession = await authSessionStorage.getSession();
   authSession.set(sessionKey, session.id);
   const parsed = parseString(await authSessionStorage.commitSession(authSession))!;
@@ -130,6 +134,12 @@ async function withCover(trackId: string) {
 const coverIdOf = async (trackId: string) =>
   (await prisma.track.findUniqueOrThrow({ where: { id: trackId } })).coverImageId;
 
+const coverRows = (trackId: string) =>
+  prisma.trackEdit.findMany({
+    where: { trackId },
+    select: { editedBy: true, coverChange: true, coverImageId: true, comment: true, title: true },
+  });
+
 describe("track editor cover state", () => {
   test("a curator gets the cover's state; a listener gets 403", async () => {
     const cookie = await createSessionCookie();
@@ -166,8 +176,9 @@ describe("track editor cover state", () => {
 });
 
 describe("track editor cover changes", () => {
-  test("gets the cover from the track's own YouTube video, then replaces it", async () => {
+  test("gets the cover from the track's own YouTube video, then replaces it; each is a History row", async () => {
     const cookie = await createSessionCookie();
+    const userId = lastSessionUserId;
     const track = await youtubeTrack();
 
     const first = await post(cookie, track.id, { intent: "attach-own-youtube-cover" });
@@ -183,6 +194,16 @@ describe("track editor cover changes", () => {
     });
     expect(linked.objectKey).toBe(first.body.cover.objectKey);
     expect(linked.objectKey).toMatch(new RegExp(`^images/tracks/${track.id}/cover/`));
+    // The row snapshots the cover before (none) and the metadata as it is.
+    expect(await coverRows(track.id)).toEqual([
+      {
+        editedBy: userId,
+        coverChange: "attached",
+        coverImageId: null,
+        comment: "From the track's YouTube video",
+        title: "T",
+      },
+    ]);
 
     mocks.download.mockResolvedValueOnce(await image("#2563eb"));
     expect(
@@ -190,8 +211,15 @@ describe("track editor cover changes", () => {
     ).toMatchObject({ ok: true, change: "replaced" });
     expect(await coverIdOf(track.id)).not.toBe(linked.id);
     expect(isCoverAttachRunning(track.id)).toBe(false);
-    // The track editor writes no History rows for covers.
-    expect(await prisma.trackEdit.count({ where: { trackId: track.id } })).toBe(0);
+    const rows = await coverRows(track.id);
+    expect(rows).toHaveLength(2);
+    expect(rows).toContainEqual({
+      editedBy: userId,
+      coverChange: "replaced",
+      coverImageId: linked.id,
+      comment: "From the track's YouTube video",
+      title: "T",
+    });
   });
 
   test("YouTube failures leave the cover unchanged", async () => {
@@ -220,6 +248,7 @@ describe("track editor cover changes", () => {
     expect(mocks.uploadFile).not.toHaveBeenCalled();
     expect(await coverIdOf(track.id)).toBe(cover.id);
     expect(isCoverAttachRunning(track.id)).toBe(false);
+    expect(await coverRows(track.id)).toEqual([]);
   });
 
   test("a track without a YouTube link is refused", async () => {
@@ -232,8 +261,9 @@ describe("track editor cover changes", () => {
     expect(mocks.metadata).not.toHaveBeenCalled();
   });
 
-  test("remove unlinks the cover and keeps the CoverImage row and object", async () => {
+  test("remove unlinks the cover, keeps the CoverImage row and object, and is a History row", async () => {
     const cookie = await createSessionCookie();
+    const userId = lastSessionUserId;
     const track = await youtubeTrack();
     const cover = await withCover(track.id);
 
@@ -244,11 +274,21 @@ describe("track editor cover changes", () => {
     expect(await coverIdOf(track.id)).toBeNull();
     expect(await prisma.coverImage.findUnique({ where: { id: cover.id } })).not.toBeNull();
     expect(mocks.deleteFile).not.toHaveBeenCalled();
+    expect(await coverRows(track.id)).toEqual([
+      {
+        editedBy: userId,
+        coverChange: "removed",
+        coverImageId: cover.id,
+        comment: null,
+        title: "T",
+      },
+    ]);
 
     expect(await post(cookie, track.id, { intent: "remove" })).toMatchObject({
       status: 400,
       body: { code: "no_cover" },
     });
+    expect(await coverRows(track.id)).toHaveLength(1);
   });
 
   test("listener, unknown track, someone else's lock or a running attach: refused, nothing changes", async () => {
@@ -294,5 +334,6 @@ describe("track editor cover changes", () => {
 
     expect(mocks.metadata).not.toHaveBeenCalled();
     expect(await coverIdOf(track.id)).toBe(cover.id);
+    expect(await coverRows(track.id)).toEqual([]);
   });
 });

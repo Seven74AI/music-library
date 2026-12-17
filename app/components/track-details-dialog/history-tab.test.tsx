@@ -190,3 +190,53 @@ test("a video change reads as one, with its facts and no Restore button", async 
   // Only the older metadata edit can be restored; the video row and the latest row cannot.
   expect(screen.getAllByRole("button", { name: /restore/i })).toHaveLength(1);
 });
+
+test("a cover change reads as one and has Restore, even as the newest row", async () => {
+  const user = { id: "user-1", username: "kody", name: "Kody" };
+  const onRestore = vi.fn();
+  const router = createMemoryRouter(
+    [
+      { path: "/", element: <HistoryTab trackId="track-1" onRestore={onRestore} /> },
+      {
+        path: "/api/metadata/tracks/:trackId/history",
+        loader: () => ({
+          history: [
+            {
+              id: "edit-0",
+              editedAt: "2026-01-03T00:00:00.000Z",
+              editedBy: user,
+              comment: "Uploaded image",
+              coverChange: "replaced",
+              changes: {},
+            },
+            {
+              id: "edit-1",
+              editedAt: "2026-01-02T00:00:00.000Z",
+              editedBy: user,
+              comment: null,
+              coverChange: "removed",
+              changes: {},
+            },
+            {
+              id: "edit-2",
+              editedAt: "2026-01-01T00:00:00.000Z",
+              editedBy: user,
+              comment: "From the track's YouTube video",
+              coverChange: "attached",
+              changes: {},
+            },
+          ],
+        }),
+      },
+    ],
+    { initialEntries: ["/"] },
+  );
+
+  render(<RouterProvider router={router} />);
+
+  expect(await screen.findByText("Cover replaced")).toBeInTheDocument();
+  expect(screen.getByText("Uploaded image")).toBeInTheDocument();
+  expect(screen.getByText("Cover removed")).toBeInTheDocument();
+  expect(screen.getByText("Cover attached")).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: /restore/i })).toHaveLength(3);
+});

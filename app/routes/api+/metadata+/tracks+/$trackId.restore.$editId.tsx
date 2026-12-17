@@ -1,5 +1,11 @@
 import { data } from "react-router";
 import { z } from "zod";
+import {
+  beginCoverAttach,
+  endCoverAttach,
+  recordCoverChange,
+  type CoverChange,
+} from "#app/features/track-cover/track-editor-cover.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import {
   assertEditLockInTransaction,
@@ -24,6 +30,98 @@ import { type Route } from "./+types/$trackId.restore.$editId.ts";
 const RestoreSchema = z.object({
   comment: z.string().min(1, "Comment is required to explain why restoring"),
 });
+
+const restoredTrackInclude = {
+  artist: { select: { id: true, name: true } },
+  albumRecord: { select: { id: true, name: true } },
+  genres: { select: { id: true, name: true } },
+} as const;
+
+/**
+ * Restore of a cover row (#852): set the track's cover back to the one it had
+ * before that change (`coverImageId`, null for none) and record that as a new
+ * cover row. Only the cover changes; metadata, genres and video are left as
+ * they are. Holds the track's cover slot, like the Cover tab.
+ */
+async function restoreCover({
+  trackId,
+  editId,
+  userId,
+  comment,
+  targetCoverImageId,
+}: {
+  trackId: string;
+  editId: string;
+  userId: string;
+  comment: string;
+  targetCoverImageId: string | null;
+}) {
+  if (!beginCoverAttach(trackId)) {
+    throw data(
+      { error: "A cover is already being attached. Wait for it to finish, then try again." },
+      { status: 409 },
+    );
+  }
+  try {
+    const current = await prisma.track.findUnique({
+      where: { id: trackId },
+      select: { coverImageId: true },
+    });
+    if (!current) {
+      throw data({ error: "Track not found" }, { status: 404 });
+    }
+    const currentCoverImageId = current.coverImageId;
+    if (currentCoverImageId === targetCoverImageId) {
+      throw data({ error: "Track already has this cover" }, { status: 400 });
+    }
+    if (targetCoverImageId) {
+      const cover = await prisma.coverImage.findUnique({
+        where: { id: targetCoverImageId },
+        select: { id: true },
+      });
+      if (!cover) {
+        throw data({ error: "Cover from restored version no longer exists" }, { status: 404 });
+      }
+    }
+
+    const change: CoverChange = !targetCoverImageId
+      ? "removed"
+      : currentCoverImageId
+        ? "replaced"
+        : "attached";
+    const lock = await getLockStatus("track", trackId);
+    try {
+      return await prisma.$transaction(async (tx) => {
+        await assertEditLockInTransaction(tx, "track", trackId, userId, lock);
+        const updatedTrack = await tx.track.update({
+          where: { id: trackId },
+          data: { coverImageId: targetCoverImageId },
+          include: restoredTrackInclude,
+        });
+        const created = await recordCoverChange(
+          tx,
+          trackId,
+          userId,
+          change,
+          currentCoverImageId,
+          `Restore to version ${editId}: ${comment}`,
+        );
+        const editEntry = await tx.trackEdit.findUniqueOrThrow({
+          where: { id: created.id },
+          include: { user: { select: { id: true, username: true, name: true } } },
+        });
+        return { track: updatedTrack, edit: editEntry };
+      });
+    } catch (error) {
+      if (error instanceof EditLockTransactionError) {
+        throwEditLockTransactionError(error, editLockConflictCopyForEntity("track"));
+      }
+      throw error;
+    }
+  } finally {
+    endCoverAttach(trackId);
+  }
+}
 
 export async function action({ request, params }: Route.ActionArgs) {
   if (request.method !== "POST") {
@@ -131,6 +229,8 @@ export async function action({ request, params }: Route.ActionArgs) {
       totalTracks: true,
       totalDiscs: true,
       lyrics: true,
+      coverChange: true,
+      coverImageId: true,
     },
   });
 
@@ -140,6 +240,18 @@ export async function action({ request, params }: Route.ActionArgs) {
 
   if (editToRestore.trackId !== trackId) {
     throw data({ error: "Edit does not belong to this track" }, { status: 400 });
+  }
+
+  // A cover row restores only the cover; metadata rows never touch it.
+  if (editToRestore.coverChange) {
+    const result = await restoreCover({
+      trackId,
+      editId,
+      userId,
+      comment,
+      targetCoverImageId: editToRestore.coverImageId,
+    });
+    return data(result);
   }
 
   // Verify artist exists
