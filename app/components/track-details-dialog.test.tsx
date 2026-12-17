@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { useState } from "react";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -44,6 +44,33 @@ vi.mock("./track-details-dialog/video-tab", () => ({
       </button>
     );
   },
+}));
+
+// The Cover tab itself is tested in cover-tab.test.tsx; here only its wiring into the dialog.
+vi.mock("./track-details-dialog/cover-tab", () => ({
+  CoverTab: ({
+    trackId,
+    title,
+    artist,
+    onCoverChanged,
+  }: {
+    trackId: string;
+    title: string;
+    artist: string;
+    onCoverChanged: (trackId: string) => void;
+  }) => (
+    <>
+      <p>
+        Cover tab for {trackId}: {title} by {artist}
+      </p>
+      <button type="button" onClick={() => onCoverChanged(trackId)}>
+        Fake cover change
+      </button>
+      <button type="button" onClick={() => onCoverChanged("other-track")}>
+        Fake stale cover change
+      </button>
+    </>
+  ),
 }));
 
 const mockLoad = vi.fn();
@@ -107,7 +134,7 @@ const curatorTrack = {
 
 function renderDialog(
   open = false,
-  props: { initialTab?: "basic" | "extended" | "video" | "history" | "notes" } = {},
+  props: { initialTab?: "basic" | "extended" | "video" | "cover" | "history" | "notes" } = {},
 ) {
   const router = createMemoryRouter(
     [
@@ -328,6 +355,7 @@ test("curators get a Video tab third; closing during an upload asks first and St
     "Basic",
     "Extended",
     "Video",
+    "Cover",
     "History",
     "Notes",
   ]);
@@ -365,6 +393,39 @@ test("listeners never see a Video tab", () => {
   renderDialog(true, { initialTab: "video" });
   expect(screen.queryByRole("tab", { name: "Video" })).toBeNull();
   expect(screen.queryByText("Start fake upload")).toBeNull();
+});
+
+test("curators can open the Cover tab directly; listeners never see it", () => {
+  fetcherData = curatorPayload("track-1", "Test Song", "Test Artist");
+  const { unmount } = renderDialog(true, { initialTab: "cover" });
+  expect(screen.getByRole("tab", { name: "Cover" })).toHaveAttribute("data-state", "active");
+  expect(screen.getByText("Cover tab for track-1: Test Song by Test Artist")).toBeInTheDocument();
+  // Kept mounted (hidden) on a tab switch, so a running upload's result is not lost.
+  act(() => screen.getByRole("tab", { name: "History" }).focus());
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "History" }));
+  expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute("data-state", "active");
+  expect(screen.getByText(/Cover tab for track-1/)).toBeInTheDocument();
+  unmount();
+
+  fetcherData = { ...curatorPayload("track-1", "Test Song", "Test Artist"), isCurator: false };
+  renderDialog(true, { initialTab: "cover" });
+  expect(screen.queryByRole("tab", { name: "Cover" })).toBeNull();
+  expect(screen.queryByText(/Cover tab for/)).toBeNull();
+});
+
+test("a cover change reloads the dialog's details so the header thumbnail shows it", async () => {
+  const user = userEvent.setup();
+  fetcherData = curatorPayload("track-1", "Test Song", "Test Artist");
+  renderDialog(true, { initialTab: "cover" });
+  mockLoad.mockClear();
+
+  await user.click(screen.getByRole("button", { name: "Fake cover change" }));
+  expect(mockLoad).toHaveBeenCalledExactlyOnceWith("/resources/track-details?trackId=track-1");
+
+  // A change for a track the dialog no longer shows does not load it into the header.
+  mockLoad.mockClear();
+  await user.click(screen.getByRole("button", { name: "Fake stale cover change" }));
+  expect(mockLoad).not.toHaveBeenCalled();
 });
 
 const rowTrack = {
