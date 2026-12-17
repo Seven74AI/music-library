@@ -355,6 +355,7 @@ test.describe("Music Library", () => {
         const style = getComputedStyle(el);
         return {
           height: el.getBoundingClientRect().height,
+          fontSize: parseFloat(style.fontSize),
           lineHeight: parseFloat(style.lineHeight),
           textOverflow: style.textOverflow,
           whiteSpace: style.whiteSpace,
@@ -364,6 +365,8 @@ test.describe("Music Library", () => {
       expect(box.textOverflow).not.toBe("ellipsis");
       expect(box.whiteSpace).not.toBe("nowrap");
       expect(box.overflows).toBe(false);
+      // Wrapped lines need real leading, or descenders collide with the next line.
+      expect(box.lineHeight).toBeGreaterThan(box.fontSize);
       expect(box.height).toBeGreaterThan(box.lineHeight * 1.5);
     }
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
