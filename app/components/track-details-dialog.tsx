@@ -26,6 +26,7 @@ import { formatServiceDateAdded } from "#app/utils/service-date.ts";
 import { DetailsForm } from "./track-details-dialog/details-form";
 import { HistoryTab } from "./track-details-dialog/history-tab";
 import { VideoTab } from "./track-details-dialog/video-tab";
+import { CoverTab } from "./track-details-dialog/cover-tab";
 import { CommentDialog } from "./track-details-dialog/comment-dialog";
 import { CuratorNotes } from "./curator-notes";
 import { LockBanner } from "./lock-banner";
@@ -84,7 +85,7 @@ interface TrackDetailsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** "basic" and "extended" are the old tabs (saved sessions): both open Details. */
-  initialTab?: "details" | "basic" | "extended" | "video" | "history" | "notes";
+  initialTab?: "details" | "basic" | "extended" | "video" | "cover" | "history" | "notes";
   initialDraft?: Record<string, unknown> | null;
 }
 
@@ -140,7 +141,14 @@ export function TrackDetailsDialog({
   const [videoUploading, setVideoUploading] = useState(false);
   const [confirmStopUpload, setConfirmStopUpload] = useState(false);
   const abortVideoUploadRef = useRef<(() => void) | null>(null);
+  // The track the dialog shows now: a cover change that lands after the dialog moved to another
+  // track must not load the old track's details into the header.
+  const currentTrackId = useRef(trackId);
+  currentTrackId.current = trackId;
   if (activeTab === "video" && !videoTabVisited) setVideoTabVisited(true);
+  // Cover tab: kept mounted once visited too, so a running upload's result is not lost.
+  const [coverTabVisited, setCoverTabVisited] = useState(initialTab === "cover");
+  if (activeTab === "cover" && !coverTabVisited) setCoverTabVisited(true);
 
   // Once the file is sent it can no longer be stopped: take the question away.
   useEffect(() => {
@@ -199,6 +207,7 @@ export function TrackDetailsDialog({
     setShowUndoToast(false);
     setFieldDraft(null);
     setVideoTabVisited(false);
+    setCoverTabVisited(false);
   }, [trackId]);
 
   useEffect(() => {
@@ -266,6 +275,13 @@ export function TrackDetailsDialog({
     });
     detailsFetcher.load(`/resources/track-details?trackId=${encodeURIComponent(trackId)}`);
   }, [restoreFetcher.state, restoreFetcher.data, trackId, detailsFetcher]);
+
+  // A cover change in this tab (#849): reload the details so the header thumbnail shows it. The
+  // curator broadcast does not reach the tab that sent it (ADR-033), so this is not left to it.
+  function handleCoverChanged(changedTrackId: string) {
+    if (changedTrackId !== currentTrackId.current) return;
+    detailsFetcher.load(`/resources/track-details?trackId=${encodeURIComponent(changedTrackId)}`);
+  }
 
   // BroadcastChannel integration
   useEffect(() => {
@@ -456,6 +472,9 @@ export function TrackDetailsDialog({
                     <TabsTrigger value="video" className="flex-1 shrink-0">
                       Video
                     </TabsTrigger>
+                    <TabsTrigger value="cover" className="flex-1 shrink-0">
+                      Cover
+                    </TabsTrigger>
                     <TabsTrigger value="history" className="flex-1 shrink-0">
                       History
                     </TabsTrigger>
@@ -500,6 +519,23 @@ export function TrackDetailsDialog({
                         disabled={isLockedByOther}
                         onUploadingChange={setVideoUploading}
                         abortUploadRef={abortVideoUploadRef}
+                      />
+                    ) : null}
+                  </TabsContent>
+
+                  <TabsContent
+                    value="cover"
+                    forceMount
+                    className="mt-4 min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
+                  >
+                    {coverTabVisited ? (
+                      <CoverTab
+                        key={trackId}
+                        trackId={trackId}
+                        title={track.title}
+                        artist={track.artist.name}
+                        disabled={isLockedByOther}
+                        onCoverChanged={handleCoverChanged}
                       />
                     ) : null}
                   </TabsContent>

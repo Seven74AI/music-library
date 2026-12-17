@@ -1276,6 +1276,7 @@ export const TrackListItem = memo(function TrackListItem({
           onOpenChange={handleEditorOpenChange}
           initialTab={
             editorRestore?.tab === "video" ||
+            editorRestore?.tab === "cover" ||
             editorRestore?.tab === "history" ||
             editorRestore?.tab === "notes"
               ? editorRestore.tab

@@ -108,7 +108,7 @@ Admins work within same audit trail requirements (no special override powers).
 
 **UI**:
 
-- Tabs: Details, Video, History, Notes. Details is one form in four sections (Essentials, Release, Credits & tags, Lyrics)
+- Tabs: Details, Video, Cover, History, Notes. Details is one form in four sections (Essentials, Release, Credits & tags, Lyrics)
 - Auto-save disabled: a save bar pinned under the form counts the changed fields, with Discard and "Save changes"
 - Validation: required fields, number ranges
 - Comment dialog (optional for edits, required for restores)

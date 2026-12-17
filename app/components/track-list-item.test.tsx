@@ -156,10 +156,10 @@ vi.mock("./track-details-dialog", () => ({
           </button>
           <div role="tablist">
             <button type="button" role="tab">
-              Basic
+              Details
             </button>
             <button type="button" role="tab">
-              Extended
+              Video
             </button>
             <button type="button" role="tab">
               History
@@ -832,14 +832,14 @@ for (const role of ["curator", "admin"]) {
 
     expect(await screen.findByRole("dialog", { name: "Track details dialog" })).toBeDefined();
     expect(screen.getByText("editor for track-1")).toBeDefined();
-    expect(screen.getByRole("tab", { name: "Basic" })).toBeDefined();
-    expect(screen.getByRole("tab", { name: "Extended" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Details" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Video" })).toBeDefined();
     expect(screen.getByRole("tab", { name: "History" })).toBeDefined();
     expect(screen.getByRole("tab", { name: "Notes" })).toBeDefined();
     expect(screen.queryByText("Track Information")).toBeNull();
     expect(mockPlayTrack).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("tab", { name: "Extended" }));
+    await user.click(screen.getByRole("tab", { name: "Video" }));
     expect(mockPlayTrack).not.toHaveBeenCalled();
   });
 }
@@ -856,8 +856,8 @@ test("curator mobile row menu opens TrackDetailsDialog without playing", async (
 
   expect(await screen.findByRole("dialog", { name: "Track details dialog" })).toBeDefined();
   expect(screen.getByText("editor for track-1")).toBeDefined();
-  expect(screen.getByRole("tab", { name: "Basic" })).toBeDefined();
-  expect(screen.getByRole("tab", { name: "Extended" })).toBeDefined();
+  expect(screen.getByRole("tab", { name: "Details" })).toBeDefined();
+  expect(screen.getByRole("tab", { name: "Video" })).toBeDefined();
   expect(screen.getByRole("tab", { name: "History" })).toBeDefined();
   expect(screen.getByRole("tab", { name: "Notes" })).toBeDefined();
   expect(screen.queryByText("Track Information")).toBeNull();

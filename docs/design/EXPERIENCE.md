@@ -184,7 +184,7 @@ How curators edit one track's metadata (today `app/components/track-details-dial
 
 **Header.** The track's cover (64 px desktop, 48 px mobile; decorative), the title as the dialog's heading (`heading-card` type, 20–22 px), "{artist} · {album}" under it (plus " · {duration}" on desktop), the Curator pill (desktop only) and Close (×, 44 px). On mobile, once the form scrolls, the header shrinks to the title and Close.
 
-**Tabs.** Four: **Details**, **Video**, **History**, **Notes** (with the note count). Details holds the whole edit form; Video, History and Notes keep today's content and behaviour. They fit at 320 px with no sideways scroll. "Basic" and "Extended" are gone.
+**Tabs.** Five: **Details**, **Video**, **Cover**, **History**, **Notes** (with the note count). Details holds the whole edit form; Video, Cover, History and Notes keep their own content and behaviour. They fit at 320 px with no sideways scroll. "Basic" and "Extended" are gone.
 
 **Sections.** Details is one form in four sections, named as on [Track detail](#track-detail):
 
