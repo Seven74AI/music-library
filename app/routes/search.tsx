@@ -3,6 +3,7 @@
  * Debounced results, mixed feed, type filter, recent searches
  */
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   data,
@@ -205,6 +206,7 @@ export default function SearchPage() {
   // whenever the input stops matching the submitted query. The ref guards a same-tick
   // double click before the "adding" state renders.
   const [youtubeAdds, setYoutubeAdds] = useState<Record<string, YoutubeAddState>>({});
+  const queryClient = useQueryClient();
   const youtubeAddsInFlight = useRef(new Set<string>());
   const youtubeAddsRef = useRef(youtubeAdds);
   youtubeAddsRef.current = youtubeAdds;
@@ -409,6 +411,10 @@ export default function SearchPage() {
       .then((ok) => {
         inFlight.delete(videoId);
         setYoutubeAdds((states) => ({ ...states, [videoId]: ok ? "added" : "failed" }));
+        // The library list caches its pages (react-query, 5-minute staleTime) and ignores the
+        // loader's fresh initialData while a cache entry exists: remove them so /library shows
+        // the new track at once, with its Archiving chip (gh-841).
+        if (ok) queryClient.removeQueries({ queryKey: ["user-tracks"] });
       });
   };
 

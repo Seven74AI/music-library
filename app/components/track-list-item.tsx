@@ -380,6 +380,12 @@ export const TrackListItem = memo(function TrackListItem({
     hasAudioFile: !hasNoAudioFile,
     archiveJobStatus: track.archiveJob?.status,
   });
+  // Audio still owed (pending/processing job) or its download failed: show the play and queue
+  // actions disabled, with the reason, instead of hiding them (gh-841). Handlers keep their guard.
+  const isAudioNotReady = !isDeleted && (isDownloadInFlight || showAudioUnavailable);
+  const audioNotReadyHint = showAudioUnavailable
+    ? "Audio unavailable"
+    : "Audio is still being processed";
   const showLibraryButton = showAddToLibrary && track.isInUserLibrary === false && !addedToLibrary;
   const canDownloadAudio = showAudioFileDownload || addedToLibrary;
 
@@ -598,6 +604,16 @@ export const TrackListItem = memo(function TrackListItem({
               >
                 <Icon name={showPauseIcon ? "pause" : "play"} className="h-4 w-4" />
               </Button>
+            ) : isAudioNotReady && isHovered ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0"
+                disabled
+                aria-label={`Play ${track.title} (${audioNotReadyHint.toLowerCase()})`}
+              >
+                <Icon name="play" className="h-4 w-4" />
+              </Button>
             ) : (
               <span
                 className="text-sm text-muted-foreground group-hover:text-foreground transition-colors"
@@ -645,7 +661,10 @@ export const TrackListItem = memo(function TrackListItem({
                   </span>
                 ) : null}
                 {showAudioUnavailable ? (
-                  <span className="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+                  <span
+                    className="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive"
+                    title="The audio download failed"
+                  >
                     Audio unavailable
                   </span>
                 ) : null}
@@ -904,6 +923,23 @@ export const TrackListItem = memo(function TrackListItem({
                     <AddToRoomQueueAction trackId={track.id} variant="dropdown" />
                   </>
                 )}
+                {isAudioNotReady && (
+                  <>
+                    <DropdownMenuItem disabled>
+                      <Icon name="arrow-right" className="h-4 w-4 mr-2" />
+                      {playNextLabel}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem disabled>
+                      <Icon name="list-bullet" className="h-4 w-4 mr-2" />
+                      {addToUpNextLabel}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem disabled>
+                      <Icon name="plus" className="h-4 w-4 mr-2" />
+                      {addToQueueLabel}
+                    </DropdownMenuItem>
+                    <p className="px-2 pb-1 text-xs text-muted-foreground">{audioNotReadyHint}</p>
+                  </>
+                )}
                 {canDownloadAudio && hasAudioFiles ? (
                   <AudioFileDownloadDropdownItem trackId={track.id} title={track.title} />
                 ) : null}
@@ -1131,6 +1167,35 @@ export const TrackListItem = memo(function TrackListItem({
                       variant="sheet"
                       onDone={() => setIsActionsSheetOpen(false)}
                     />
+                  </>
+                )}
+                {isAudioNotReady && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      className="w-full justify-start h-[52px] text-base"
+                      disabled
+                    >
+                      <Icon name="arrow-right" className="h-5 w-5 mr-3" />
+                      {playNextLabel}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      className="w-full justify-start h-[52px] text-base"
+                      disabled
+                    >
+                      <Icon name="list-bullet" className="h-5 w-5 mr-3" />
+                      {addToUpNextLabel}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      className="w-full justify-start h-[52px] text-base"
+                      disabled
+                    >
+                      <Icon name="plus" className="h-5 w-5 mr-3" />
+                      {addToQueueLabel}
+                    </Button>
+                    <p className="px-4 pb-2 text-sm text-muted-foreground">{audioNotReadyHint}</p>
                   </>
                 )}
                 {canDownloadAudio && hasAudioFiles ? (
