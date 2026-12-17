@@ -592,7 +592,7 @@ export function DetailsForm({
                     aria-current={active ? "true" : undefined}
                     onClick={(e) => goToSection(e, section.id)}
                     className={cn(
-                      "flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:rounded-md md:border-transparent md:px-3",
+                      "flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none md:rounded-md md:border-transparent md:px-3",
                       active
                         ? "border-transparent bg-brand-tint text-brand-ink"
                         : "text-muted-foreground hover:bg-muted hover:text-foreground",

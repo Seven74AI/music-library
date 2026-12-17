@@ -312,10 +312,17 @@ test("fields are checked on blur and on Save, and a failed Save moves to the fir
   const onSave = vi.fn();
   render(<DetailsForm track={track} onSave={onSave} />);
   const nextYear = new Date().getFullYear() + 1;
-  const expectInvalid = (input: HTMLElement) => {
+  const messages = {
+    title: "Add a title.",
+    artist: "Choose an artist.",
+    year: `Use a year between 1900 and ${nextYear}.`,
+    bpm: "Use a BPM between 1 and 300.",
+    trackNumber: "Track number is higher than the total.",
+  };
+  const expectInvalid = (input: HTMLElement, message: string) => {
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(input.getAttribute("aria-describedby")).toBeTruthy();
-    expect(input).toHaveAccessibleDescription(/\S/);
+    expect(input).toHaveAccessibleDescription(message);
   };
   const expectValid = (input: HTMLElement) => {
     expect(input).not.toHaveAttribute("aria-invalid");
@@ -326,9 +333,9 @@ test("fields are checked on blur and on Save, and a failed Save moves to the fir
   await user.clear(field(/^title/i));
   expectValid(field(/^title/i));
   await user.tab();
-  expectInvalid(field(/^title/i));
+  expectInvalid(field(/^title/i), messages.title);
   await user.type(field(/^title/i), "Coca");
-  expectInvalid(field(/^title/i));
+  expectInvalid(field(/^title/i), messages.title);
   await user.tab();
   expectValid(field(/^title/i));
 
@@ -336,7 +343,7 @@ test("fields are checked on blur and on Save, and a failed Save moves to the fir
   const artist = screen.getByRole("combobox", { name: /^artist/i });
   await user.clear(artist);
   await user.tab();
-  expectInvalid(artist);
+  expectInvalid(artist, messages.artist);
   await user.type(artist, "Mil");
   await user.click(await screen.findByRole("option", { name: /Miles Davis/ }));
   expectValid(artist);
@@ -352,7 +359,7 @@ test("fields are checked on blur and on Save, and a failed Save moves to the fir
     if (value) await user.type(number(/^year/i), value);
     await user.tab();
     if (valid) expectValid(number(/^year/i));
-    else expectInvalid(number(/^year/i));
+    else expectInvalid(number(/^year/i), messages.year);
   }
 
   // BPM: 1 to 300.
@@ -365,14 +372,14 @@ test("fields are checked on blur and on Save, and a failed Save moves to the fir
     await user.type(number(/^bpm/i), value);
     await user.tab();
     if (valid) expectValid(number(/^bpm/i));
-    else expectInvalid(number(/^bpm/i));
+    else expectInvalid(number(/^bpm/i), messages.bpm);
   }
 
   // Track number above the total: the message sits on Track number, rechecked from either field.
   await user.clear(number(/^Track number/));
   await user.type(number(/^Track number/), "15");
   await user.tab();
-  expectInvalid(number(/^Track number/));
+  expectInvalid(number(/^Track number/), messages.trackNumber);
   await user.clear(number(/^Total tracks/));
   await user.type(number(/^Total tracks/), "16");
   await user.tab();
@@ -385,8 +392,8 @@ test("fields are checked on blur and on Save, and a failed Save moves to the fir
   await user.click(saveButton());
   expect(onSave).not.toHaveBeenCalled();
   expect(field(/^title/i)).toHaveFocus();
-  expectInvalid(field(/^title/i));
-  expectInvalid(number(/^bpm/i));
+  expectInvalid(field(/^title/i), messages.title);
+  expectInvalid(number(/^bpm/i), messages.bpm);
 
   // Only an Original year left invalid, behind the closed disclosure: Save reopens and focuses it.
   await user.type(field(/^title/i), "Coca-Cola Mentos");
@@ -400,7 +407,7 @@ test("fields are checked on blur and on Save, and a failed Save moves to the fir
   await user.click(saveButton());
   expect(onSave).not.toHaveBeenCalled();
   expect(number(/^Original year/)).toHaveFocus();
-  expectInvalid(number(/^Original year/));
+  expectInvalid(number(/^Original year/), messages.year);
   const nav = screen.getByRole("navigation", { name: "Sections" });
   expect(within(nav).getByRole("link", { name: /^Release changed$/ })).toHaveAttribute(
     "aria-current",

@@ -3,8 +3,9 @@
  */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, data, RouterProvider } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
+import { returnActionErrorsAsData } from "#app/utils/action-errors-as-data.ts";
 import { TrackDetailsDialog } from "./track-details-dialog";
 
 const { toastMock } = vi.hoisted(() => ({
@@ -260,10 +261,19 @@ test("a failed edit keeps the changes and Retry resends them with the same comme
       },
       {
         path: "/api/metadata/tracks/:trackId/edit",
-        action: async ({ request }) => {
-          submissions.push(await readSubmission(request));
-          return fail ? { error: "Database unavailable" } : { edit: { id: "edit-1" } };
-        },
+        // The edit route fails by throwing `data({ error }, { status })` (validation, the edit
+        // lock, not found); its clientAction turns that into returned data.
+        action: async ({ request }) =>
+          returnActionErrorsAsData(async () => {
+            submissions.push(await readSubmission(request));
+            if (fail) {
+              throw data(
+                { error: "Locked", message: "Ana is currently editing this track" },
+                { status: 409 },
+              );
+            }
+            return { edit: { id: "edit-1" } };
+          }, "Couldn't save"),
       },
     ],
     { initialEntries: ["/"] },
@@ -278,7 +288,8 @@ test("a failed edit keeps the changes and Retry resends them with the same comme
 
   const saveBar = screen.getByTestId("details-save-bar");
   const retry = await within(saveBar).findByRole("button", { name: "Retry" });
-  expect(within(saveBar).getByRole("status")).not.toHaveTextContent(/unsaved/);
+  expect(within(saveBar).getByRole("status")).toHaveTextContent("Couldn't save. Try again.");
+  expect(screen.queryByText(/Application Error/i)).toBeNull();
   expect(screen.getByRole("textbox", { name: /^Label/ })).toHaveValue("New Label");
 
   fail = false;
