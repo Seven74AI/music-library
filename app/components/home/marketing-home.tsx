@@ -3,7 +3,7 @@ import { Button } from "#app/components/ui/button.tsx";
 
 export function MarketingHome() {
   return (
-    <main className="flex flex-col items-center justify-center py-16 text-center">
+    <main className="flex flex-col items-center justify-center py-10 text-center">
       <div className="group grid leading-snug">
         <span className="text-4xl font-light md:text-5xl">7D</span>
         <span className="text-4xl font-bold md:text-5xl">Music</span>

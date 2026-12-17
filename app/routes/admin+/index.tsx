@@ -176,7 +176,7 @@ export default function AdminOverviewRoute({ loaderData }: Route.ComponentProps)
   const { totals, series, health } = loaderData;
 
   return (
-    <div className="container py-8">
+    <div className="container">
       <div>
         <h1 className="heading-page">Admin overview</h1>
         <p className="text-muted-foreground mt-1 text-sm">

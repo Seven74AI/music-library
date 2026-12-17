@@ -97,7 +97,7 @@ export default function DbBackupAdminRoute({ loaderData }: Route.ComponentProps)
     navigation.state !== "idle" && navigation.formData?.get("intent") === "backup-now";
 
   return (
-    <div className="container mx-auto max-w-3xl px-4 py-8">
+    <div className="container mx-auto max-w-3xl px-4">
       <h1 className="heading-page">Database Backups</h1>
       <p className="text-body-md text-muted-foreground mt-2">
         Off-volume SQLite snapshots via <code>litefs export</code> to a dedicated Tigris backup

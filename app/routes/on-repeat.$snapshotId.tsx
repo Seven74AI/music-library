@@ -86,7 +86,7 @@ export default function OnRepeatSnapshotDetailPage({ loaderData }: Route.Compone
   };
 
   return (
-    <div className="py-6">
+    <div>
       <MusicEntityHeader
         label="On-Repeat Snapshot"
         title={snapshot.label}

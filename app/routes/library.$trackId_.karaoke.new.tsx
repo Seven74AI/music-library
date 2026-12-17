@@ -27,7 +27,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export default function NewKaraokeRoute({ loaderData }: Route.ComponentProps) {
   const { track, generationEnabled } = loaderData;
   return (
-    <div className="mx-auto max-w-2xl space-y-4 p-4">
+    <div className="mx-auto max-w-2xl space-y-4 px-4">
       <Link
         to={`/library/${track.id}`}
         className="text-muted-foreground hover:text-foreground ring-ring ring-offset-background inline-flex min-h-11 items-center gap-1 rounded-md text-sm font-medium ring-offset-2 outline-hidden focus-visible:ring-2"

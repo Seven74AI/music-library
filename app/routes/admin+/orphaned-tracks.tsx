@@ -291,7 +291,7 @@ export default function OrphanedTracksRoute({ loaderData }: Route.ComponentProps
   };
 
   return (
-    <div className="container py-8">
+    <div className="container">
       <div>
         <h1 className="heading-page">Admin Orphaned Tracks</h1>
         <p className="text-muted-foreground mt-1 text-sm">

@@ -89,7 +89,7 @@ export default function VerifyRoute({ actionData }: Route.ComponentProps) {
   });
 
   return (
-    <main className="container flex flex-col justify-center pt-20 pb-32">
+    <main className="container flex flex-col justify-center pt-14 pb-26">
       <div className="text-center">{type ? headings[type] : "Invalid Verification Type"}</div>
 
       <Spacer size="xs" />

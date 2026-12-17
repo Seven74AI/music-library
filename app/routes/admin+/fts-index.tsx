@@ -166,7 +166,7 @@ export default function FtsIndexPage({ loaderData }: Route.ComponentProps) {
     fts[entity] === entities[entity] && entities[entity] > 0;
 
   return (
-    <div className="py-8">
+    <div>
       <h1 className="heading-page mb-2">FTS5 Index Management</h1>
       <p className="mb-8 text-sm text-muted-foreground">
         Rebuild FTS5 full-text search indexes when search results are stale or missing.

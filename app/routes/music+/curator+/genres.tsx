@@ -254,7 +254,7 @@ export default function GenresPage() {
   };
 
   return (
-    <div className="container mx-auto max-w-6xl overflow-x-hidden px-4 py-8">
+    <div className="container mx-auto max-w-6xl overflow-x-hidden px-4">
       <div className="mb-8">
         <h1 className="heading-page mb-2">Genre Management</h1>
         <p className="text-muted-foreground">

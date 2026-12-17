@@ -10,7 +10,7 @@ export const meta: Route.MetaFunction = () => [
 
 export default function PrivacyRoute() {
   return (
-    <main className="mx-auto max-w-2xl px-6 py-12">
+    <main className="mx-auto max-w-2xl px-6 py-6">
       <h1 className="heading-page">Privacy Policy</h1>
       <p className="mt-2 text-sm text-muted-foreground">Last updated: October 2026</p>
 

@@ -16,7 +16,7 @@ export function OnboardingHome({ youtubeConnected, isAdmin }: OnboardingHomeProp
   const primaryLabel = youtubeConnected ? "Sync a playlist" : "Connect YouTube";
 
   return (
-    <main className="py-12">
+    <main className="py-6">
       <div className="mx-auto max-w-lg">
         <InstallAppHomePrompt />
         <GotACodeJoin className="mb-10" />

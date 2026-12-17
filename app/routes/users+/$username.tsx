@@ -530,7 +530,7 @@ export default function ProfileRoute() {
   const visibleCount = visibility ? Object.values(visibility).filter(Boolean).length : 0;
 
   return (
-    <div className="py-8">
+    <div>
       {data.mode === "preview" ? (
         <section
           aria-label="Visitor preview"

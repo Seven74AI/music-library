@@ -26,7 +26,7 @@ export default function OnRepeatHistoryPage({ loaderData }: Route.ComponentProps
   const { items, nextCursor } = loaderData;
 
   return (
-    <div className="py-6">
+    <div>
       <div className="mb-8">
         <h1 className="heading-page">On-Repeat Snapshots</h1>
         <p className="mt-2 text-muted-foreground">
