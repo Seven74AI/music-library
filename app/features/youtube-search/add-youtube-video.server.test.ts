@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { YOUTUBE_SERVICE } from "#app/constants/services.ts";
 import { scheduleQueueTick } from "#app/features/audio-archive/worker.server.ts";
+import {
+  downloadExternalImage,
+  findOrCreateCoverImage,
+} from "#app/utils/cover-management.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import {
   YouTubeNetworkError,
@@ -10,7 +14,7 @@ import {
 import { getYouTubeVideoDetails } from "#app/utils/youtube-search.server.ts";
 import { type VideoData } from "#app/utils/youtube-utils.ts";
 import { createUser } from "#tests/db-utils.ts";
-import { consoleError } from "#tests/setup/setup-test-env.ts";
+import { consoleError, consoleWarn } from "#tests/setup/setup-test-env.ts";
 import { addYouTubeVideoToLibrary } from "./add-youtube-video.server.ts";
 import { cacheYouTubeVideos } from "./youtube-video-cache.server.ts";
 
@@ -23,8 +27,18 @@ vi.mock("#app/features/audio-archive/worker.server.ts", () => ({
   scheduleQueueTick: vi.fn(),
 }));
 
+// No network or object storage: the thumbnail "downloads" as its URL's bytes and
+// the cover row is deduped by that content, like the real helper.
+vi.mock("#app/utils/cover-management.server.ts", () => ({
+  cleanupFailedCoverUpload: vi.fn(),
+  downloadExternalImage: vi.fn(),
+  findOrCreateCoverImage: vi.fn(),
+}));
+
 const detailsMock = vi.mocked(getYouTubeVideoDetails);
 const tickMock = vi.mocked(scheduleQueueTick);
+const downloadMock = vi.mocked(downloadExternalImage);
+const coverMock = vi.mocked(findOrCreateCoverImage);
 
 const ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
 /** A fresh 11-char video id: the SQLite cache file outlives a test run. */
@@ -71,6 +85,16 @@ beforeEach(async () => {
   await ensureYouTubeService();
   vi.stubEnv("AUDIO_ARCHIVE_ENABLED", "true");
   detailsMock.mockImplementation(async (id) => video(id));
+  downloadMock.mockImplementation(async (url) => Buffer.from(url));
+  coverMock.mockImplementation(async ({ imageBuffer }) => {
+    const contentHash = imageBuffer.toString("hex");
+    return prisma.coverImage.upsert({
+      where: { contentHash },
+      update: {},
+      create: { contentHash, objectKey: `covers/${contentHash}.jpg` },
+      select: { id: true, objectKey: true },
+    });
+  });
 });
 
 afterEach(() => {
@@ -98,6 +122,10 @@ describe("addYouTubeVideoToLibrary", () => {
       releaseDate: new Date("2020-05-01T00:00:00Z"),
     });
     expect(track!.artist.name).toBe(video(id).artist);
+    // The thumbnail is stored as the new Track's cover through the shared helpers.
+    expect(downloadMock).toHaveBeenCalledExactlyOnceWith(video(id).thumbnailUrl);
+    expect(track!.coverImageId).not.toBeNull();
+    const firstCoverId = track!.coverImageId;
     expect(track!.archiveJob).toMatchObject({ status: "pending", priority: false });
     expect(track!.userTracks).toEqual([
       expect.objectContaining({ userId: alice.id, isActive: true }),
@@ -119,6 +147,8 @@ describe("addYouTubeVideoToLibrary", () => {
     track = catalog[0];
     expect(track!.userTracks.map((ut) => ut.userId).sort()).toEqual([alice.id, bob.id].sort());
     expect(track!.userTracks.every((ut) => ut.isActive)).toBe(true);
+    expect(track!.coverImageId).toBe(firstCoverId);
+    expect(downloadMock).toHaveBeenCalledTimes(1);
     expect(await prisma.archiveJob.count({ where: { trackId: first.trackId } })).toBe(1);
     expect(detailsMock).toHaveBeenCalledTimes(1);
     expect(tickMock).toHaveBeenCalledTimes(1);
@@ -132,13 +162,17 @@ describe("addYouTubeVideoToLibrary", () => {
     expect((await catalogFor(cachedId))[0]!.title).toBe("Cached title");
   });
 
-  test("an existing Track keeps its curator-edited metadata, gets its job ensured and is re-added for a user who removed it", async () => {
+  test("an existing Track keeps its curator-edited metadata and cover, gets its job ensured and is re-added for a user who removed it", async () => {
     const user = await prisma.user.create({ data: createUser() });
     const id = newVideoId();
     const releaseDate = new Date("1999-01-01T00:00:00Z");
+    const curatedCover = await prisma.coverImage.create({
+      data: { contentHash: `curated-${id}`, objectKey: `covers/curated-${id}.jpg` },
+    });
     const track = await prisma.track.create({
       data: {
         title: "Curated title",
+        coverImage: { connect: { id: curatedCover.id } },
         duration: 99,
         releaseDate,
         externalId: id,
@@ -153,10 +187,12 @@ describe("addYouTubeVideoToLibrary", () => {
     const result = await addYouTubeVideoToLibrary({ userId: user.id, videoId: id });
     expect(result).toEqual({ status: "added", trackId: track.id, created: false });
     expect(detailsMock).not.toHaveBeenCalled();
+    expect(downloadMock).not.toHaveBeenCalled();
 
     const [after] = await catalogFor(id);
     expect(after).toMatchObject({
       title: "Curated title",
+      coverImageId: curatedCover.id,
       artistId: track.artistId,
       duration: 99,
       releaseDate,
@@ -226,6 +262,34 @@ describe("addYouTubeVideoToLibrary", () => {
     expect(catalog).toHaveLength(1);
     expect(catalog[0]!.userTracks).toHaveLength(users.length);
     expect(await prisma.archiveJob.count({ where: { trackId: catalog[0]!.id } })).toBe(1);
+  });
+
+  test("a thumbnail that cannot be stored leaves the new Track without a cover but still added", async () => {
+    const user = await prisma.user.create({ data: createUser() });
+
+    // Download gives nothing (bad status, not an image, too large...).
+    const unreachable = newVideoId();
+    downloadMock.mockResolvedValueOnce(null);
+    const first = await addYouTubeVideoToLibrary({ userId: user.id, videoId: unreachable });
+    expect(first).toMatchObject({ status: "added", created: true });
+    expect(coverMock).not.toHaveBeenCalled();
+
+    // Storing the cover throws (sharp or object storage down).
+    const broken = newVideoId();
+    consoleWarn.mockImplementation(() => {});
+    coverMock.mockRejectedValueOnce(new Error("storage down"));
+    const second = await addYouTubeVideoToLibrary({ userId: user.id, videoId: broken });
+    expect(second).toMatchObject({ status: "added", created: true });
+    expect(consoleWarn).toHaveBeenCalled();
+
+    for (const id of [unreachable, broken]) {
+      const [track] = await catalogFor(id);
+      expect(track!.coverImageId).toBeNull();
+      expect(track!.archiveJob).toMatchObject({ status: "pending" });
+      expect(track!.userTracks).toEqual([
+        expect.objectContaining({ userId: user.id, isActive: true }),
+      ]);
+    }
   });
 
   test("refusals and YouTube failures write nothing and are not cached", async () => {
