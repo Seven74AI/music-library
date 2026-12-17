@@ -597,6 +597,29 @@ test("closing during an upload with unsaved changes asks to stop the upload firs
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
+test("the skeleton and the curator editor are the phone sheet; the listener panel stays the centred dialog", () => {
+  fetcherState = "loading";
+  const { unmount } = renderDialog(true);
+  expect(screen.getByRole("dialog").classList.contains("track-editor-sheet")).toBe(true);
+  expect(screen.getByTestId("track-editor-handle")).toBeDefined();
+  unmount();
+
+  fetcherState = "idle";
+  fetcherData = curatorPayload("track-1", "Test Song", "Test Artist");
+  const curator = renderDialog(true);
+  expect(screen.getByRole("dialog").classList.contains("track-editor-sheet")).toBe(true);
+  curator.unmount();
+
+  fetcherData = { ...curatorPayload("track-1", "Test Song", "Test Artist"), isCurator: false };
+  renderDialog(true);
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.classList.contains("track-editor-sheet")).toBe(false);
+  expect(screen.queryByTestId("track-editor-handle")).toBeNull();
+  expect(
+    screen.getByTestId("track-details-overlay").classList.contains("track-editor-backdrop"),
+  ).toBe(false);
+});
+
 test("listeners never see a Video tab", () => {
   fetcherData = { ...curatorPayload("track-1", "Test Song", "Test Artist"), isCurator: false };
   renderDialog(true, { initialTab: "video" });
@@ -717,6 +740,9 @@ test("offline: shows the row's artist, album and duration without loading", () =
     expect(within(dialog).getByText("Album: Offline Album")).toBeDefined();
     expect(within(dialog).getByText("Duration: 4:05")).toBeDefined();
     expect(within(dialog).queryByRole("tab")).toBeNull();
+    // The offline fallback stays the centred dialog, not the phone sheet.
+    expect(dialog.classList.contains("track-editor-sheet")).toBe(false);
+    expect(screen.queryByTestId("track-editor-handle")).toBeNull();
   } finally {
     onLine.mockRestore();
   }

@@ -36,7 +36,7 @@ import { LockBanner } from "./lock-banner";
 import { useLock } from "#app/hooks/use-lock";
 import { useOnlineStatus } from "#app/hooks/use-online-status.ts";
 import { useSheetSwipeDown } from "#app/hooks/use-sheet-swipe-down";
-import { useIsMobile } from "#app/utils/use-mobile";
+import { useIsSheetViewport } from "#app/utils/use-mobile";
 import { broadcastCuratorMessage, listenToCuratorSync } from "#app/features/curator/sync.client";
 import {
   clearSessionState,
@@ -216,21 +216,6 @@ export function TrackDetailsDialog({
     return requestClose();
   };
 
-  // Phones (< 768 px): the dialog is a bottom sheet (shape by CSS). Swipe down on the handle or
-  // header, and back, close it through handleOpenChange, so unsaved changes still ask first.
-  const isPhone = useIsMobile();
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const { gestureProps } = useSheetSwipeDown(sheetRef, () => handleOpenChange(false));
-  const sheetGestureProps = isPhone ? gestureProps : {};
-  // Not while a prompt is open: a back press the prompt refused re-registers after Keep editing.
-  useBackToClose(isPhone && open && !confirmClose && !confirmStopUpload, (next) => {
-    handleOpenChange(next);
-  });
-  // While a prompt shows, back answers it like its safe button (Keep editing / Keep uploading),
-  // instead of leaving the page under it.
-  useBackToClose(isPhone && open && confirmClose, setConfirmClose);
-  useBackToClose(isPhone && open && confirmStopUpload, setConfirmStopUpload);
-  const keyboardInset = useKeyboardInset(open && isPhone);
   // Once the form scrolls the phone header shrinks to the title and Close.
   const [compactHeader, setCompactHeader] = useState(false);
   const handleContentScroll = (event: UIEvent<HTMLDivElement>) => {
@@ -260,6 +245,26 @@ export function TrackDetailsDialog({
   const showFallback = loadFailed && fallbackTrack != null;
   // The curator editor pins its header, tabs and save bar; only the tab content scrolls.
   const showEditor = !showFallback && !isLoading && !isStale && track != null && isCurator;
+
+  // Phones (< 48rem, the same query as the sheet CSS): the editor is a bottom sheet. Swipe down on
+  // the handle or header, and back, close it through handleOpenChange, so unsaved changes still ask
+  // first. The read-only listener panel and the offline fallback stay the centred dialog.
+  const isSheetViewport = useIsSheetViewport();
+  const showLoading = isLoading || (isStale && !loadFailed);
+  const asSheet = !(showFallback || (!showLoading && track != null && !isCurator));
+  const isPhone = isSheetViewport && asSheet;
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const { gestureProps } = useSheetSwipeDown(sheetRef, () => handleOpenChange(false));
+  const sheetGestureProps = isPhone ? gestureProps : {};
+  // Not while a prompt is open: a back press the prompt refused re-registers after Keep editing.
+  useBackToClose(isPhone && open && !confirmClose && !confirmStopUpload, (next) => {
+    handleOpenChange(next);
+  });
+  // While a prompt shows, back answers it like its safe button (Keep editing / Keep uploading),
+  // instead of leaving the page under it.
+  useBackToClose(isPhone && open && confirmClose, setConfirmClose);
+  useBackToClose(isPhone && open && confirmStopUpload, setConfirmStopUpload);
+  const keyboardInset = useKeyboardInset(open && isPhone);
 
   // Lock integration - only acquire if curator
   const {
@@ -535,9 +540,9 @@ export function TrackDetailsDialog({
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent
           ref={sheetRef}
-          overlayClassName="z-[80] track-editor-backdrop max-md:bg-black/35"
+          overlayClassName={cn("z-[80]", asSheet && "track-editor-backdrop max-md:bg-black/35")}
           overlayTestId="track-details-overlay"
-          closeClassName={editorClose}
+          closeClassName={asSheet ? editorClose : undefined}
           onScrollCapture={handleContentScroll}
           style={
             keyboardInset > 0
@@ -548,25 +553,28 @@ export function TrackDetailsDialog({
             showEditor
               ? "z-[80] flex max-h-[90vh] w-[calc(100%-2rem)] max-w-[760px] flex-col overflow-hidden"
               : "z-[80] max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto",
-            editorSheet,
-            // The read-only panel and the offline fallback are as tall as their content.
-            showEditor || !(showFallback || track)
-              ? "max-md:top-6 max-md:flex max-md:max-h-none max-md:flex-col max-md:overflow-hidden"
-              : "max-md:top-auto max-md:max-h-[calc(100dvh-24px)]",
+            // The read-only listener panel and the offline fallback stay the centred dialog.
+            asSheet && editorSheet,
+            asSheet &&
+              "max-md:top-6 max-md:flex max-md:max-h-none max-md:flex-col max-md:overflow-hidden",
           )}
         >
-          {/* Decorative: Close, Escape, the backdrop and back are the alternatives to swiping. */}
-          <div
-            aria-hidden
-            data-testid="track-editor-handle"
-            className="-mb-2 flex h-6 shrink-0 touch-none items-center justify-center md:hidden"
-            {...sheetGestureProps}
-          >
-            <span className="h-1 w-10 rounded-full bg-muted-foreground/40" />
-          </div>
+          {asSheet ? (
+            <>
+              {/* Decorative: Close, Escape, the backdrop and back are the alternatives to swiping. */}
+              <div
+                aria-hidden
+                data-testid="track-editor-handle"
+                className="-mb-2 flex h-6 shrink-0 touch-none items-center justify-center md:hidden"
+                {...sheetGestureProps}
+              >
+                <span className="h-1 w-10 rounded-full bg-muted-foreground/40" />
+              </div>
+            </>
+          ) : null}
           {showFallback ? (
             <FallbackTrackInfo track={fallbackTrack} />
-          ) : isLoading || (isStale && !loadFailed) ? (
+          ) : showLoading ? (
             <TrackEditorSkeleton />
           ) : !track ? (
             <>
