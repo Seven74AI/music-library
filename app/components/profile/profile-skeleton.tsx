@@ -67,13 +67,7 @@ function RailBlock() {
  */
 export function ProfileSkeleton() {
   return (
-    <div
-      className="py-8"
-      role="status"
-      aria-busy="true"
-      aria-label="Loading profile"
-      data-profile-skeleton
-    >
+    <div role="status" aria-busy="true" aria-label="Loading profile" data-profile-skeleton>
       <span className="sr-only">Loading profile</span>
       <div aria-hidden="true">
         <div className="mb-8 flex flex-col items-center gap-4 text-center md:flex-row md:items-end md:gap-6 md:text-left">

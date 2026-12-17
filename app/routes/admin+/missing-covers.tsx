@@ -188,7 +188,7 @@ export default function MissingCoversRoute({ loaderData, actionData }: Route.Com
     actionData && "error" in actionData && actionData.error ? actionData.error : null;
 
   return (
-    <div className="container py-8">
+    <div className="container">
       <div className="flex flex-wrap items-end justify-between gap-4 mb-4">
         <div>
           <h1 className="heading-page">Admin Cover Management</h1>

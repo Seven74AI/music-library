@@ -458,7 +458,7 @@ export default function LibraryIndexRoute({
   // Show loading skeleton while data is being processed
   if (offline) {
     return (
-      <div className="py-8">
+      <div>
         <div className="mb-6">
           <h1 className="heading-page">Music Library</h1>
           <p className="text-muted-foreground mt-2">Showing downloaded tracks available offline.</p>
@@ -482,7 +482,7 @@ export default function LibraryIndexRoute({
   }
 
   return (
-    <div className="py-8">
+    <div>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
           <h1 className="heading-page">Music Library</h1>

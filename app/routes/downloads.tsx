@@ -114,7 +114,7 @@ export default function DownloadsRoute({
   }
 
   return (
-    <main className="py-8">
+    <main>
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="heading-page">Downloads</h1>

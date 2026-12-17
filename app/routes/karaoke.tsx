@@ -298,7 +298,7 @@ export default function KaraokePage({ loaderData }: Route.ComponentProps) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl p-4">
+    <div className="mx-auto w-full max-w-3xl px-4">
       <h1 className="heading-page mb-4">Karaoke</h1>
       {hasAnyKaraoke ? (
         <div className="mb-4 space-y-3">

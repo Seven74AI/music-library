@@ -11,7 +11,7 @@ export function OfflineRouteBlocker({ children }: OfflineRouteBlockerProps) {
   if (isOnline) return children;
 
   return (
-    <main className="py-12">
+    <main className="py-6">
       <OfflineUnavailableView />
     </main>
   );

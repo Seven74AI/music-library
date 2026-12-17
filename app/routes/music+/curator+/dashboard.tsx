@@ -69,7 +69,7 @@ export default function CuratorDashboard({ loaderData }: Route.ComponentProps) {
   }, [searchParams, setSearchParams]);
 
   return (
-    <div className="container mx-auto max-w-6xl overflow-x-hidden px-4 py-8">
+    <div className="container mx-auto max-w-6xl overflow-x-hidden px-4">
       <div className="mb-6">
         <h1 className="heading-page">Curator dashboard</h1>
         <p className="text-muted-foreground">

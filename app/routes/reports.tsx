@@ -35,7 +35,7 @@ export default function ReportsPage() {
   const { items, page, totalPages } = useLoaderData<typeof loader>();
 
   return (
-    <div className="container mx-auto max-w-3xl px-4 py-8">
+    <div className="container mx-auto max-w-3xl px-4">
       <div className="mb-6">
         <h1 className="heading-page">My reports</h1>
         <p className="text-muted-foreground">

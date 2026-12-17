@@ -101,7 +101,7 @@ export default function AdminUsersRoute({ loaderData }: Route.ComponentProps) {
   const [searchParams] = useSearchParams();
 
   return (
-    <div className="container py-8">
+    <div className="container">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="heading-page">Users</h1>

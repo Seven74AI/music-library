@@ -40,7 +40,7 @@ export function ListeningHome({
   youtubeData,
 }: ListeningHomeProps) {
   return (
-    <main className="py-8">
+    <main>
       <InstallAppHomePrompt />
       {showArchivingBanner ? (
         <ArchivingBanner

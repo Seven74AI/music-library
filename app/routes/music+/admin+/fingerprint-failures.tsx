@@ -253,7 +253,7 @@ export default function FingerprintFailuresRoute({ loaderData }: Route.Component
   } = loaderData;
 
   return (
-    <div className="container py-8">
+    <div className="container">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="heading-page">Fingerprint failures</h1>

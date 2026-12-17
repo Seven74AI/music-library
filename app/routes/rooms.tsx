@@ -25,7 +25,7 @@ export default function RoomsLayout() {
   }
 
   return (
-    <main className="container py-8 pb-24">
+    <main className="container pb-18">
       <Outlet />
     </main>
   );

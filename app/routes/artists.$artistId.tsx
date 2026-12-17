@@ -166,7 +166,7 @@ export default function ArtistRoute({ loaderData }: Route.ComponentProps) {
 
   return (
     <OfflineRouteBlocker>
-      <div className="py-8">
+      <div>
         <Breadcrumbs />
 
         <MusicEntityHeader
