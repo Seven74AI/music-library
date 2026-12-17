@@ -450,4 +450,58 @@ describe("GET /api/metadata/tracks/:trackId/history", () => {
     expect(title.videoChange).toBeNull();
     expect(title.changes).toEqual({ title: { from: "Old", to: "New" } });
   });
+
+  test("a cover change carries coverChange and has no metadata diff", async () => {
+    const state = {
+      title: "New",
+      artistId: "artist-1",
+      albumId: null,
+      genre: null,
+      genres: [],
+      year: null,
+      trackNumber: null,
+      albumArtist: null,
+      bpm: null,
+      label: null,
+      isrc: null,
+      releaseDate: null,
+      originalDate: null,
+      originalYear: null,
+      totalTracks: null,
+      totalDiscs: null,
+      lyrics: null,
+    };
+    const user = { id: "user-1", username: "curator", name: "Curator" };
+    const coverEdit = {
+      ...state,
+      id: "edit-cover",
+      editedAt: new Date("2021-03-01"),
+      comment: "Uploaded image",
+      videoChange: null,
+      coverChange: "replaced",
+      coverImageId: "cover-1",
+      user,
+    };
+    const titleEdit = {
+      ...state,
+      title: "Old",
+      id: "edit-title",
+      editedAt: new Date("2021-02-01"),
+      comment: "Fix title",
+      videoChange: null,
+      coverChange: null,
+      coverImageId: null,
+      user,
+    };
+    vi.mocked(prisma.track.findUnique)
+      .mockResolvedValueOnce({ id: "track-1" } as never)
+      .mockResolvedValueOnce(state as never);
+    vi.mocked(prisma.trackEdit.findMany).mockResolvedValue([coverEdit, titleEdit] as never);
+
+    const response: any = await loader(makeRequest({ trackId: "track-1" }) as never);
+    const [cover, title] = response.data.history;
+    expect(cover).toMatchObject({ coverChange: "replaced", videoChange: null, changes: {} });
+    expect(title.coverChange).toBeNull();
+    expect(title.changes).toEqual({ title: { from: "Old", to: "New" } });
+  });
 });

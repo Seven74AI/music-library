@@ -1,5 +1,6 @@
-import { useFetcher } from "react-router";
-import { useEffect, useRef, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { useFetcher, useRevalidator } from "react-router";
+import { useContext, useEffect, useRef, useState } from "react";
 import { TrackThumbnail } from "#app/components/track-thumbnail";
 import {
   AlertDialog,
@@ -90,7 +91,7 @@ interface TrackDetailsDialogProps {
 }
 
 type MetadataWriteResult = {
-  edit?: { id?: string };
+  edit?: { id?: string; coverChange?: string | null };
   error?: string;
 };
 
@@ -118,6 +119,11 @@ export function TrackDetailsDialog({
   }>();
   const editFetcher = useFetcher<MetadataWriteResult>();
   const restoreFetcher = useFetcher<MetadataWriteResult>();
+  const revalidator = useRevalidator();
+  // Optional: the dialog is also rendered without a QueryClientProvider (tests).
+  const queryClient = useContext(QueryClientContext);
+  // Bumped after a cover row is restored, so the mounted Cover tab reloads its state.
+  const [coverRestoreCount, setCoverRestoreCount] = useState(0);
   const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [showCommentDialog, setShowCommentDialog] = useState(false);
   const [pendingChanges, setPendingChanges] = useState<TrackMetadataChanges | null>(null);
@@ -267,7 +273,21 @@ export function TrackDetailsDialog({
       entityId: trackId,
     });
     detailsFetcher.load(`/resources/track-details?trackId=${encodeURIComponent(trackId)}`);
-  }, [restoreFetcher.state, restoreFetcher.data, trackId, detailsFetcher]);
+    // A cover row's restore changed the cover: refresh what the Cover tab's own change refreshes
+    // (route data, the library rows' react-query cache) and remount the Cover tab.
+    if ((restoreFetcher.data as MetadataWriteResult).edit?.coverChange) {
+      void revalidator.revalidate();
+      void queryClient?.invalidateQueries({ queryKey: ["user-tracks"] });
+      setCoverRestoreCount((count) => count + 1);
+    }
+  }, [
+    restoreFetcher.state,
+    restoreFetcher.data,
+    trackId,
+    detailsFetcher,
+    revalidator,
+    queryClient,
+  ]);
 
   // A cover change in this tab (#849): reload the details so the header thumbnail shows it. The
   // curator broadcast does not reach the tab that sent it (ADR-033), so this is not left to it.
@@ -514,7 +534,7 @@ export function TrackDetailsDialog({
                   >
                     {coverTabVisited ? (
                       <CoverTab
-                        key={trackId}
+                        key={`${trackId}:${coverRestoreCount}`}
                         trackId={trackId}
                         title={track.title}
                         artist={track.artist.name}

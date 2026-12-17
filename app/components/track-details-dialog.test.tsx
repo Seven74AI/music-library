@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import { useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -47,33 +48,45 @@ vi.mock("./track-details-dialog/video-tab", () => ({
 }));
 
 // The Cover tab itself is tested in cover-tab.test.tsx; here only its wiring into the dialog.
-vi.mock("./track-details-dialog/cover-tab", () => ({
-  CoverTab: ({
-    trackId,
-    title,
-    artist,
-    onCoverChanged,
-  }: {
-    trackId: string;
-    title: string;
-    artist: string;
-    onCoverChanged: (trackId: string) => void;
-  }) => (
-    <>
-      <p>
-        Cover tab for {trackId}: {title} by {artist}
-      </p>
-      <button type="button" onClick={() => onCoverChanged(trackId)}>
-        Fake cover change
-      </button>
-      <button type="button" onClick={() => onCoverChanged("other-track")}>
-        Fake stale cover change
-      </button>
-    </>
-  ),
-}));
+const coverTab = vi.hoisted(() => ({ mounts: 0 }));
+vi.mock("./track-details-dialog/cover-tab", async () => {
+  const { useEffect } = await import("react");
+  function CountMount() {
+    useEffect(() => {
+      coverTab.mounts += 1;
+    }, []);
+    return null;
+  }
+  return {
+    CoverTab: ({
+      trackId,
+      title,
+      artist,
+      onCoverChanged,
+    }: {
+      trackId: string;
+      title: string;
+      artist: string;
+      onCoverChanged: (trackId: string) => void;
+    }) => (
+      <>
+        <CountMount />
+        <p>
+          Cover tab for {trackId}: {title} by {artist}
+        </p>
+        <button type="button" onClick={() => onCoverChanged(trackId)}>
+          Fake cover change
+        </button>
+        <button type="button" onClick={() => onCoverChanged("other-track")}>
+          Fake stale cover change
+        </button>
+      </>
+    ),
+  };
+});
 
 const mockLoad = vi.fn();
+const mockRevalidate = vi.fn();
 let fetcherState: "idle" | "loading" = "idle";
 let fetcherData:
   | {
@@ -98,11 +111,14 @@ vi.mock("react-router", async (importOriginal) => {
       load: mockLoad,
       submit: vi.fn(),
     }),
+    useRevalidator: () => ({ state: "idle", revalidate: mockRevalidate }),
   };
 });
 
 beforeEach(() => {
   mockLoad.mockReset();
+  mockRevalidate.mockReset();
+  coverTab.mounts = 0;
   fetcherState = "idle";
   fetcherData = undefined;
 });
@@ -426,6 +442,49 @@ test("a cover change reloads the dialog's details so the header thumbnail shows 
   mockLoad.mockClear();
   await user.click(screen.getByRole("button", { name: "Fake stale cover change" }));
   expect(mockLoad).not.toHaveBeenCalled();
+});
+
+test("restoring a cover row refreshes the library rows and route data and reloads the Cover tab", () => {
+  const queryClient = new QueryClient();
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  const details = curatorPayload("track-1", "Test Song", "Test Artist");
+  fetcherData = details;
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: (
+          <TrackDetailsDialog trackId="track-1" open onOpenChange={vi.fn()} initialTab="cover" />
+        ),
+      },
+    ],
+    { initialEntries: ["/"] },
+  );
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  expect(coverTab.mounts).toBe(1);
+
+  // The mocked fetchers share one payload, so a restore result rides on the details one; a tab
+  // switch re-renders the dialog so its effects see it.
+  const restoreAndRerender = (edit: { id: string; coverChange: string | null }, tab: string) => {
+    fetcherData = { ...details, edit } as never;
+    act(() => screen.getByRole("tab", { name: tab }).focus());
+    fireEvent.mouseDown(screen.getByRole("tab", { name: tab }));
+  };
+
+  restoreAndRerender({ id: "edit-1", coverChange: null }, "History");
+  expect(mockRevalidate).not.toHaveBeenCalled();
+  expect(invalidate).not.toHaveBeenCalled();
+  expect(coverTab.mounts).toBe(1);
+
+  restoreAndRerender({ id: "edit-2", coverChange: "replaced" }, "Cover");
+  expect(mockRevalidate).toHaveBeenCalledTimes(1);
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["user-tracks"] });
+  expect(screen.getByText(/Cover tab for track-1/)).toBeInTheDocument();
+  expect(coverTab.mounts).toBe(2);
 });
 
 const rowTrack = {

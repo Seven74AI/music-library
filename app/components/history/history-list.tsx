@@ -16,6 +16,8 @@ export interface HistoryEntry {
   comment: string | null;
   /** Track editor › Video: this row records a video change, not a metadata edit. */
   videoChange?: "attached" | "replaced" | "removed" | null;
+  /** Track editor › Cover: this row records a cover change; Restore puts the earlier cover back. */
+  coverChange?: "attached" | "replaced" | "removed" | null;
   changes: Record<
     string,
     {
@@ -32,6 +34,30 @@ const VIDEO_CHANGE_LABELS = {
   removed: "Video removed",
 } as const;
 
+const COVER_CHANGE_LABELS = {
+  attached: "Cover attached",
+  replaced: "Cover replaced",
+  removed: "Cover removed",
+} as const;
+
+/** Label of a video or cover row; null for a metadata edit. */
+function changeLabel(entry: HistoryEntry): string | null {
+  if (entry.videoChange) return VIDEO_CHANGE_LABELS[entry.videoChange];
+  if (entry.coverChange) return COVER_CHANGE_LABELS[entry.coverChange];
+  return null;
+}
+
+/**
+ * Video rows have no Restore. A cover row restores only the cover, so even the
+ * newest one has Restore (it undoes that change); a metadata edit's Restore is
+ * hidden on the newest row, where it would be a no-op.
+ */
+function canRestore(entry: HistoryEntry, index: number): boolean {
+  if (entry.videoChange) return false;
+  if (entry.coverChange) return true;
+  return index > 0;
+}
+
 export type HistoryEntityType = "tracks" | "albums" | "artists";
 
 export interface HistoryListProps {
@@ -47,7 +73,8 @@ export interface HistoryListProps {
  *
  * Fetches history on mount (guarding against stale/failed loads via seen-data
  * refs), renders each entry with its field changes, and drives the restore
- * CommentDialog. Restoring the latest entry (index 0) is hidden as a no-op.
+ * CommentDialog. Restoring the latest metadata entry (index 0) is hidden as a
+ * no-op; cover rows can always be restored.
  */
 export function HistoryList({ entityType, entityId, fieldNames, onRestore }: HistoryListProps) {
   const fetcher = useFetcher<{ history: HistoryEntry[] }>();
@@ -132,9 +159,9 @@ export function HistoryList({ entityType, entityId, fieldNames, onRestore }: His
                     {new Date(entry.editedAt).toLocaleString()}
                   </span>
                 </div>
-                {entry.videoChange ? (
+                {changeLabel(entry) ? (
                   <div className="text-sm">
-                    <span className="font-medium">{VIDEO_CHANGE_LABELS[entry.videoChange]}</span>
+                    <span className="font-medium">{changeLabel(entry)}</span>
                     {entry.comment && (
                       <span className="ml-2 text-muted-foreground">{entry.comment}</span>
                     )}
@@ -147,7 +174,7 @@ export function HistoryList({ entityType, entityId, fieldNames, onRestore }: His
                   )
                 )}
               </div>
-              {index > 0 && !entry.videoChange && (
+              {canRestore(entry, index) && (
                 <Button
                   type="button"
                   variant="outline"

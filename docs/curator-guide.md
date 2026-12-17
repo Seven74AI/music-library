@@ -26,7 +26,7 @@ The **Cover** tab shows the track's cover with its format and size, or "No cover
 - **Get cover from YouTube** (only for a track with a YouTube link) downloads the video's thumbnail, or **Choose image** uploads a file (up to 10 MB). With a cover already set this replaces it; a failed attempt leaves the cover as it was. Identical images are stored once and shared.
 - **Remove cover** asks first. The track shows its generated cover again; the stored image is kept, since other tracks or albums may share it.
 
-One cover change runs per track at a time, for every curator. The track's edit lock covers the tab like the other ones. Cover changes are not rows in History, and album covers are not changed here. The dialog header and the library show the new cover at once.
+One cover change runs per track at a time, for every curator. The track's edit lock covers the tab like the other ones. Each attach, replace and remove is a row in History ("Cover attached", "Cover replaced" or "Cover removed", with who and when). **Restore** on a cover row, even the newest one, puts back the cover the track had before that change (or no cover) and adds a new History row; it never changes the title, artist, album, genres or video. It is refused while another cover change for the track is running, or when the track already has that cover. Restoring a metadata row never changes the cover. Album covers are not changed here. The dialog header and the library show the new cover at once.
 
 ## Bulk edit
 
