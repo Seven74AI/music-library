@@ -390,11 +390,11 @@ export function TrackDetailsDialog({
                       size="md"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium" title={track.title}>
+                      <div className="text-sm font-medium break-words" title={track.title}>
                         {track.title}
                       </div>
                       <div
-                        className="truncate text-xs text-muted-foreground"
+                        className="text-xs break-words text-muted-foreground"
                         title={track.artist.name}
                       >
                         {track.artist.name}
@@ -602,10 +602,10 @@ function FallbackTrackInfo({ track }: { track: TrackDetailsFallback }) {
               size="md"
             />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium" title={track.title}>
+              <div className="text-sm font-medium break-words" title={track.title}>
                 {track.title}
               </div>
-              <div className="truncate text-xs text-muted-foreground" title={track.artist.name}>
+              <div className="text-xs break-words text-muted-foreground" title={track.artist.name}>
                 {track.artist.name}
               </div>
             </div>
