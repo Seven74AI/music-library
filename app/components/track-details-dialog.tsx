@@ -12,7 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "#app/components/ui/alert-dialog";
-import { Button } from "#app/components/ui/button";
+import { Button, buttonVariants } from "#app/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -23,12 +23,12 @@ import {
 import { Icon } from "#app/components/ui/icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#app/components/ui/tabs";
 import { formatDuration } from "#app/utils/format-duration";
+import { cn } from "#app/utils/misc";
 import { formatServiceDateAdded } from "#app/utils/service-date.ts";
-import { DetailsForm } from "./track-details-dialog/details-form";
+import { DetailsForm, type DetailsFormActions } from "./track-details-dialog/details-form";
 import { HistoryTab } from "./track-details-dialog/history-tab";
 import { VideoTab } from "./track-details-dialog/video-tab";
 import { CoverTab } from "./track-details-dialog/cover-tab";
-import { CommentDialog } from "./track-details-dialog/comment-dialog";
 import { CuratorNotes } from "./curator-notes";
 import { LockBanner } from "./lock-banner";
 import { useLock } from "#app/hooks/use-lock";
@@ -130,14 +130,23 @@ export function TrackDetailsDialog({
   // Bumped after a cover row is restored, so the mounted Cover tab reloads its state.
   const [coverRestoreCount, setCoverRestoreCount] = useState(0);
   const [activeTab, setActiveTab] = useState<string>(initialTab);
-  const [showCommentDialog, setShowCommentDialog] = useState(false);
-  const [pendingChanges, setPendingChanges] = useState<TrackMetadataChanges | null>(null);
   const [fieldDraft, setFieldDraft] = useState<Record<string, unknown> | null>(initialDraft);
   const [showUndoToast, setShowUndoToast] = useState(false);
   const handledEdit = useRef<unknown>(null);
-  // A finished edit that did not succeed: the save bar offers Retry with the same comment.
+  // A finished edit that did not succeed: the save bar offers Retry with the current note.
   const [saveError, setSaveError] = useState(false);
-  const lastComment = useRef<string | null>(null);
+  // The optional history note on the save bar, sent as the edit's `comment`.
+  const [note, setNote] = useState("");
+  // Closing with unsaved changes asks first; Save changes there closes once the save lands.
+  const formActions = useRef<DetailsFormActions>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [closePromptFields, setClosePromptFields] = useState<string[]>([]);
+  const closeAfterSave = useRef(false);
+  // A Save changes the form refused (invalid field): focus stays on that field, not the trigger.
+  const keepFocusOnClose = useRef(false);
+  // A save landed and its details reload hasn't: the form still compares against the old track,
+  // so its "changes" are the ones just saved ("pending" until the reload starts, then "loading").
+  const reloadAfterSave = useRef<"pending" | "loading" | null>(null);
   const awaitingEdit = useRef(false);
   const editDataAtSubmit = useRef<unknown>(undefined);
   const handledRestore = useRef<unknown>(null);
@@ -166,12 +175,33 @@ export function TrackDetailsDialog({
     if (!videoUploading) setConfirmStopUpload(false);
   }, [videoUploading]);
 
+  /** Closes at once, or asks first when the Details form has unsaved changes. */
+  const requestClose = () => {
+    // The form is read-only until the reload lands: there can be no newer edits to lose.
+    if (reloadAfterSave.current) {
+      onOpenChange(false);
+      return;
+    }
+    const fields = formActions.current?.changedLabels() ?? [];
+    if (fields.length === 0) {
+      onOpenChange(false);
+      return;
+    }
+    setClosePromptFields(fields);
+    setConfirmClose(true);
+  };
+
   const handleOpenChange = (next: boolean) => {
-    if (!next && videoUploading) {
+    if (next) {
+      onOpenChange(true);
+      return;
+    }
+    // "Stop uploading?" comes first; the unsaved-changes check follows Stop upload.
+    if (videoUploading) {
       setConfirmStopUpload(true);
       return;
     }
-    onOpenChange(next);
+    requestClose();
   };
 
   const loadedTrack = detailsFetcher.data?.track;
@@ -213,12 +243,13 @@ export function TrackDetailsDialog({
   useEffect(() => {
     if (seenTrackId.current === trackId) return;
     seenTrackId.current = trackId;
-    setPendingChanges(null);
-    setShowCommentDialog(false);
     setShowUndoToast(false);
     setFieldDraft(null);
     setSaveError(false);
-    lastComment.current = null;
+    setNote("");
+    setConfirmClose(false);
+    closeAfterSave.current = false;
+    reloadAfterSave.current = null;
     awaitingEdit.current = false;
     setVideoTabVisited(false);
     setCoverTabVisited(false);
@@ -255,13 +286,6 @@ export function TrackDetailsDialog({
   }, [detailsFetcher.state, detailsFetcher.data, trackId]);
 
   useEffect(() => {
-    if (detailsFetcher.state === "idle" && detailsFetcher.data) {
-      setShowCommentDialog(false);
-      setPendingChanges(null);
-    }
-  }, [detailsFetcher.state, detailsFetcher.data]);
-
-  useEffect(() => {
     if (editFetcher.state !== "idle" || !editFetcher.data) return;
     if (handledEdit.current === editFetcher.data) return;
     if (!isSuccessfulMetadataWrite(editFetcher.data)) return;
@@ -273,8 +297,24 @@ export function TrackDetailsDialog({
       entityId: trackId,
     });
     setShowUndoToast(true);
+    setNote("");
+    // A load already in flight is superseded by this one: its settling ends the wait.
+    reloadAfterSave.current = detailsFetcher.state === "idle" ? "pending" : "loading";
     detailsFetcher.load(`/resources/track-details?trackId=${encodeURIComponent(trackId)}`);
-  }, [editFetcher.state, editFetcher.data, trackId, detailsFetcher]);
+    // Save changes in the close prompt: the editor closes once the save has landed.
+    if (closeAfterSave.current) {
+      closeAfterSave.current = false;
+      onOpenChange(false);
+    }
+  }, [editFetcher.state, editFetcher.data, trackId, detailsFetcher, onOpenChange]);
+
+  useEffect(() => {
+    if (detailsFetcher.state !== "idle") {
+      if (reloadAfterSave.current === "pending") reloadAfterSave.current = "loading";
+    } else if (reloadAfterSave.current === "loading") {
+      reloadAfterSave.current = null;
+    }
+  }, [detailsFetcher.state]);
 
   // An edit request that settles without a successful write (an error answer, or no answer).
   useEffect(() => {
@@ -285,7 +325,10 @@ export function TrackDetailsDialog({
     if (!awaitingEdit.current) return;
     awaitingEdit.current = false;
     const settled = editFetcher.data;
-    setSaveError(settled === editDataAtSubmit.current || !isSuccessfulMetadataWrite(settled));
+    const failed = settled === editDataAtSubmit.current || !isSuccessfulMetadataWrite(settled);
+    setSaveError(failed);
+    // A failed save keeps the editor open with Retry.
+    if (failed) closeAfterSave.current = false;
   }, [editFetcher.state, editFetcher.data]);
 
   useEffect(() => {
@@ -382,14 +425,10 @@ export function TrackDetailsDialog({
       })
     : null;
 
-  const handleSaveChanges = (changes: TrackMetadataChanges) => {
-    setPendingChanges(changes);
-    setShowCommentDialog(true);
-  };
-
-  const submitEdit = (changes: TrackMetadataChanges, comment: string | null) => {
-    const payload = comment == null ? changes : { ...changes, comment };
-    lastComment.current = comment;
+  // Save and Retry send the current note; an empty note sends no comment.
+  const submitEdit = (changes: TrackMetadataChanges) => {
+    const comment = note.trim();
+    const payload = comment ? { ...changes, comment } : changes;
     editDataAtSubmit.current = editFetcher.data;
     setSaveError(false);
     editFetcher.submit(payload, {
@@ -399,22 +438,32 @@ export function TrackDetailsDialog({
     });
   };
 
-  const handleSubmitWithComment = (comment: string | null) => {
-    if (!pendingChanges) return;
-    submitEdit(pendingChanges, comment);
-    setShowCommentDialog(false);
-    setPendingChanges(null);
-  };
-
-  // Discarding drops the failed save: nothing is left to retry.
+  // Discarding drops the failed save and the note: nothing is left to save.
   const handleDiscardEdits = () => {
     setSaveError(false);
-    lastComment.current = null;
+    setNote("");
   };
 
-  // Retry resends the current changes with the comment already given, without asking again.
-  const handleRetry = (changes: TrackMetadataChanges) => {
-    submitEdit(changes, lastComment.current);
+  const handlePromptSave = () => {
+    // A save already in flight: close once it lands.
+    if (editFetcher.state !== "idle") {
+      closeAfterSave.current = true;
+      return;
+    }
+    if (formActions.current?.save()) {
+      closeAfterSave.current = true;
+      return;
+    }
+    // Refused (an invalid field): show Details so the form can focus that field.
+    keepFocusOnClose.current = true;
+    setActiveTab("details");
+  };
+
+  const handlePromptDiscard = () => {
+    formActions.current?.discard();
+    setFieldDraft(null);
+    clearSessionState?.("dialogs");
+    onOpenChange(false);
   };
 
   const handleRestore = (editId: string, comment: string | null) => {
@@ -552,7 +601,7 @@ export function TrackDetailsDialog({
                     <DetailsForm
                       key={track.id}
                       track={track}
-                      onSave={handleSaveChanges}
+                      onSave={submitEdit}
                       // Read-only until a reload lands, so a save just made can't be sent twice.
                       disabled={isLockedByOther || detailsFetcher.state !== "idle"}
                       saving={editFetcher.state !== "idle"}
@@ -560,8 +609,11 @@ export function TrackDetailsDialog({
                       onDraftChange={setFieldDraft}
                       lockedBy={isLockedByOther ? (lock?.lockedByName ?? "Another curator") : null}
                       saveError={saveError}
-                      onRetry={handleRetry}
+                      onRetry={submitEdit}
                       onDiscard={handleDiscardEdits}
+                      note={note}
+                      onNoteChange={setNote}
+                      actionsRef={formActions}
                     />
                   </TabsContent>
 
@@ -667,7 +719,7 @@ export function TrackDetailsDialog({
               onClick={() => {
                 abortVideoUploadRef.current?.();
                 setVideoUploading(false);
-                onOpenChange(false);
+                requestClose();
               }}
             >
               Stop upload
@@ -676,16 +728,49 @@ export function TrackDetailsDialog({
         </AlertDialogContent>
       </AlertDialog>
 
-      {showCommentDialog && track ? (
-        <CommentDialog
-          open={showCommentDialog}
-          onOpenChange={setShowCommentDialog}
-          onSubmit={handleSubmitWithComment}
-          title="Edit Comment"
-          description="Optionally add a comment explaining why you're making this change."
-          required={false}
-        />
-      ) : null}
+      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
+        <AlertDialogContent
+          className={closePromptSheet}
+          overlayClassName="z-[90]"
+          onCloseAutoFocus={(event) => {
+            if (!keepFocusOnClose.current) return;
+            keepFocusOnClose.current = false;
+            event.preventDefault();
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>Save your changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You changed the {joinFieldNames(closePromptFields)} of “{track?.title ?? ""}”. They
+              aren&apos;t saved yet.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col gap-2 sm:flex-col sm:justify-start sm:space-x-0 md:flex-row-reverse md:justify-start">
+            <AlertDialogAction
+              className={closePromptButton}
+              onClick={handlePromptSave}
+              // Another curator holds the lock: the form can't save.
+              disabled={isLockedByOther}
+            >
+              Save changes
+            </AlertDialogAction>
+            <AlertDialogAction
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                closePromptButton,
+                "border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive",
+              )}
+              onClick={handlePromptDiscard}
+            >
+              Discard changes
+            </AlertDialogAction>
+            {/* Radix focuses Cancel first: Keep editing. */}
+            <AlertDialogCancel className={cn(closePromptButton, "mt-0 sm:mt-0")}>
+              Keep editing
+            </AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {showUndoToast && (
         <UndoToast
@@ -700,6 +785,26 @@ export function TrackDetailsDialog({
       )}
     </>
   );
+}
+
+/**
+ * Below 768 px the close prompt sits at the bottom as a sheet with full-width 48 px buttons;
+ * from 768 px it is the centred alert dialog.
+ */
+const closePromptSheet = cn(
+  "z-[90]",
+  "max-md:top-auto max-md:bottom-0 max-md:left-0 max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-t-[22px] max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[max(1.5rem,env(safe-area-inset-bottom))]",
+  "max-md:data-[state=open]:zoom-in-100 max-md:data-[state=closed]:zoom-out-100 max-md:data-[state=open]:slide-in-from-left-0 max-md:data-[state=closed]:slide-out-to-left-0 max-md:data-[state=open]:slide-in-from-bottom max-md:data-[state=closed]:slide-out-to-bottom",
+);
+const closePromptButton = "h-12 w-full md:h-10 md:w-auto";
+
+/** Changed field labels for the close prompt: "title, year and BPM" (BPM and ISRC stay upper case). */
+function joinFieldNames(labels: string[]) {
+  const names = labels.map((label) =>
+    label === "BPM" || label === "ISRC" ? label : label.toLowerCase(),
+  );
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 function FallbackTrackInfo({ track }: { track: TrackDetailsFallback }) {

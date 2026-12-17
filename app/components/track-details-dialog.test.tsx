@@ -86,6 +86,7 @@ vi.mock("./track-details-dialog/cover-tab", async () => {
 });
 
 const mockLoad = vi.fn();
+const mockSubmit = vi.fn();
 const mockRevalidate = vi.fn();
 let fetcherState: "idle" | "loading" = "idle";
 let fetcherData:
@@ -109,7 +110,7 @@ vi.mock("react-router", async (importOriginal) => {
         return fetcherData;
       },
       load: mockLoad,
-      submit: vi.fn(),
+      submit: mockSubmit,
     }),
     useRevalidator: () => ({ state: "idle", revalidate: mockRevalidate }),
   };
@@ -117,6 +118,7 @@ vi.mock("react-router", async (importOriginal) => {
 
 beforeEach(() => {
   mockLoad.mockReset();
+  mockSubmit.mockReset();
   mockRevalidate.mockReset();
   coverTab.mounts = 0;
   fetcherState = "idle";
@@ -430,6 +432,164 @@ test("curators get a Video tab third; closing during an upload asks first and St
   const again = await screen.findByRole("alertdialog", { name: "Stop uploading?" });
   await user.click(within(again).getByRole("button", { name: "Stop upload" }));
   expect(videoTab.abort).toHaveBeenCalledTimes(1);
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+function renderEditor() {
+  fetcherData = curatorPayload("track-1", "Test Song", "Test Artist");
+  const onOpenChange = vi.fn();
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: <TrackDetailsDialog trackId="track-1" open onOpenChange={onOpenChange} />,
+      },
+    ],
+    { initialEntries: ["/"] },
+  );
+  render(<RouterProvider router={router} />);
+  return { onOpenChange };
+}
+
+test("closing with no unsaved changes closes at once, without asking", async () => {
+  const user = userEvent.setup();
+  const { onOpenChange } = renderEditor();
+
+  await user.keyboard("{Escape}");
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("closing with unsaved changes asks first; Keep editing keeps the edits and the editor", async () => {
+  const user = userEvent.setup();
+  const { onOpenChange } = renderEditor();
+
+  const title = screen.getByRole("textbox", { name: /^Title/ });
+  await user.clear(title);
+  await user.type(title, "New Title");
+  await user.type(screen.getByRole("spinbutton", { name: /^BPM/ }), "120");
+  await user.type(screen.getByRole("textbox", { name: /^Label/ }), "New Label");
+
+  await user.keyboard("{Escape}");
+  const prompt = await screen.findByRole("alertdialog", { name: "Save your changes?" });
+  expect(prompt).toHaveTextContent(
+    "You changed the title, label and BPM of “Test Song”. They aren't saved yet.",
+  );
+  expect(
+    within(prompt)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual(["Save changes", "Discard changes", "Keep editing"]);
+  expect(within(prompt).getByRole("button", { name: "Keep editing" })).toHaveFocus();
+
+  await user.click(within(prompt).getByRole("button", { name: "Keep editing" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: /^Label changed/ })).toHaveValue("New Label");
+  expect(mockSubmit).not.toHaveBeenCalled();
+});
+
+test("Discard changes in the close prompt drops the edits and closes the editor", async () => {
+  const user = userEvent.setup();
+  const { onOpenChange } = renderEditor();
+
+  await user.type(screen.getByRole("textbox", { name: /^Label/ }), "New Label");
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  const prompt = await screen.findByRole("alertdialog", { name: "Save your changes?" });
+  expect(prompt).toHaveTextContent("You changed the label of “Test Song”.");
+
+  await user.click(within(prompt).getByRole("button", { name: "Discard changes" }));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: /^Label/ })).toHaveValue("");
+});
+
+test("Save changes in the close prompt checks the fields like the save bar and stays open when one is invalid", async () => {
+  const user = userEvent.setup();
+  const { onOpenChange } = renderEditor();
+
+  await user.clear(screen.getByRole("textbox", { name: /^Title/ }));
+  await user.keyboard("{Escape}");
+  const prompt = await screen.findByRole("alertdialog", { name: "Save your changes?" });
+  await user.click(within(prompt).getByRole("button", { name: "Save changes" }));
+
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(screen.getByText("Add a title.")).toBeInTheDocument();
+  await vi.waitFor(() => expect(screen.getByRole("textbox", { name: /^Title/ })).toHaveFocus());
+});
+
+test("Save changes in the close prompt sends the edit and does not close before it lands", async () => {
+  const user = userEvent.setup();
+  const { onOpenChange } = renderEditor();
+
+  await user.type(screen.getByRole("textbox", { name: /^Label/ }), "New Label");
+  await user.keyboard("{Escape}");
+  const prompt = await screen.findByRole("alertdialog", { name: "Save your changes?" });
+  await user.click(within(prompt).getByRole("button", { name: "Save changes" }));
+
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+  expect(mockSubmit.mock.calls[0]![0]).toEqual(expect.objectContaining({ label: "New Label" }));
+  expect(mockSubmit.mock.calls[0]![0]).not.toHaveProperty("comment");
+  expect(onOpenChange).not.toHaveBeenCalled();
+  // No second dialog for a history comment.
+  expect(screen.queryByRole("dialog", { name: /comment/i })).toBeNull();
+});
+
+test("Save changes in a prompt opened from another tab shows Details and focuses the invalid field", async () => {
+  const user = userEvent.setup();
+  const { onOpenChange } = renderEditor();
+
+  await user.clear(screen.getByRole("textbox", { name: /^Title/ }));
+  await user.click(screen.getByRole("tab", { name: "History" }));
+  await user.keyboard("{Escape}");
+  const prompt = await screen.findByRole("alertdialog", { name: "Save your changes?" });
+  await user.click(within(prompt).getByRole("button", { name: "Save changes" }));
+
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(screen.getByRole("tab", { name: "Details" })).toHaveAttribute("data-state", "active");
+  await vi.waitFor(() => expect(screen.getByRole("textbox", { name: /^Title/ })).toHaveFocus());
+});
+
+test("a note left when every field is changed back is not sent with a later change", async () => {
+  const user = userEvent.setup();
+  renderEditor();
+
+  const label = screen.getByRole("textbox", { name: /^Label/ });
+  await user.type(label, "New Label");
+  await user.click(screen.getByRole("button", { name: "Add a note" }));
+  await user.type(screen.getByRole("textbox", { name: /Why this change/ }), "Old reason");
+  await user.clear(label);
+  expect(screen.queryByRole("textbox", { name: /Why this change/ })).toBeNull();
+
+  await user.type(label, "Other Label");
+  expect(screen.queryByRole("textbox", { name: /Why this change/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+  expect(mockSubmit.mock.calls[0]![0]).toEqual(expect.objectContaining({ label: "Other Label" }));
+  expect(mockSubmit.mock.calls[0]![0]).not.toHaveProperty("comment");
+});
+
+test("closing during an upload with unsaved changes asks to stop the upload first, then to save", async () => {
+  const user = userEvent.setup();
+  videoTab.abort.mockReset();
+  const { onOpenChange } = renderEditor();
+
+  await user.type(screen.getByRole("textbox", { name: /^Label/ }), "New Label");
+  await user.click(screen.getByRole("tab", { name: "Video" }));
+  await user.click(screen.getByRole("button", { name: "Start fake upload" }));
+
+  await user.keyboard("{Escape}");
+  const stop = await screen.findByRole("alertdialog", { name: "Stop uploading?" });
+  expect(screen.queryByRole("alertdialog", { name: "Save your changes?" })).toBeNull();
+  await user.click(within(stop).getByRole("button", { name: "Stop upload" }));
+  expect(videoTab.abort).toHaveBeenCalledTimes(1);
+
+  const prompt = await screen.findByRole("alertdialog", { name: "Save your changes?" });
+  expect(onOpenChange).not.toHaveBeenCalled();
+  await user.click(within(prompt).getByRole("button", { name: "Discard changes" }));
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
