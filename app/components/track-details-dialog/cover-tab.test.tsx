@@ -110,12 +110,22 @@ class FakeXhr {
   }
 }
 
+const onCoverChanged = vi.fn();
+
 function renderTab(props: { disabled?: boolean } = {}) {
   const router = createMemoryRouter(
     [
       {
         path: "/",
-        element: <CoverTab trackId="t1" title="Midnight City" artist="M83" {...props} />,
+        element: (
+          <CoverTab
+            trackId="t1"
+            title="Midnight City"
+            artist="M83"
+            onCoverChanged={onCoverChanged}
+            {...props}
+          />
+        ),
       },
     ],
     { initialEntries: ["/"] },
@@ -141,6 +151,7 @@ beforeEach(() => {
   FakeXhr.all = [];
   fetchMock.mockClear();
   revalidate.mockClear();
+  onCoverChanged.mockClear();
   vi.mocked(broadcastCuratorMessage).mockClear();
   queryClient = new QueryClient();
   vi.spyOn(queryClient, "invalidateQueries");
@@ -178,7 +189,9 @@ test("no cover: shows the generated cover, and getting it from YouTube attaches 
   expect(screen.getByRole("img")).toHaveAttribute("data-object-key", ATTACHED.coverObjectKey);
   expect(screen.getByRole("heading", { name: "Replace cover" })).toBeInTheDocument();
   expect(lastToast()).toBe("Cover added.");
-  // Reloads the dialog's details (header thumbnail), the library rows and the other tabs.
+  // Tells the dialog (it reloads its details: header thumbnail), reloads the route data, the
+  // library rows and the other tabs.
+  expect(onCoverChanged).toHaveBeenCalledExactlyOnceWith("t1");
   expect(revalidate).toHaveBeenCalledTimes(1);
   expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["user-tracks"] });
   expect(broadcastCuratorMessage).toHaveBeenCalledWith({
@@ -214,6 +227,7 @@ test("YouTube failures show in their row and leave the cover", async () => {
   expect(screen.getByRole("img")).toHaveAttribute("data-object-key", ATTACHED.coverObjectKey);
   expect(toast).not.toHaveBeenCalled();
   expect(revalidate).not.toHaveBeenCalled();
+  expect(onCoverChanged).not.toHaveBeenCalled();
   expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
   expect(broadcastCuratorMessage).not.toHaveBeenCalled();
 });
@@ -254,6 +268,7 @@ test("upload: checked first, shows progress, then replaces the cover", async () 
     ),
   );
   expect(lastToast()).toBe("Cover replaced.");
+  expect(onCoverChanged).toHaveBeenCalledExactlyOnceWith("t1");
   expect(revalidate).toHaveBeenCalledTimes(1);
 
   // A server refusal shows in the upload row.
@@ -301,7 +316,25 @@ test("remove asks first; Cancel removes nothing; confirming shows the generated 
   expect(await screen.findByText("No cover yet.")).toBeInTheDocument();
   expect(screen.getByRole("img")).toHaveAttribute("data-object-key", "generated");
   expect(lastToast()).toBe("Cover removed.");
+  expect(onCoverChanged).toHaveBeenCalledExactlyOnceWith("t1");
   expect(revalidate).toHaveBeenCalledTimes(1);
+});
+
+test("a change that lands after the tab unmounted still tells the dialog and the other tabs", async () => {
+  const user = userEvent.setup();
+  server.state = { ...NONE, ownYoutubeUrl: OWN_YT };
+  const { unmount } = renderTab();
+  await user.click(await screen.findByRole("button", { name: "Get cover from YouTube" }));
+  await waitFor(() => expect(server.posts).toHaveLength(1));
+  unmount();
+  await act(async () => server.posts[0]!.resolve(200, { ok: true, change: "attached" }));
+  await waitFor(() => expect(onCoverChanged).toHaveBeenCalledExactlyOnceWith("t1"));
+  expect(lastToast()).toBe("Cover added.");
+  expect(broadcastCuratorMessage).toHaveBeenCalledWith({
+    type: "ENTITY_UPDATED",
+    entityType: "track",
+    entityId: "t1",
+  });
 });
 
 test("another attach running: everything is disabled and the state is polled until it clears", async () => {

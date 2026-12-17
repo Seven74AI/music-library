@@ -109,6 +109,11 @@ export interface CoverTabProps {
   artist: string;
   /** Someone else holds the curator edit lock: nothing can be changed. */
   disabled?: boolean;
+  /**
+   * A cover was attached, replaced or removed (also after the tab unmounted): the dialog reloads
+   * its details so the header thumbnail shows it.
+   */
+  onCoverChanged?: (trackId: string) => void;
 }
 
 /**
@@ -116,8 +121,17 @@ export interface CoverTabProps {
  * own YouTube video, replaced or removed (the generated cover shows then). Curators and admins
  * only; the routes check it again.
  */
-export function CoverTab({ trackId, title, artist, disabled = false }: CoverTabProps) {
+export function CoverTab({
+  trackId,
+  title,
+  artist,
+  disabled = false,
+  onCoverChanged,
+}: CoverTabProps) {
   const revalidator = useRevalidator();
+  // The latest callback, so a change that lands after a re-render or unmount still reaches it.
+  const onCoverChangedRef = useRef(onCoverChanged);
+  onCoverChangedRef.current = onCoverChanged;
   const queryClient = useQueryClient();
   const [state, setState] = useState<CoverTabState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -164,11 +178,12 @@ export function CoverTab({ trackId, title, artist, disabled = false }: CoverTabP
   const maxBytes = state?.maxBytes ?? 0;
 
   /**
-   * Toast, reload the route data (dialog header), refresh the library rows (react-query caches
-   * them) and tell the other tabs (ADR-033); runs even after unmount.
+   * Toast, reload the dialog's details (header thumbnail) and the route data, refresh the library
+   * rows (react-query caches them) and tell the other tabs (ADR-033); runs even after unmount.
    */
   function announce(change: keyof typeof SUCCESS_TOAST) {
     toast({ description: SUCCESS_TOAST[change] });
+    onCoverChangedRef.current?.(trackId);
     void revalidator.revalidate();
     void queryClient.invalidateQueries({ queryKey: ["user-tracks"] });
     broadcastCuratorMessage({ type: "ENTITY_UPDATED", entityType: "track", entityId: trackId });

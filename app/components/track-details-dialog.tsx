@@ -136,6 +136,10 @@ export function TrackDetailsDialog({
   const [videoUploading, setVideoUploading] = useState(false);
   const [confirmStopUpload, setConfirmStopUpload] = useState(false);
   const abortVideoUploadRef = useRef<(() => void) | null>(null);
+  // The track the dialog shows now: a cover change that lands after the dialog moved to another
+  // track must not load the old track's details into the header.
+  const currentTrackId = useRef(trackId);
+  currentTrackId.current = trackId;
   if (activeTab === "video" && !videoTabVisited) setVideoTabVisited(true);
   // Cover tab: kept mounted once visited too, so a running upload's result is not lost.
   const [coverTabVisited, setCoverTabVisited] = useState(initialTab === "cover");
@@ -264,6 +268,13 @@ export function TrackDetailsDialog({
     });
     detailsFetcher.load(`/resources/track-details?trackId=${encodeURIComponent(trackId)}`);
   }, [restoreFetcher.state, restoreFetcher.data, trackId, detailsFetcher]);
+
+  // A cover change in this tab (#849): reload the details so the header thumbnail shows it. The
+  // curator broadcast does not reach the tab that sent it (ADR-033), so this is not left to it.
+  function handleCoverChanged(changedTrackId: string) {
+    if (changedTrackId !== currentTrackId.current) return;
+    detailsFetcher.load(`/resources/track-details?trackId=${encodeURIComponent(changedTrackId)}`);
+  }
 
   // BroadcastChannel integration
   useEffect(() => {
@@ -505,6 +516,7 @@ export function TrackDetailsDialog({
                         title={track.title}
                         artist={track.artist.name}
                         disabled={isLockedByOther}
+                        onCoverChanged={handleCoverChanged}
                       />
                     ) : null}
                   </TabsContent>
