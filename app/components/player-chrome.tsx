@@ -136,6 +136,7 @@ function PlayerMiniBar({
   onPrevious,
   onNext,
   onTogglePlayPause,
+  onClose,
   onOpenNowPlaying,
   openButtonRef,
 }: PlayerMiniBarProps) {
@@ -206,6 +207,16 @@ function PlayerMiniBar({
             isPlaying={isPlaying}
             onTogglePlayPause={onTogglePlayPause}
           />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onClose}
+            aria-label="Close player"
+            title="Close player"
+            className="h-11 w-11 shrink-0 p-0 text-white hover:bg-white/10 hover:text-white"
+          >
+            <Icon name="x-mark" className="h-4 w-4" aria-hidden="true" />
+          </Button>
         </div>
       </div>
       <div
