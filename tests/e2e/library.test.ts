@@ -295,7 +295,15 @@ test.describe("Music Library", () => {
     test.setTimeout(45_000);
     await page.setViewportSize({ width: 390, height: 844 });
     const user = await loginAsAdmin();
-    const track = await insertNewTrack({ title: "Admin Mobile Editor Track" }, user.id);
+    const longArtist = "An Artist Name Long Enough To Need A Second Line On A Phone Screen";
+    const track = await insertNewTrack(
+      {
+        title:
+          "Admin Mobile Editor Track - Collard Greens (Explicit) (Official Music Video) ft. A Very Long Featured Artist",
+        artist: longArtist,
+      },
+      user.id,
+    );
     await testPrisma.trackAudioFile.create({
       data: {
         trackId: track.id,
@@ -337,6 +345,32 @@ test.describe("Music Library", () => {
     await expect(dialog.getByRole("tab", { name: "Extended" })).toBeVisible();
     await expect(dialog.getByRole("tab", { name: "History" })).toBeVisible();
     await expect(dialog.getByRole("tab", { name: "Notes" })).toBeVisible();
+
+    // Long title and artist wrap onto several lines in full instead of being cut
+    // with an ellipsis, and the header does not overflow the dialog sideways.
+    const heading = dialog.getByRole("heading").first();
+    for (const text of [track.title, longArtist]) {
+      const line = heading.getByText(text, { exact: true });
+      const box = await line.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          height: el.getBoundingClientRect().height,
+          fontSize: parseFloat(style.fontSize),
+          lineHeight: parseFloat(style.lineHeight),
+          textOverflow: style.textOverflow,
+          whiteSpace: style.whiteSpace,
+          overflows: el.scrollWidth > el.clientWidth,
+        };
+      });
+      expect(box.textOverflow).not.toBe("ellipsis");
+      expect(box.whiteSpace).not.toBe("nowrap");
+      expect(box.overflows).toBe(false);
+      // Wrapped lines need real leading, or descenders collide with the next line.
+      expect(box.lineHeight).toBeGreaterThan(box.fontSize);
+      expect(box.height).toBeGreaterThan(box.lineHeight * 1.5);
+    }
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
     await expect(page.getByText("Track Information")).toHaveCount(0);
     await expect(page.getByTestId("player-desktop-bar")).toHaveCount(0);
     await expect(page.getByTestId("player-mini-bar")).toHaveCount(0);
