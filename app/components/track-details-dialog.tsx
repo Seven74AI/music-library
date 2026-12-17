@@ -135,6 +135,11 @@ export function TrackDetailsDialog({
   const [fieldDraft, setFieldDraft] = useState<Record<string, unknown> | null>(initialDraft);
   const [showUndoToast, setShowUndoToast] = useState(false);
   const handledEdit = useRef<unknown>(null);
+  // A finished edit that did not succeed: the save bar offers Retry with the same comment.
+  const [saveError, setSaveError] = useState(false);
+  const lastComment = useRef<string | null>(null);
+  const awaitingEdit = useRef(false);
+  const editDataAtSubmit = useRef<unknown>(undefined);
   const handledRestore = useRef<unknown>(null);
   const requestedTrackId = useRef<string | null>(null);
   const awaitingLoad = useRef(false);
@@ -212,6 +217,9 @@ export function TrackDetailsDialog({
     setShowCommentDialog(false);
     setShowUndoToast(false);
     setFieldDraft(null);
+    setSaveError(false);
+    lastComment.current = null;
+    awaitingEdit.current = false;
     setVideoTabVisited(false);
     setCoverTabVisited(false);
   }, [trackId]);
@@ -267,6 +275,18 @@ export function TrackDetailsDialog({
     setShowUndoToast(true);
     detailsFetcher.load(`/resources/track-details?trackId=${encodeURIComponent(trackId)}`);
   }, [editFetcher.state, editFetcher.data, trackId, detailsFetcher]);
+
+  // An edit request that settles without a successful write (an error answer, or no answer).
+  useEffect(() => {
+    if (editFetcher.state !== "idle") {
+      awaitingEdit.current = true;
+      return;
+    }
+    if (!awaitingEdit.current) return;
+    awaitingEdit.current = false;
+    const settled = editFetcher.data;
+    setSaveError(settled === editDataAtSubmit.current || !isSuccessfulMetadataWrite(settled));
+  }, [editFetcher.state, editFetcher.data]);
 
   useEffect(() => {
     if (restoreFetcher.state !== "idle" || !restoreFetcher.data) return;
@@ -367,19 +387,34 @@ export function TrackDetailsDialog({
     setShowCommentDialog(true);
   };
 
-  const handleSubmitWithComment = (comment: string | null) => {
-    if (!pendingChanges) return;
-
-    const payload = comment == null ? pendingChanges : { ...pendingChanges, comment };
-
+  const submitEdit = (changes: TrackMetadataChanges, comment: string | null) => {
+    const payload = comment == null ? changes : { ...changes, comment };
+    lastComment.current = comment;
+    editDataAtSubmit.current = editFetcher.data;
+    setSaveError(false);
     editFetcher.submit(payload, {
       method: "POST",
       action: `/api/metadata/tracks/${trackId}/edit`,
       encType: "application/json",
     });
+  };
 
+  const handleSubmitWithComment = (comment: string | null) => {
+    if (!pendingChanges) return;
+    submitEdit(pendingChanges, comment);
     setShowCommentDialog(false);
     setPendingChanges(null);
+  };
+
+  // Discarding drops the failed save: nothing is left to retry.
+  const handleDiscardEdits = () => {
+    setSaveError(false);
+    lastComment.current = null;
+  };
+
+  // Retry resends the current changes with the comment already given, without asking again.
+  const handleRetry = (changes: TrackMetadataChanges) => {
+    submitEdit(changes, lastComment.current);
   };
 
   const handleRestore = (editId: string, comment: string | null) => {
@@ -523,6 +558,10 @@ export function TrackDetailsDialog({
                       saving={editFetcher.state !== "idle"}
                       initialDraft={initialDraft}
                       onDraftChange={setFieldDraft}
+                      lockedBy={isLockedByOther ? (lock?.lockedByName ?? "Another curator") : null}
+                      saveError={saveError}
+                      onRetry={handleRetry}
+                      onDiscard={handleDiscardEdits}
                     />
                   </TabsContent>
 

@@ -1,5 +1,6 @@
 import { data } from "react-router";
 import { z } from "zod";
+import { returnActionErrorsAsData } from "#app/utils/action-errors-as-data.ts";
 import { applyEntityEdit } from "#app/utils/apply-entity-edit.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { requireCuratorOrAdmin } from "#app/utils/permissions.server.ts";
@@ -253,6 +254,9 @@ export async function action({ request, params }: Route.ActionArgs) {
   return data({ track, edit });
 }
 
+// The track editor submits with a fetcher: a failed save (validation, the edit lock, not found,
+// a database error) comes back as `{ error }` data so the editor stays mounted with its changes
+// and offers Retry, instead of unmounting into the route error boundary.
 export async function clientAction(args: Route.ClientActionArgs) {
-  return proxyClientActionToServer(args);
+  return returnActionErrorsAsData(() => proxyClientActionToServer(args), "Couldn't save");
 }
