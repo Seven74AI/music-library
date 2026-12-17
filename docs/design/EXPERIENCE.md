@@ -1,9 +1,10 @@
 ---
 name: 7D Music
 status: final
-updated: 2026-12-10
+updated: 2026-12-17
 sources:
   - https://claude.ai/artifact/6yvdDjgeU11ThRM3xUTiAk
+  - https://claude.ai/artifact/HF8upp7Tg9G96DAi7BqjJc
   - ./DESIGN.md
   - ../decisions/013-pwa.md
 ---
@@ -14,7 +15,7 @@ sources:
 
 7D Music is a mobile-first PWA that also runs on desktop. The UI system is shadcn/ui, and the layout and navigation stay as shipped. [`DESIGN.md`](DESIGN.md) is the visual reference; this file covers behaviour, motion and accessibility. Light and dark themes both exist; the user picks one with the theme switch. The target is **WCAG 2.2 AA**.
 
-This spine covers the identity refresh: theme, logo, covers and motion. Screen-level details live here for Track detail and Profile (see [Track detail](#track-detail) and [Profile](#profile)); for every other screen they belong to that feature's ticket.
+This spine covers the identity refresh: theme, logo, covers and motion. Screen-level details live here for Track detail, the Track editor and Profile (see [Track detail](#track-detail), [Track editor](#track-editor) and [Profile](#profile)); for every other screen they belong to that feature's ticket.
 
 ## Information Architecture
 
@@ -174,6 +175,43 @@ The rail is not rendered when it has no sections. Keyboard focus covers the whol
 **File info.** A collapsed disclosure (`<details>`) at the end of the facts, closed by default, holding format, bitrate, sample rate and size for each audio file. Its summary is at least 44 px tall and its chevron rotates with `transform` (no animation under reduced motion). No File info without audio.
 
 **Badges and genre chips** are neutral slate pills, never indigo: indigo means you can act here or this is playing.
+
+## Track editor
+
+How curators edit one track's metadata (today `app/components/track-details-dialog.tsx`). Mockups: [Track edit panel canvas](https://claude.ai/artifact/HF8upp7Tg9G96DAi7BqjJc), direction A (desktop) and the "Direction A on mobile" row. Listeners without the curator role keep today's read-only track info; this section changes only what curators see. Bulk edit, locking ([ADR-032](../decisions/032-concurrent-edit-locking.md)), live sync ([ADR-033](../decisions/033-real-time-curator-sync.md)) and the edit API stay as they are.
+
+**Shape.** Desktop (≥ 768 px): a centred dialog, 760 px wide, at most 90% of the window tall, with the header and tabs at the top, the save bar at the bottom and only the form between them scrolling. Mobile (< 768 px): a bottom sheet at full height minus 24 px, `{rounded.sheet}` corners, the same parts in the same order. It follows the Bottom sheet rules (backdrop, swipe down, Escape, back), except that closing with unsaved changes asks first (below).
+
+**Header.** The track's cover (64 px desktop, 48 px mobile; decorative), the title as the dialog's heading (`heading-card` type, 20–22 px), "{artist} · {album}" under it (plus " · {duration}" on desktop), the Curator pill (desktop only) and Close (×, 44 px). On mobile, once the form scrolls, the header shrinks to the title and Close.
+
+**Tabs.** Four: **Details**, **Video**, **History**, **Notes** (with the note count). Details holds the whole edit form; Video, History and Notes keep today's content and behaviour. They fit at 320 px with no sideways scroll. "Basic" and "Extended" are gone.
+
+**Sections.** Details is one form in four sections, named as on [Track detail](#track-detail):
+
+| Section        | Fields, in order                                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Essentials     | Title (required), Artist (required, autocomplete, can create), Album (autocomplete; clear to remove), Genres (multi, can create) |
+| Release        | Year, Release date, Track `{n}` of `{total}` (two fields on one line), Discs (total), Label; then "+ First released earlier"     |
+| Credits & tags | Album artist, BPM, ISRC                                                                                                          |
+| Lyrics         | Lyrics (plain text, line breaks kept)                                                                                            |
+
+"+ First released earlier (original date)" is a button that reveals Original date and Original year under it; they show already open when either has a value. The mockup's "Disc 1 of 1" needs a disc number, which tracks don't store; until they do, the field is Discs (total) alone. Year and Release date stay independent fields: one never fills the other. Lyrics is a textarea that grows with its text, starts at 8 rows, and has the hint "Karaoke timing is edited in the karaoke editor." Desktop lays fields out in a grid (two or three per row, as in the mockup); mobile puts one field per row except the "of" pairs and Year beside Release date.
+
+**Section navigation.** Desktop: a 168 px list of the four sections on the left of the form. Mobile: a row of chips pinned under the tabs that scrolls sideways. Both are links that scroll the form to the section and move focus to its heading. The item for the section in view is highlighted (brand tint, brand ink), and follows the scroll. An item shows a dot when its section has unsaved changes. It is a `nav` named "Sections"; the highlighted item has `aria-current="true"`.
+
+**Changes.** A field whose value differs from the saved one gets a 7 px indigo dot after its label (visually hidden text "changed") and an indigo-tinted border. Changing a field back to its saved value removes both. The form holds one set of changes for all four sections; switching tabs or scrolling never drops them.
+
+**Save bar.** Always visible at the bottom, above the on-screen keyboard on mobile. With no changes it reads "No changes" and Save is disabled. With changes: a dot, "{n} unsaved change(s)", the changed fields' names after it ("Title, Year"; more than three: the first three and "+{n} more"), **Discard** (desktop only; on mobile it lives in the close prompt) and **Save changes** ("Save" on mobile), primary indigo, 40 px desktop, 44 px mobile. The count is a polite live region. Save sends every changed field in one request. While saving, the button reads "Saving…" and the form is read-only. On success the editor stays open, the dots clear, and today's undo toast appears. [ASSUMPTION: the optional history comment moves from its own dialog to an "Add a note" link on the save bar that opens a one-line field above it, because the stacking rule allows no second dialog over a sheet unless something is being deleted.]
+
+**Validation.** Checked on Save and when a field loses focus, never on each keystroke. Title empty: "Add a title." Artist empty: "Choose an artist." Year and original year outside 1900 to next year: "Use a year between 1900 and {next year}." BPM outside 1–300: "Use a BPM between 1 and 300." Track number above the total: "Track number is higher than the total." Messages are 13 px destructive text directly under the field, linked with `aria-describedby`, and the field has `aria-invalid`. On a failed Save, the form scrolls to the first invalid field and focuses it; its section item shows the dot. A server error keeps the edits and shows "Couldn't save. Try again." in the save bar with Retry.
+
+**Closing with unsaved changes.** Close, Escape, the backdrop, swiping down or back opens a confirmation: heading "Save your changes?", body "You changed the {fields} of “{title}”. They aren't saved yet.", then **Save changes** (primary), **Discard changes** (destructive outline) and **Keep editing**; focus starts on Keep editing. Mobile: a bottom sheet with full-width 48 px buttons; desktop: an alert dialog. With no changes, the editor closes at once. A video upload in progress keeps today's "Stop uploading?" prompt, which comes first.
+
+**Drafts.** Unsaved changes to every field (not only Essentials, as today) are kept by session recovery ([ADR-036](../decisions/036-curator-session-recovery.md)) and restored with the dots showing when the editor reopens on the same track.
+
+**Locked by someone else.** The lock banner sits between the tabs and the form. Every field, the section links excepted, is read-only, and the save bar reads "{name} is editing this track." with no Save.
+
+**Loading and errors.** Loading shows a skeleton of the header, tabs and two sections (no spinner), announced "Loading track". A failed load shows "Couldn't load this track." with Retry inside the editor.
 
 ## Profile
 
