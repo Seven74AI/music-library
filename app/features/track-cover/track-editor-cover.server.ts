@@ -9,13 +9,15 @@ import {
 } from "#app/utils/cover-management.server.ts";
 import { prisma } from "#app/utils/db.server.ts";
 import { findWriteBlockedLock } from "#app/utils/locks.server.ts";
+import { primaryGenreName, snapshotGenreIds } from "#app/utils/track-genres.server.ts";
 
 /**
  * Server side of the track editor's Cover tab (#849): curators upload a cover,
  * get one from the track's own YouTube video, or remove it. Routes gate with
  * `requireCuratorOrAdmin` before calling anything here. The image work reuses
  * the shared cover helpers (sharp re-encode, content-hash dedup, Tigris
- * upload); this module only links the result to `Track.coverImageId`.
+ * upload); this module only links the result to `Track.coverImageId` and
+ * records each change as a History row (#852).
  */
 
 export type CoverChange = "attached" | "replaced" | "removed";
@@ -139,6 +141,59 @@ export async function loadCoverState(trackId: string): Promise<TrackCoverState |
   };
 }
 
+type Db = Pick<typeof prisma, "track" | "trackEdit">;
+
+/**
+ * Write the History row for a cover change. `previousCoverImageId` is the
+ * cover the track had before the change (null: none), so Restore of the row
+ * puts it back. The row snapshots the track's current metadata, so the
+ * metadata diffs of neighbouring rows are unaffected and a metadata Restore
+ * never touches the cover.
+ */
+export async function recordCoverChange(
+  db: Db,
+  trackId: string,
+  userId: string,
+  change: CoverChange,
+  previousCoverImageId: string | null,
+  comment: string | null,
+) {
+  const track = await db.track.findUniqueOrThrow({
+    where: { id: trackId },
+    select: {
+      title: true,
+      artistId: true,
+      albumId: true,
+      genres: { select: { id: true, name: true } },
+      year: true,
+      trackNumber: true,
+      albumArtist: true,
+      bpm: true,
+      label: true,
+      isrc: true,
+      releaseDate: true,
+      originalDate: true,
+      originalYear: true,
+      totalTracks: true,
+      totalDiscs: true,
+      lyrics: true,
+    },
+  });
+  const { genres, ...snapshot } = track;
+  return db.trackEdit.create({
+    data: {
+      trackId,
+      editedBy: userId,
+      comment: comment || null,
+      coverChange: change,
+      coverImageId: previousCoverImageId,
+      ...snapshot,
+      genre: primaryGenreName(genres ?? []),
+      genreIds: snapshotGenreIds(genres),
+    },
+  });
+}
+
 /** True when sharp can read the buffer as an image with real dimensions. */
 async function isReadableImage(buffer: Buffer): Promise<boolean> {
   if (buffer.length === 0) return false;
@@ -149,14 +204,17 @@ async function isReadableImage(buffer: Buffer): Promise<boolean> {
 /**
  * Store `imageBuffer` as a CoverImage (deduplicated by content hash) and link
  * it to the track. `coverImageId` changes only once the image is stored; any
- * failure before that leaves it as it was. The caller holds the cover slot.
+ * failure before that leaves it as it was. The link and its History row are
+ * written in one transaction. The caller holds the cover slot.
  */
-async function storeAndLinkCover(trackId: string, imageBuffer: Buffer) {
-  const before = await prisma.track.findUnique({
-    where: { id: trackId },
-    select: { coverImageId: true },
-  });
-  if (!before) return coverError("not_found", 404, "Track not found");
+async function storeAndLinkCover(
+  trackId: string,
+  userId: string,
+  imageBuffer: Buffer,
+  comment: string,
+) {
+  const exists = await prisma.track.findUnique({ where: { id: trackId }, select: { id: true } });
+  if (!exists) return coverError("not_found", 404, "Track not found");
 
   let coverImage: { id: string; objectKey: string };
   try {
@@ -168,11 +226,21 @@ async function storeAndLinkCover(trackId: string, imageBuffer: Buffer) {
     return coverError("save_failed", 500, "Couldn't save the cover. Try again.");
   }
 
-  const linked = await prisma.track.updateMany({
-    where: { id: trackId },
-    data: { coverImageId: coverImage.id },
+  const change = await prisma.$transaction(async (tx) => {
+    const current = await tx.track.findUnique({
+      where: { id: trackId },
+      select: { coverImageId: true },
+    });
+    if (!current) return null;
+    // Identical bytes dedup to the cover the track already has: nothing changes, so no History
+    // row (its Restore could never apply). The response still reads "replaced".
+    if (current.coverImageId === coverImage.id) return "replaced";
+    await tx.track.update({ where: { id: trackId }, data: { coverImageId: coverImage.id } });
+    const linkChange: CoverChange = current.coverImageId ? "replaced" : "attached";
+    await recordCoverChange(tx, trackId, userId, linkChange, current.coverImageId, comment);
+    return linkChange;
   });
-  if (linked.count === 0) return coverError("not_found", 404, "Track not found");
+  if (!change) return coverError("not_found", 404, "Track not found");
 
   const cover = await prisma.coverImage.findUniqueOrThrow({
     where: { id: coverImage.id },
@@ -180,17 +248,17 @@ async function storeAndLinkCover(trackId: string, imageBuffer: Buffer) {
   });
   return data({
     ok: true as const,
-    change: before.coverImageId ? "replaced" : "attached",
+    change,
     cover,
   } satisfies TrackCoverChangeResult);
 }
 
 /** Link an uploaded file's bytes as the track's cover. The caller holds the cover slot. */
-export async function linkUploadedCover(trackId: string, imageBuffer: Buffer) {
+export async function linkUploadedCover(trackId: string, userId: string, imageBuffer: Buffer) {
   if (!(await isReadableImage(imageBuffer))) {
     return coverError("invalid_image", 400, "That file isn't an image we can read. Try another.");
   }
-  return storeAndLinkCover(trackId, imageBuffer);
+  return storeAndLinkCover(trackId, userId, imageBuffer, "Uploaded image");
 }
 
 /** YouTube video id of a stored `serviceUrl`, or null when it is not a YouTube link. */
@@ -204,7 +272,7 @@ function youtubeVideoId(serviceUrl: string | null | undefined): string | null {
  * Download the thumbnail of the track's own YouTube video and link it as the
  * cover. The caller has run `guardCoverChange`.
  */
-export async function attachOwnYoutubeCover(trackId: string) {
+export async function attachOwnYoutubeCover(trackId: string, userId: string) {
   const track = await prisma.track.findUnique({
     where: { id: trackId },
     select: { serviceUrl: true },
@@ -230,7 +298,7 @@ export async function attachOwnYoutubeCover(trackId: string) {
     if (!thumbnailUrl) return youtubeFailed();
     const buffer = await downloadExternalImage(thumbnailUrl, MAX_COVER_UPLOAD_BYTES);
     if (!buffer || !(await isReadableImage(buffer))) return youtubeFailed();
-    return await storeAndLinkCover(trackId, buffer);
+    return await storeAndLinkCover(trackId, userId, buffer, "From the track's YouTube video");
   } finally {
     endCoverAttach(trackId);
   }
@@ -238,16 +306,23 @@ export async function attachOwnYoutubeCover(trackId: string) {
 
 /**
  * Unlink the track's cover. The CoverImage row and its stored object are kept
- * (other tracks or albums may share them by content hash).
+ * (other tracks or albums may share them by content hash). The unlink and its
+ * History row are written in one transaction.
  */
-export async function removeTrackCover(trackId: string) {
+export async function removeTrackCover(trackId: string, userId: string) {
   if (!beginCoverAttach(trackId)) return coverAttachRunningError();
   try {
-    const removed = await prisma.track.updateMany({
-      where: { id: trackId, coverImageId: { not: null } },
-      data: { coverImageId: null },
+    const removed = await prisma.$transaction(async (tx) => {
+      const current = await tx.track.findUnique({
+        where: { id: trackId },
+        select: { coverImageId: true },
+      });
+      if (!current?.coverImageId) return false;
+      await tx.track.update({ where: { id: trackId }, data: { coverImageId: null } });
+      await recordCoverChange(tx, trackId, userId, "removed", current.coverImageId, null);
+      return true;
     });
-    if (removed.count === 0) return coverError("no_cover", 400, "This track has no cover.");
+    if (!removed) return coverError("no_cover", 400, "This track has no cover.");
     return data({
       ok: true as const,
       change: "removed",

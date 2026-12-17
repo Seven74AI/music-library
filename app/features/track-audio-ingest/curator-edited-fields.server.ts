@@ -88,7 +88,7 @@ export async function getCuratorEditedFields(
         genres: { select: { id: true, name: true } },
       },
     }),
-    db.trackEdit.findMany({ where: { trackId, videoChange: null } }),
+    db.trackEdit.findMany({ where: { trackId, videoChange: null, coverChange: null } }),
   ]);
 
   const fields = new Set<CuratorEditableField>();

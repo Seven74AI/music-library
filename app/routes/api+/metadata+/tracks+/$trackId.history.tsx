@@ -162,6 +162,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       // A video change (track editor › Video) snapshots the metadata as it
       // was, so its `changes` are empty and neighbouring diffs stay correct.
       videoChange: edit.videoChange ?? null,
+      // A cover change (track editor › Cover, #852) likewise has no metadata diff.
+      coverChange: edit.coverChange ?? null,
       changes,
     };
   });

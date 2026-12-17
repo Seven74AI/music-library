@@ -35,6 +35,9 @@ function image(color: string, width = 80, height = 80) {
     .toBuffer();
 }
 
+/** User id behind the cookie `createSessionCookie` made last. */
+let lastSessionUserId = "";
+
 async function createSessionCookie(roles: string[] = ["curator"]) {
   for (const name of roles) {
     await prisma.role.upsert({ where: { name }, update: {}, create: { name, description: name } });
@@ -47,6 +50,7 @@ async function createSessionCookie(roles: string[] = ["curator"]) {
     select: { id: true },
     data: { expirationDate: getSessionExpirationDate(), userId: user.id },
   });
+  lastSessionUserId = user.id;
   const authSession = await authSessionStorage.getSession();
   authSession.set(sessionKey, session.id);
   const parsed = parseString(await authSessionStorage.commitSession(authSession))!;
@@ -82,6 +86,20 @@ async function upload(
 const coverIdOf = async (trackId: string) =>
   (await prisma.track.findUniqueOrThrow({ where: { id: trackId } })).coverImageId;
 
+/** History rows written since the last call for this track (rows can share a millisecond). */
+function historyRows(trackId: string) {
+  const seen = new Set<string>();
+  return async () => {
+    const rows = await prisma.trackEdit.findMany({
+      where: { trackId },
+      select: { id: true, editedBy: true, coverChange: true, coverImageId: true, comment: true },
+    });
+    const fresh = rows.filter((row) => !seen.has(row.id));
+    for (const row of fresh) seen.add(row.id);
+    return fresh.map(({ id: _id, ...row }) => row);
+  };
+}
+
 describe("track editor cover upload", () => {
   test("a listener gets 403 and the cover is unchanged", async () => {
     const cookie = await createSessionCookie([]);
@@ -91,9 +109,11 @@ describe("track editor cover upload", () => {
     expect(await coverIdOf(track.id)).toBeNull();
   });
 
-  test("attaches, reuses the same CoverImage for identical bytes, then replaces", async () => {
+  test("attaches, reuses the same CoverImage for identical bytes, then replaces; each is a History row", async () => {
     const cookie = await createSessionCookie();
+    const userId = lastSessionUserId;
     const track = await createTrack("T");
+    const newRows = historyRows(track.id);
     const red = await image("#dc2626");
 
     const first = await upload(cookie, track.id, { bytes: red });
@@ -103,6 +123,14 @@ describe("track editor cover upload", () => {
     });
     const firstId = await coverIdOf(track.id);
     expect(firstId).not.toBeNull();
+    expect(await newRows()).toEqual([
+      {
+        editedBy: userId,
+        coverChange: "attached",
+        coverImageId: null,
+        comment: "Uploaded image",
+      },
+    ]);
     expect(mocks.uploadFile).toHaveBeenCalledTimes(1);
     expect(mocks.uploadFile.mock.calls[0]![0]).toMatchObject({
       key: first.body.cover.objectKey,
@@ -113,12 +141,15 @@ describe("track editor cover upload", () => {
     expect((await upload(cookie, track.id, { bytes: red })).body.change).toBe("replaced");
     expect(await coverIdOf(track.id)).toBe(firstId);
     expect(mocks.uploadFile).toHaveBeenCalledTimes(1);
+    // The cover did not change, so no History row.
+    expect(await newRows()).toEqual([]);
 
     expect((await upload(cookie, track.id, { bytes: await image("#16a34a") })).body).toMatchObject({
       ok: true,
       change: "replaced",
     });
     expect(await coverIdOf(track.id)).not.toBe(firstId);
+    expect(await newRows()).toMatchObject([{ coverChange: "replaced", coverImageId: firstId }]);
     expect(isCoverAttachRunning(track.id)).toBe(false);
   });
 
@@ -173,6 +204,7 @@ describe("track editor cover upload", () => {
     expect(mocks.uploadFile).not.toHaveBeenCalled();
     expect(isCoverAttachRunning(track.id)).toBe(false);
     expect(await coverIdOf(track.id)).toBeNull();
+    expect(await prisma.trackEdit.count({ where: { trackId: track.id } })).toBe(0);
   });
 
   test("a failed storage upload deletes the new object and leaves the cover as it was", async () => {
@@ -189,5 +221,6 @@ describe("track editor cover upload", () => {
     expect(mocks.deleteFile).toHaveBeenCalledWith(key);
     expect(await prisma.coverImage.count({ where: { objectKey: key } })).toBe(0);
     expect(await coverIdOf(track.id)).toBeNull();
+    expect(await prisma.trackEdit.count({ where: { trackId: track.id } })).toBe(0);
   });
 });

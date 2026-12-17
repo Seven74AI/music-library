@@ -786,6 +786,12 @@ model TrackEdit {
   lyrics      String?
   // "attached" | "replaced" | "removed"; null on metadata edits
   videoChange String?
+  // Track editor › Cover: "attached" | "replaced" | "removed"; null on other rows
+  coverChange String?
+  // CoverImage id the track had before this cover change (null: no cover).
+  // Plain string, no relation: the snapshot outlives the CoverImage row.
+  // Only set on cover rows.
+  coverImageId String?
   
   @@index([trackId, editedAt])
   @@index([editedBy])
