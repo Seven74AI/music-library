@@ -138,7 +138,10 @@ describe("getRecentlyPlayedTracks", () => {
     expect(result.map((item) => item.track.id)).toEqual([alive.id]);
   });
 
-  test(`caps at ${RECENTLY_PLAYED_LIMIT} distinct tracks`, async () => {
+  // Creates RECENTLY_PLAYED_LIMIT + 5 tracks and play events serially (~85 DB
+  // round-trips). Under shard-parallel CI load this exceeds vitest's 5s default
+  // test timeout, so give it explicit headroom.
+  test(`caps at ${RECENTLY_PLAYED_LIMIT} distinct tracks`, { timeout: 15_000 }, async () => {
     const user = await createTestUser();
     const tracks = [];
     for (let i = 0; i < RECENTLY_PLAYED_LIMIT + 5; i++) {
