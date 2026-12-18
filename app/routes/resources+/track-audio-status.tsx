@@ -5,8 +5,9 @@ import { prisma } from "#app/utils/db.server.ts";
 
 /**
  * Whether one track's audio is still processing (gh-804). Loader only: the track page polls it
- * while it shows the processing line, and revalidates its own loader only once this says the
- * audio is no longer processing, so a failed poll never reaches the route ErrorBoundary. An
+ * while it shows the processing line, and Home's "Recently added" row polls it for its
+ * archiving tracks (gh-879). Each revalidates its own loader only once this says the audio is
+ * no longer processing, so a failed poll never reaches the route ErrorBoundary. An
  * unknown track is not processing. Never cached: the archive worker changes the answer.
  */
 export async function loader({ request }: LoaderFunctionArgs) {
