@@ -13,7 +13,7 @@ export function loader() {
 
 export default function LibraryLayout() {
   return (
-    <main className="container flex min-h-[400px] flex-1 px-0 pb-6">
+    <main className="container flex min-h-[400px] flex-1 px-0">
       <div className="w-full">
         <Breadcrumbs />
         <Outlet />

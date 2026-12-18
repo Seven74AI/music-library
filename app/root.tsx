@@ -394,7 +394,7 @@ function ShellLayout() {
       </header>
 
       <div className={`flex flex-1 flex-col ${roomChromeScrollClearance}`} id="main-content">
-        <div className="app-shell container py-6">
+        <div className="app-shell container pb-6">
           <PageVisibilityAttribute />
           <PullToRefreshProvider>
             <RevealProvider>
