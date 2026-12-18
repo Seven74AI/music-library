@@ -752,7 +752,7 @@ export function DetailsForm({
               Release
             </h2>
             <div className="grid grid-cols-2 gap-4 md:grid-cols-6">
-              <div className="col-span-1 md:col-span-2">
+              <div className="col-span-2">
                 <Label htmlFor="details-year">{labelText("Year", isChanged("year"))}</Label>
                 <Input
                   {...textInput("year")}
@@ -764,7 +764,7 @@ export function DetailsForm({
                 />
                 <FieldError id="details-year-error" message={errors.year} />
               </div>
-              <div className="col-span-1 md:col-span-2">
+              <div className="col-span-2">
                 <Label htmlFor="details-releaseDate">
                   {labelText("Release date", isChanged("releaseDate"))}
                 </Label>

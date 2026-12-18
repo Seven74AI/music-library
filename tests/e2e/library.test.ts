@@ -34,6 +34,21 @@ async function expectEditorTabsFit(dialog: import("@playwright/test").Locator) {
   }
 }
 
+/**
+ * Fixed-format editor fields (date, number) fit their grid column on a phone: none scrolls sideways.
+ * Free-text fields may scroll a long value; the section nav scrolls on purpose.
+ */
+async function expectEditorFieldsFit(dialog: import("@playwright/test").Locator) {
+  await expect(dialog.getByLabel(/^Release date/)).toBeVisible();
+  const fields = await dialog.evaluate((root) =>
+    [...root.querySelectorAll<HTMLElement>('form input[type="date"], form input[type="number"]')]
+      .filter((el) => el.getClientRects().length > 0)
+      .map((el) => ({ id: el.id, scrolls: el.scrollWidth > el.clientWidth })),
+  );
+  expect(fields.map((f) => f.id)).toContain("details-releaseDate");
+  expect(fields.filter((f) => f.scrolls).map((f) => f.id)).toEqual([]);
+}
+
 test.describe("Music Library", () => {
   test("can view library page", { tag: "@smoke" }, async ({ page, login }) => {
     await login();
@@ -428,6 +443,7 @@ test.describe("Music Library", () => {
       expect(box.height).toBeGreaterThan(box.lineHeight * 1.5);
     }
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expectEditorFieldsFit(dialog);
 
     await expect(page.getByText("Track Information")).toHaveCount(0);
     await expect(page.getByTestId("player-desktop-bar")).toHaveCount(0);
@@ -587,6 +603,7 @@ test.describe("Music Library", () => {
     }).toPass({ timeout: 5000 });
     await expectEditorTabsFit(dialog);
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expectEditorFieldsFit(dialog);
     expect(await dialog.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
     expect(
       await page
