@@ -622,7 +622,7 @@ export default function LibraryIndexRoute({
                       <div className="hidden md:flex text-xs text-muted-foreground w-12 text-center">
                         Duration
                       </div>
-                      <div className="flex items-center gap-1 w-8">Actions</div>
+                      <div className="flex items-center gap-1 w-8 overflow-hidden">Actions</div>
                     </div>
                   </div>
                 );

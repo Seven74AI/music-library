@@ -7,7 +7,10 @@ export function DesktopNav({ signedIn }: { signedIn: boolean }) {
   if (items.length === 0) return null;
 
   return (
-    <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
+    <nav
+      aria-label="Primary navigation"
+      className="-m-1 hidden min-w-0 items-center gap-1 overflow-x-auto p-1 [scrollbar-width:none] md:flex"
+    >
       {items.map((item) => (
         <NavLink
           key={item.to}
