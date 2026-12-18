@@ -2,14 +2,19 @@
  * @vitest-environment jsdom
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import LibraryIndexRoute from "./library.index.tsx";
 
 vi.mock("#app/components/track-list-item", () => ({
-  TrackListItem: ({ track }: { track: { title: string } }) => <div>{track.title}</div>,
+  TrackListItem: ({ track }: { track: { title: string; audioFiles?: unknown[] } }) => (
+    <div>
+      {track.title}
+      {(track.audioFiles?.length ?? 0) === 0 ? " (archiving)" : ""}
+    </div>
+  ),
 }));
 
 vi.mock("#app/components/bulk-edit-dialog", () => ({
@@ -17,6 +22,7 @@ vi.mock("#app/components/bulk-edit-dialog", () => ({
 }));
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -209,4 +215,91 @@ test("scrolls library tracks with the page and keeps row spacing at the real row
   expect(
     list.querySelector<HTMLElement>("[data-testid='library-virtual-spacer']")?.style.height,
   ).toBe("224px");
+});
+
+test("an archiving row becomes playable once its archive job completes, without Home mounted (gh-879)", async () => {
+  const archiving = libraryUserTrack("track-archives-in-library", "Blue in Green");
+  const archived = {
+    ...archiving,
+    track: {
+      ...archiving.track,
+      audioFiles: [{ id: "af-1", format: "mp3", objectKey: "audio/blue.mp3" }],
+    },
+  };
+  const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const url = String(input);
+    if (url.startsWith("/resources/track-audio-status")) {
+      return Response.json({ audioProcessing: false });
+    }
+    if (url.startsWith("/api/user-tracks")) {
+      return Response.json({
+        userTracks: [archived],
+        pagination: { hasNext: false, nextCursor: null },
+      });
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+  // staleTime: Infinity in renderLibrary stands in for the app's 5-minute snapshot.
+  renderLibrary({ ...baseLoaderData, userTracks: [archiving] });
+  expect(await screen.findByText("Blue in Green (archiving)")).toBeInTheDocument();
+
+  await act(async () => {
+    vi.advanceTimersByTime(15_000);
+  });
+
+  expect(await screen.findByText("Blue in Green")).toBeInTheDocument();
+  expect(screen.queryByText(/\(archiving\)/)).not.toBeInTheDocument();
+  const statusCalls = () =>
+    fetchMock.mock.calls.filter(([url]) => String(url).startsWith("/resources/track-audio-status"));
+  expect(statusCalls()).toHaveLength(1);
+  expect(String(statusCalls()[0]?.[0])).toBe(
+    "/resources/track-audio-status?trackId=track-archives-in-library",
+  );
+
+  // The track now has audio and is settled: no more polling.
+  await act(async () => {
+    vi.advanceTimersByTime(30_000);
+  });
+  expect(statusCalls()).toHaveLength(1);
+});
+
+test("a library track whose job failed refetches the list once and is not polled again", async () => {
+  const failed = libraryUserTrack("track-fails-in-library", "Flamenco Sketches");
+  const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const url = String(input);
+    if (url.startsWith("/resources/track-audio-status")) {
+      return Response.json({ audioProcessing: false });
+    }
+    return Response.json({
+      userTracks: [failed],
+      pagination: { hasNext: false, nextCursor: null },
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+  renderLibrary({ ...baseLoaderData, userTracks: [failed] });
+  await screen.findByText("Flamenco Sketches (archiving)");
+
+  const listCalls = () =>
+    fetchMock.mock.calls.filter(([url]) => String(url).startsWith("/api/user-tracks"));
+  await act(async () => {
+    vi.advanceTimersByTime(15_000);
+  });
+  await waitFor(() => expect(listCalls()).toHaveLength(1));
+
+  await act(async () => {
+    vi.advanceTimersByTime(45_000);
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(listCalls()).toHaveLength(1);
+  expect(
+    fetchMock.mock.calls.filter(([url]) => String(url).startsWith("/resources/track-audio-status")),
+  ).toHaveLength(1);
+  expect(screen.getByText("Flamenco Sketches (archiving)")).toBeInTheDocument();
 });
