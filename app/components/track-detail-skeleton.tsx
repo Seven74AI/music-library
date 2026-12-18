@@ -68,7 +68,7 @@ function FactCards() {
 export function TrackDetailSkeleton() {
   return (
     <div
-      className="container flex min-h-[400px] flex-1 px-0 pb-6"
+      className="container flex min-h-[400px] flex-1 px-0"
       role="status"
       aria-busy="true"
       aria-label="Loading track"
