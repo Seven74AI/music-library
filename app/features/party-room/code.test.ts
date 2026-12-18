@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildRoomJoinPath,
   buildRoomJoinUrl,
+  generateRoomCode,
   isValidRoomCode,
   normalizeRoomCode,
   parseRoomCodeInput,
 } from "./codes.ts";
+import { ROOM_CODE_CHARSET, ROOM_CODE_LENGTH } from "./constants.ts";
 import { canBecomeHost, canReclaimHost, isCurrentHost, splitRoomQueue } from "./index.ts";
 import { type RoomParticipantDto, type RoomQueueItemDto, type RoomSnapshot } from "./types.ts";
 
@@ -79,7 +81,49 @@ describe("room code helpers", () => {
     expect(normalizeRoomCode(" ab3k9q ")).toBe("AB3K9Q");
     expect(isValidRoomCode("AB3K9Q")).toBe(true);
     expect(isValidRoomCode("AB3K9")).toBe(false);
+    expect(isValidRoomCode("AB3K9QZ")).toBe(false);
     expect(isValidRoomCode("AB0K9Q")).toBe(false); // 0 not in charset
+    expect(isValidRoomCode("ABOK9Q")).toBe(false); // O not in charset
+    expect(isValidRoomCode("ABIK9Q")).toBe(false); // I not in charset
+    expect(isValidRoomCode("ab3k9q")).toBe(false); // lowercase
+    expect(isValidRoomCode(null)).toBe(false);
+    expect(isValidRoomCode(undefined)).toBe(false);
+  });
+
+  it("generates codes from the charset at a fixed length", () => {
+    const code = generateRoomCode();
+    expect(code).toHaveLength(ROOM_CODE_LENGTH);
+    for (const char of code) {
+      expect(ROOM_CODE_CHARSET).toContain(char);
+    }
+  });
+
+  it("generates deterministically from a stubbed RNG", () => {
+    const spy = vi.spyOn(crypto, "getRandomValues");
+    let i = 0;
+    const sequence = [0, 0.5, 0.999, 0.25, 0.75, 0.1];
+    const code = generateRoomCode(6, () => sequence[i++]!);
+    const expected = sequence
+      .map((value) => ROOM_CODE_CHARSET[Math.floor(value * ROOM_CODE_CHARSET.length)])
+      .join("");
+    expect(code).toBe(expected);
+    expect(isValidRoomCode(code)).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("draws each character with crypto.getRandomValues", () => {
+    const index = 3;
+    const spy = vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
+      const view = array as Uint32Array;
+      view[0] = index;
+      return array;
+    });
+
+    const code = generateRoomCode();
+    expect(spy).toHaveBeenCalledTimes(ROOM_CODE_LENGTH);
+    expect(code).toBe(ROOM_CODE_CHARSET[index]!.repeat(ROOM_CODE_LENGTH));
+    spy.mockRestore();
   });
 
   it("parses bare codes and join URLs", () => {
