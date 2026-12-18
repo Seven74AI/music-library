@@ -176,7 +176,7 @@
     "@types/glob": "^9.0.0",
     "@types/mime-types": "^3.0.1",
     "@types/morgan": "^1.9.9",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
