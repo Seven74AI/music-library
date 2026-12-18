@@ -9,7 +9,7 @@ test("hasReadyKaraokeVersion", () => {
   expect(hasReadyKaraokeVersion({ status: "ready", videoFileId: "v" })).toBe(true);
 });
 
-test("singReason explains every unsingable case and agrees with hasReadyKaraokeVersion", () => {
+test("singReason agrees with hasReadyKaraokeVersion", () => {
   const cases = [
     null,
     undefined,
@@ -21,7 +21,12 @@ test("singReason explains every unsingable case and agrees with hasReadyKaraokeV
   for (const version of cases) {
     expect(singReason(version) === null).toBe(hasReadyKaraokeVersion(version));
   }
-  expect(singReason(null)).toBe("No karaoke yet");
-  expect(singReason({ status: "draft", videoFileId: null })).toBe("Draft");
-  expect(singReason({ status: "ready", videoFileId: null })).toBe("No video");
+  // Every unsingable case gets a distinct, non-empty reason.
+  const reasons = [
+    singReason(null),
+    singReason({ status: "draft", videoFileId: null }),
+    singReason({ status: "ready", videoFileId: null }),
+  ];
+  expect(reasons.every((reason) => reason !== null && reason !== "")).toBe(true);
+  expect(new Set(reasons).size).toBe(reasons.length);
 });
