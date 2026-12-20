@@ -5,6 +5,11 @@
       "ecosystem": "docker",
       "dependency": "node",
       "reason": "engines.node and CI pin Node 24; the image bump must be coordinated with a Node upgrade"
+    },
+    {
+      "ecosystem": "npm",
+      "dependency": "jsdom",
+      "reason": "jsdom 31.x ships a native window.matchMedia() that flips the md breakpoint in search.ui.test.tsx and deterministically breaks vitest; keep jsdom pinned at 31.0.x"
     }
   ]
 }
