@@ -154,7 +154,7 @@
     "spin-delay": "^2.0.1",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.1.5",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "vite-env-only": "^3.0.3",
     "ws": "^8.23.2",
     "zod": "^4.6.7"
