@@ -208,10 +208,13 @@
   "overrides": {
     "@hono/node-server": ">=1.19.13",
     "cross-spawn": "^7.1.2",
+    "css-select": ">=7.0.0",
+    "domutils": ">=4.1.0",
     "effect": "^3.22.1",
     "glob@<14": "^14.0.6",
     "js-yaml": "^4.3.2",
     "minimatch": "^11.0.9",
+    "node-html-parser": ">=9.0.0",
     "npm-run-all": {
       "cross-spawn": "^6.0.10",
       "minimatch": "^3.1.5"
