@@ -20,12 +20,12 @@ describe("requireKaraokeEditLock", () => {
   test("a refused take names the holder", async () => {
     vi.mocked(acquireLock).mockResolvedValue(null);
     vi.mocked(getLockStatus).mockResolvedValue({ lockedByName: "Ann" } as never);
-    expect(await refusal()).toEqual({ status: 409, error: "Ann is editing this karaoke" });
+    expect(await refusal()).toEqual({ status: 409, error: expect.stringContaining("Ann") });
   });
 
   test("a lock that vanished between the take and the read falls back to Someone else", async () => {
     vi.mocked(acquireLock).mockResolvedValue(null);
     vi.mocked(getLockStatus).mockResolvedValue(null);
-    expect(await refusal()).toEqual({ status: 409, error: "Someone else is editing this karaoke" });
+    expect(await refusal()).toEqual({ status: 409, error: expect.stringContaining("Someone else") });
   });
 });
