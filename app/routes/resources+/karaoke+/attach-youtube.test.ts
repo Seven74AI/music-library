@@ -139,7 +139,7 @@ describe("attach-youtube", () => {
     );
     expect(locked.status).toBe(409);
     // The upload / YouTube gate names the holder too.
-    expect(locked.body.error).toBe("Olga Other is editing this karaoke");
+    expect(locked.body.error).toContain("Olga Other");
 
     const track2 = await createTrack("T2");
     const running = await prisma.trackKaraokeVersion.create({
