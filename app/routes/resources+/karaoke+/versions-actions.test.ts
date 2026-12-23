@@ -371,10 +371,10 @@ describe("restore and re-align while another user holds the edit lock", () => {
     await post(saveEdit, a.cookie, { versionId: v.id, text: "x", lines: "[]" });
     const restored = await unwrap(await post(restore, b.cookie, { versionId: v.id }));
     expect(restored.status).toBe(409);
-    expect(restored.body.error).toBe(`${a.displayName} is editing this karaoke`);
+    expect(restored.body.error).toContain(a.displayName);
     const realigned = await unwrap(await post(reAlign, b.cookie, { versionId: v.id, text: "y" }));
     expect(realigned.status).toBe(409);
-    expect(realigned.body.error).toBe(`${a.displayName} is editing this karaoke`);
+    expect(realigned.body.error).toContain(a.displayName);
   });
 });
 

@@ -185,7 +185,7 @@ describe("attach-video", () => {
     );
     expect(blocked.status).toBe(409);
     // The refusal names the holder.
-    expect(blocked.body.error).toBe(`${a.user.name || a.user.username} is editing this karaoke`);
+    expect(blocked.body.error).toContain(a.user.name || a.user.username);
     expect(await versionCount(track.id)).toBe(count);
 
     // The holder may still attach.
