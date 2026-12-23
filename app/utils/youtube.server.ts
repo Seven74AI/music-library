@@ -1,4 +1,4 @@
-import { google, type youtube_v3 } from "googleapis";
+import { google } from "googleapis";
 import { YOUTUBE_API_VERSION } from "#app/config/youtube";
 import {
   YouTubePlaylistListResponseSchema,
@@ -47,16 +47,7 @@ const MOCK_YOUTUBE_CHANNEL = {
 } as const;
 
 export class YouTubeService {
-  private youtube: youtube_v3.Youtube;
   public readonly name = "youtube";
-
-  constructor(apiKey?: string) {
-    // API key is optional - some operations use OAuth instead
-    this.youtube = google.youtube({
-      version: YOUTUBE_API_VERSION,
-      auth: apiKey,
-    });
-  }
 
   /**
    * Get YouTube user info
@@ -442,10 +433,8 @@ export class YouTubeService {
 }
 
 /**
- * Create a YouTube service instance
- * API key is optional - OAuth operations don't need it
+ * Create a YouTube service instance.
  */
 export function createYouTubeService(): YouTubeService {
-  const apiKey = process.env.YOUTUBE_API_KEY;
-  return new YouTubeService(apiKey);
+  return new YouTubeService();
 }
