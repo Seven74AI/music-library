@@ -161,7 +161,7 @@
   },
   "devDependencies": {
     "@epic-web/config": "^3.2.1",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@react-router/dev": "^8.5.5",
     "@serwist/build": "^9.5.15",
     "@sly-cli/sly": "^2.1.1",
