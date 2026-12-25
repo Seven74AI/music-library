@@ -10,6 +10,11 @@
       "ecosystem": "npm",
       "dependency": "jsdom",
       "reason": "jsdom 31.x ships a native window.matchMedia() that flips the md breakpoint in search.ui.test.tsx and deterministically breaks vitest; keep jsdom pinned at 31.0.x"
+    },
+    {
+      "ecosystem": "npm",
+      "dependency": "radix",
+      "reason": "the radix group (slider 1.7.0, select 2.5.0, dropdown-menu 2.3.0, popover 1.4.0, tooltip 1.5.0, …) deterministically breaks 2 audio-player tests on vitest shard 3: 'hiding and showing the player keeps the same audio element and its position' (audioEl.currentTime 0 vs 40) and 'full player' (seek aria-valuetext '0:00' vs '1:04 of 2:48'); keep the radix group pinned until the remount regression is resolved"
     }
   ]
 }
