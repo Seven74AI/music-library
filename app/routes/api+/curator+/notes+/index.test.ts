@@ -58,29 +58,18 @@ describe("GET /api/curator/notes", () => {
     await expect(loader({ request, params: {}, context: {} } as never)).rejects.toThrow();
   });
 
-  test("validates required parameters", async () => {
-    const request = makeRequest("http://localhost/api/curator/notes");
+  test.each([
+    ["missing entityType/entityId", ""],
+    ["invalid entityType", "?entityType=invalid&entityId=track-1"],
+  ])("rejects an invalid query (%s)", async (_label, query) => {
+    const request = makeRequest(`http://localhost/api/curator/notes${query}`);
 
     try {
       await loader({ request, params: {}, context: {} } as never);
       expect.unreachable("should have thrown");
     } catch (e: any) {
       expect(e.init.status).toBe(400);
-      expect(e.data.error).toBeTypeOf("string");
-    }
-  });
-
-  test("validates entityType", async () => {
-    const request = makeRequest(
-      "http://localhost/api/curator/notes?entityType=invalid&entityId=track-1",
-    );
-
-    try {
-      await loader({ request, params: {}, context: {} } as never);
-      expect.unreachable("should have thrown");
-    } catch (e: any) {
-      expect(e.init.status).toBe(400);
-      expect(e.data.message).toContain("entityType must be");
+      expect(e.data.error).toBe("Validation failed");
     }
   });
 
@@ -191,50 +180,19 @@ describe("POST /api/curator/notes", () => {
     await expect(action({ request, params: {}, context: {} } as never)).rejects.toThrow();
   });
 
-  test("validates required fields", async () => {
-    const request = makeRequest("http://localhost/api/curator/notes", "POST", {
-      entityType: "track",
-    });
+  test.each([
+    ["missing required fields", { entityType: "track" }],
+    ["blank content", { entityType: "track", entityId: "track-1", content: "   " }],
+    ["oversized content", { entityType: "track", entityId: "track-1", content: "a".repeat(5001) }],
+  ])("rejects invalid content (%s)", async (_label, body) => {
+    const request = makeRequest("http://localhost/api/curator/notes", "POST", body);
 
     try {
       await action({ request, params: {}, context: {} } as never);
       expect.unreachable("should have thrown");
     } catch (e: any) {
       expect(e.init.status).toBe(400);
-      expect(e.data.error).toBeTypeOf("string");
-    }
-  });
-
-  test("validates content not empty", async () => {
-    const request = makeRequest("http://localhost/api/curator/notes", "POST", {
-      entityType: "track",
-      entityId: "track-1",
-      content: "   ",
-    });
-
-    try {
-      await action({ request, params: {}, context: {} } as never);
-      expect.unreachable("should have thrown");
-    } catch (e: any) {
-      expect(e.init.status).toBe(400);
-      expect(e.data.message).toContain("cannot be empty");
-    }
-  });
-
-  test("validates content length", async () => {
-    const longContent = "a".repeat(5001);
-    const request = makeRequest("http://localhost/api/curator/notes", "POST", {
-      entityType: "track",
-      entityId: "track-1",
-      content: longContent,
-    });
-
-    try {
-      await action({ request, params: {}, context: {} } as never);
-      expect.unreachable("should have thrown");
-    } catch (e: any) {
-      expect(e.init.status).toBe(400);
-      expect(e.data.message).toContain("cannot exceed 5000 characters");
+      expect(e.data.error).toBe("Validation failed");
     }
   });
 
@@ -252,7 +210,7 @@ describe("POST /api/curator/notes", () => {
       expect.unreachable("should have thrown");
     } catch (e: any) {
       expect(e.init.status).toBe(404);
-      expect(e.data.message).toContain("Track not found");
+      expect(e.data.error).toBe("Not found");
     }
   });
 
@@ -355,7 +313,7 @@ describe("POST /api/curator/notes", () => {
       expect.unreachable("should have thrown");
     } catch (e: any) {
       expect(e.init.status).toBe(400);
-      expect(e.data.message).toContain("must be for the same entity");
+      expect(e.data.error).toBe("Validation failed");
     }
   });
 });
