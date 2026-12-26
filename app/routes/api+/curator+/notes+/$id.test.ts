@@ -64,7 +64,7 @@ describe("PUT /api/curator/notes/:id", () => {
       expect.unreachable("should have thrown");
     } catch (e: any) {
       expect(e.init.status).toBe(404);
-      expect(e.data.message).toContain("Note not found");
+      expect(e.data.error).toBe("Not found");
     }
   });
 
@@ -85,7 +85,7 @@ describe("PUT /api/curator/notes/:id", () => {
       expect.unreachable("should have thrown");
     } catch (e: any) {
       expect(e.init.status).toBe(403);
-      expect(e.data.message).toContain("You can only edit your own notes");
+      expect(e.data.error).toBe("Forbidden");
     }
   });
 
@@ -106,7 +106,7 @@ describe("PUT /api/curator/notes/:id", () => {
       expect.unreachable("should have thrown");
     } catch (e: any) {
       expect(e.init.status).toBe(400);
-      expect(e.data.message).toContain("cannot be empty");
+      expect(e.data.error).toBe("Validation failed");
     }
   });
 
@@ -177,7 +177,7 @@ describe("DELETE /api/curator/notes/:id", () => {
       expect.unreachable("should have thrown");
     } catch (e: any) {
       expect(e.init.status).toBe(404);
-      expect(e.data.message).toContain("Note not found");
+      expect(e.data.error).toBe("Not found");
     }
   });
 
@@ -194,7 +194,7 @@ describe("DELETE /api/curator/notes/:id", () => {
       expect.unreachable("should have thrown");
     } catch (e: any) {
       expect(e.init.status).toBe(403);
-      expect(e.data.message).toContain("You can only delete your own notes");
+      expect(e.data.error).toBe("Forbidden");
     }
   });
 
