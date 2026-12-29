@@ -23,14 +23,14 @@ importers:
   .:
     dependencies:
       '@aws-sdk/client-s3':
-        specifier: ^3.1192.0
-        version: 3.1193.0
+        specifier: ^3.1194.0
+        version: 3.1195.0
       '@aws-sdk/lib-storage':
-        specifier: ^3.1192.0
-        version: 3.1193.0
+        specifier: ^3.1194.0
+        version: 3.1195.0
       '@aws-sdk/s3-request-presigner':
-        specifier: ^3.1192.0
-        version: 3.1193.0
+        specifier: ^3.1194.0
+        version: 3.1195.0
       '@conform-to/react':
         specifier: ^1.21.5
         version: 1.21.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -47,8 +47,8 @@ importers:
         specifier: ^3.2.2
         version: 3.2.2(react@19.3.1)
       '@epic-web/cachified':
-        specifier: ^5.7.4
-        version: 5.7.4
+        specifier: ^5.7.5
+        version: 5.7.5
       '@epic-web/client-hints':
         specifier: ^1.3.5
         version: 1.3.9
@@ -182,8 +182,8 @@ importers:
         specifier: ^5.108.8
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-virtual':
-        specifier: ^3.15.3
-        version: 3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^3.15.4
+        version: 3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tusbar/cache-control':
         specifier: ^3.0.1
         version: 3.0.1
@@ -242,8 +242,8 @@ importers:
         specifier: ^7.1.0
         version: 7.2.0
       glob:
-        specifier: 15.0.8
-        version: 15.0.8
+        specifier: 15.0.9
+        version: 15.0.9
       googleapis:
         specifier: ^190.0.0
         version: 190.0.0(supports-color@5.5.0)
@@ -263,8 +263,8 @@ importers:
         specifier: ^2.0.2
         version: 2.0.2
       lru-cache:
-        specifier: ^11.6.0
-        version: 11.6.0
+        specifier: ^11.6.4
+        version: 11.6.4
       mime-types:
         specifier: ^3.0.1
         version: 3.0.2
@@ -272,8 +272,8 @@ importers:
         specifier: ^1.12.0
         version: 1.12.1(supports-color@5.5.0)
       music-metadata:
-        specifier: ^13.6.0
-        version: 13.6.1
+        specifier: ^13.6.3
+        version: 13.6.4
       openimg:
         specifier: ^1.1.0
         version: 1.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.6(@types/node@26.6.12))
@@ -429,11 +429,11 @@ importers:
         specifier: ^31.0.0
         version: 31.0.0(@noble/hashes@2.2.0)
       lint-staged:
-        specifier: ^17.7.0
-        version: 17.7.0
+        specifier: ^17.7.1
+        version: 17.7.1
       msw:
-        specifier: ^3.0.11
-        version: 3.0.11(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+        specifier: ^3.0.13
+        version: 3.0.13(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
       npm-run-all:
         specifier: ^4.1.5
         version: 4.1.5
@@ -447,8 +447,8 @@ importers:
         specifier: ^6.2.3
         version: 6.2.3(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(csstype@3.2.3)(esbuild@0.28.2)(jiti@2.7.0)(react-dom@19.3.1(react@19.3.1))(react-router@8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(solid-js@1.9.17)(supports-color@5.5.0)(tsx@4.23.16)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(yaml@2.9.1)
       remix-flat-routes:
-        specifier: ^0.8.6
-        version: 0.8.6
+        specifier: ^0.8.7
+        version: 0.8.7
       tw-animate-css:
         specifier: ^1.5.0
         version: 1.5.0
@@ -463,7 +463,7 @@ importers:
         version: 3.1.0(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.0(@noble/hashes@2.2.0))(msw@3.0.11(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.0(@noble/hashes@2.2.0))(msw@3.0.13(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
 packages:
 
@@ -474,8 +474,8 @@ packages:
     resolution: {integrity: sha512-W8qHobioYECJiH7Z6VvkFhkvpFKvN0Uup4MMYvSdWypZvHyd2bmeRwjpI/UWPHOUbYgU6RzoW39pr5YTkloj5Q==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/client-s3@3.1193.0':
-    resolution: {integrity: sha512-20RFw8yXwo0+jFmVB9fXN1geoTc1opIfKeFRl5afZExAp7hYO8MHw4cW4F8UcQfWMD7kUXy2pXRf8qHzpqEcOg==}
+  '@aws-sdk/client-s3@3.1195.0':
+    resolution: {integrity: sha512-Cz6IplxhQ3lwQfekNG/bHwugdMbVk29+GtSbPCFTGPVi18vMtnOFOmwxNjmo+d1HnKBnM5oVW7SyNFoa4B1c3A==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/core@3.982.2':
@@ -514,8 +514,8 @@ packages:
     resolution: {integrity: sha512-bZLZZxkuDh0hmBQPKl+1PQTCMV+FhAo7zKt3VNQ1aJuKb6NN5kZUJMVK/LQgo9KEtBbRj7b4ISky3PGqPcd6bA==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/lib-storage@3.1193.0':
-    resolution: {integrity: sha512-wmrJTzQokvk9586KkJMTeRLA3t/vhDphq+LA43HbshRH2DdAgK7rHNFF3bEwRB+oGTfWiQs/K9LVGE9dEl+Z+w==}
+  '@aws-sdk/lib-storage@3.1195.0':
+    resolution: {integrity: sha512-oP/Uv8uYPRYDl9XceLePFacBejnBlU2hBPPhvWk5f4hgXeAJX4rlR5O+FxEExVrybdTt5u6RuCsvNb3vDqAAmw==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/middleware-sdk-s3@3.972.98':
@@ -526,8 +526,8 @@ packages:
     resolution: {integrity: sha512-WMKqcts+bR+F6tWUuQD7k/B1W5swrHzB2sB0zrq+CqweUd6yLYsAPVHXXAeDZ43/yir0pJiWmmSZAb384JZ55g==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/s3-request-presigner@3.1193.0':
-    resolution: {integrity: sha512-zRWu6x3Tnu5qpF5U2b0OVzMKFaIXBbWCBC4kpxc0YMPl3vyo3WiTNMydPRBoZr+NhTqhyChepbd1yczL49tppQ==}
+  '@aws-sdk/s3-request-presigner@3.1195.0':
+    resolution: {integrity: sha512-tcfv4PgjoqXVVULMI2Bj753QQcz6PahDGAt2y8Z5tZ64WwNjWjJvPOu6owUPgFGCiA6RJPMn3Web4UG6ALkC8g==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/signature-v4-multi-region@3.996.53':
@@ -693,8 +693,8 @@ packages:
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
 
-  '@epic-web/cachified@5.7.4':
-    resolution: {integrity: sha512-HWG+IpF5fk7FVgn1DjvwNVRLFbj1j7zWQcc97IB+m0DK45H60hLIbeqjUHBfSeZJNVhrmXr+9P5UZ0OVQZEH+A==}
+  '@epic-web/cachified@5.7.5':
+    resolution: {integrity: sha512-RfdmIHHst1xRzGcBVzj9fdoL1hi+GbmthapQBlwWPGe9Jl2PqRCoZ5/MT3Slv+Vf6hCOE3nmIa4/cIMlulSugg==}
 
   '@epic-web/client-hints@1.3.9':
     resolution: {integrity: sha512-11fcNmJTmw+LGCxth+ctguMSciPj0IRbq1brkA+efNzhshUk0y8OCuwGODrAk3ISmbNSZe8kERHws/M8q4/U+Q==}
@@ -3191,14 +3191,14 @@ packages:
       '@types/react':
         optional: true
 
-  '@tanstack/react-virtual@3.15.3':
-    resolution: {integrity: sha512-wKsV7pkmzp0dtZ4NImBaTph4zxYNE8HGSIXod424L4crIFlLkcJU0fxIMeh0SFznTrMV3pXMD6BcNtrn9gCMjw==}
+  '@tanstack/react-virtual@3.15.4':
+    resolution: {integrity: sha512-8rUSxvSzWmIAHYgPx+7aQ1TKOSdHw3WfqU71Z385vBo+z8doMopmnTSqIvLw4oHIJ5Cb1R5U82f7Q1TqoikXjQ==}
     peerDependencies:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
-  '@tanstack/virtual-core@3.22.1':
-    resolution: {integrity: sha512-2J0eSn/KcSCY9uhKQ9FjCKX3itD2U3rHDbI1cJt6c+0VmQI8Al1urfRsUsRlSS7KuFB4iKNdxg870nazEGUW8A==}
+  '@tanstack/virtual-core@3.22.2':
+    resolution: {integrity: sha512-z/4l0ofpCPSTQPOlKp7BEzCr0ojvKwjJ1RYadtgILUqhTM15hsRPJ5nCKCWRiphZzqT9tBJjBD+Ol81FgK+PCg==}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -4569,8 +4569,8 @@ packages:
     resolution: {integrity: sha512-OwXjVP2svY5EyLY75Vek96C8qK43gqrt4xsZ+qSILdnaEiJPXkd62mcfUSNx/TQErQRdu5uM5kF67sfONragKw==}
     engines: {node: 18 || 20 || >=22}
 
-  glob@15.0.8:
-    resolution: {integrity: sha512-7VD35dP9lPgD6E8QIlQcFxUv28cu04HE7EsLOzb4fvbJmdy3NazgLGMd+SGrZWjob0ZPYubRz95Am9M7bH/RDQ==}
+  glob@15.0.9:
+    resolution: {integrity: sha512-EhPyXcDQZ2vj4bNPJp4+W69z70+i0WgA5CwgQhvGfJ7liP7r2hFHBC3n9W6eS/dxWqOgvWLHDw26W/PO7LVsAA==}
     engines: {node: 20 || >=22}
 
   globalthis@1.0.4:
@@ -5047,8 +5047,8 @@ packages:
   lines-and-columns@1.2.4:
     resolution: {integrity: sha512-7ylylesZQ/PV29jhEDl3Ufjo6ZX7gCqJr5F7PKrqc93v7fzSymt1BpwEU8nAUXs8qzzvqhbjhK5QZg6Mt/HkBg==}
 
-  lint-staged@17.7.0:
-    resolution: {integrity: sha512-Sd6NxkMgy7tSRicpCTSUWxnE6gIdAdaZvHGqo/AVlhkosx5YbN+TGAY5Vz8qMn/4KKTceXRQidrkYd6paMybRw==}
+  lint-staged@17.7.1:
+    resolution: {integrity: sha512-JdwpDBcnWeHQY1XLVQVErxcpt5ty2s0u4gAEQ36n8GuJIa32R6w9FDg6uRJlPHt9jPigKHpM/TQkpWqkTvxj5Q==}
     engines: {node: '>=22.22.1'}
     hasBin: true
 
@@ -5080,8 +5080,8 @@ packages:
   lru-cache@10.4.3:
     resolution: {integrity: sha512-JNAzZcXrCt42VGLuYz0zfAzDfAvJWW6AfYlDBQyDV5DClI2m5sAmK+OIO7s59XfsRsWHp02jAJrRadPRGTt6SQ==}
 
-  lru-cache@11.6.0:
-    resolution: {integrity: sha512-YkzBl7mf6lJnQyG73hQg/cP4ScPVne3glI5MWlBRdHawpugolNHSQE6hQQ98JhSLldiMpC0JC38DUgZsKqXrDQ==}
+  lru-cache@11.6.4:
+    resolution: {integrity: sha512-DGhmmNO2DWLt3F78HM4TyqPfT3sFdQMOwqKvDRqdLfBPBnPeyGrXi+haxlZqTEKiyHO0RPNnlJVs5DrqvTAg+w==}
     engines: {node: 20 || >=22}
 
   lru-cache@5.1.1:
@@ -5190,8 +5190,8 @@ packages:
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
 
-  msw@3.0.11:
-    resolution: {integrity: sha512-+GcjqNEEo8Z1v6xtGI1+4b8zMmqBjb8najJKKfqXSRHn08uuwVrSdls3R/K9at0JGASzkahJ08n6b3irThS+BA==}
+  msw@3.0.13:
+    resolution: {integrity: sha512-rMARzZsQELLtLgNggSVNUsxDoqnjtyU+1pLqPUwSEIzbFhOsNYexXggQIAaT1Syro9RkBW3he9XJSooQAMC3zA==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -5206,8 +5206,8 @@ packages:
       vite:
         optional: true
 
-  music-metadata@13.6.1:
-    resolution: {integrity: sha512-Pg35KiC17n1GftpoG90+nNnrADYL61EaabYcg+RFzRzazAnbbkq8Evk0NcDSML/AhUea85VCCOr1ABmzjmOehQ==}
+  music-metadata@13.6.4:
+    resolution: {integrity: sha512-bDAJE2adc/HaUAZMcbJuTgQal1I/jZpfc7CrS5Za1ufK2zFDCGJ69eDmlLlvetpcbBmypliRcCiKVy5nlcbrjA==}
     engines: {node: '>=20'}
 
   mute-stream@3.0.0:
@@ -5455,8 +5455,8 @@ packages:
     resolution: {integrity: sha512-1pTbQqH1wIwMi/eleQ5leFTTCkzFsPcgXNjwOA8YGGW/W4/kHT3dssE7Z6NH+zuqNLOzOB0uaD61yl7cAcVhgg==}
     engines: {node: 18 || 20 || >=22}
 
-  path-scurry@4.1.2:
-    resolution: {integrity: sha512-oq4e9nNEdqaaFQVKfx2agcXj8kQbUq0R3dHXYuI5vOUfDKgCamsNKqvpeEaCTJa2MkYSvsfH9s2RH0CSIzoBug==}
+  path-scurry@4.1.4:
+    resolution: {integrity: sha512-BbWFe6YCp4XxBVXBsoZwkQWr+hvVJnfVQNIQ8uE1OqLklAdM2WMRtY4qrMQZHyLT7bQPrkoA4HZB7grXy9vCRw==}
     engines: {node: 20 || >=22}
 
   path-to-regexp@8.4.2:
@@ -5753,8 +5753,8 @@ packages:
     resolution: {integrity: sha512-sJesVdb0Eouvx3tuwBkm8V4dg6Usu0eBtEbhWj4xWk4Nscv/BFkqajePdaufQGxfpCOeIbJxm/y3MN4+Hlbc8w==}
     engines: {node: '>=20.0.0'}
 
-  remix-flat-routes@0.8.6:
-    resolution: {integrity: sha512-OhrtG+agDe+qnzC0YBG9dJ757lngZq8kdV6r2s7girWPvcD64ShHk+njtTmm87RKlZ8iEDHkwwntoxg50lOOeg==}
+  remix-flat-routes@0.8.7:
+    resolution: {integrity: sha512-7e0fdMhdcb79J985CH+zv41BTqUD1pfxNJleTIUSf7Z4ZzYvy3Pc5QdjURmgX5Z1iTMHESkLEquzkbeYBQjOBw==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -6617,7 +6617,7 @@ snapshots:
       '@smithy/types': 4.21.0
       tslib: 2.8.1
 
-  '@aws-sdk/client-s3@3.1193.0':
+  '@aws-sdk/client-s3@3.1195.0':
     dependencies:
       '@aws-sdk/checksums': 3.1003.0
       '@aws-sdk/core': 3.982.2
@@ -6727,9 +6727,9 @@ snapshots:
       '@smithy/types': 4.21.0
       tslib: 2.8.1
 
-  '@aws-sdk/lib-storage@3.1193.0':
+  '@aws-sdk/lib-storage@3.1195.0':
     dependencies:
-      '@aws-sdk/client-s3': 3.1193.0
+      '@aws-sdk/client-s3': 3.1195.0
       '@smithy/core': 3.43.2
       '@smithy/types': 4.21.0
       buffer: 5.6.0
@@ -6757,7 +6757,7 @@ snapshots:
       '@smithy/types': 4.21.0
       tslib: 2.8.1
 
-  '@aws-sdk/s3-request-presigner@3.1193.0':
+  '@aws-sdk/s3-request-presigner@3.1195.0':
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/signature-v4-multi-region': 3.996.53
@@ -6967,7 +6967,7 @@ snapshots:
       tslib: 2.8.1
     optional: true
 
-  '@epic-web/cachified@5.7.4': {}
+  '@epic-web/cachified@5.7.5': {}
 
   '@epic-web/client-hints@1.3.9': {}
 
@@ -9146,13 +9146,13 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.4
 
-  '@tanstack/react-virtual@3.15.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@tanstack/react-virtual@3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@tanstack/virtual-core': 3.22.1
+      '@tanstack/virtual-core': 3.22.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@tanstack/virtual-core@3.22.1': {}
+  '@tanstack/virtual-core@3.22.2': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -9175,7 +9175,7 @@ snapshots:
       picocolors: 1.1.1
       redent: 3.0.0
     optionalDependencies:
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.0(@noble/hashes@2.2.0))(msw@3.0.11(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.0(@noble/hashes@2.2.0))(msw@3.0.13(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   '@testing-library/react@16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -9506,7 +9506,7 @@ snapshots:
       obug: 3.0.0
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.0(@noble/hashes@2.2.0))(msw@3.0.11(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.0(@noble/hashes@2.2.0))(msw@3.0.13(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   '@vitest/istanbul-lib-coverage@2.1.1': {}
 
@@ -9514,14 +9514,14 @@ snapshots:
     dependencies:
       '@vitest/istanbul-lib-coverage': 2.1.1
 
-  '@vitest/mocker@5.1.2(msw@3.0.11(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))':
+  '@vitest/mocker@5.1.2(msw@3.0.13(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      msw: 3.0.11(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      msw: 3.0.13(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
       vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
 
   '@vitest/spy@5.1.2': {}
@@ -10588,10 +10588,10 @@ snapshots:
       minipass: 7.1.3
       path-scurry: 3.0.0
 
-  glob@15.0.8:
+  glob@15.0.9:
     dependencies:
       minimatch: 11.0.9
-      path-scurry: 4.1.2
+      path-scurry: 4.1.4
 
   globalthis@1.0.4:
     dependencies:
@@ -10929,7 +10929,7 @@ snapshots:
       decimal.js: 10.6.0
       html-encoding-sniffer: 7.0.0(@noble/hashes@2.2.0)
       is-potential-custom-element-name: 1.0.1
-      lru-cache: 11.6.0
+      lru-cache: 11.6.4
       parse5: 8.1.0
       parse5-parser-stream: 8.1.0
       saxes: 6.0.0
@@ -11036,7 +11036,7 @@ snapshots:
 
   lines-and-columns@1.2.4: {}
 
-  lint-staged@17.7.0:
+  lint-staged@17.7.1:
     dependencies:
       picomatch: 4.0.7
       string-argv: 0.4.0
@@ -11074,7 +11074,7 @@ snapshots:
 
   lru-cache@10.4.3: {}
 
-  lru-cache@11.6.0: {}
+  lru-cache@11.6.4: {}
 
   lru-cache@5.1.1:
     dependencies:
@@ -11160,7 +11160,7 @@ snapshots:
 
   ms@2.1.3: {}
 
-  msw@3.0.11(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)):
+  msw@3.0.13(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)):
     dependencies:
       '@inquirer/confirm': 6.4.2(@types/node@26.6.12)
       '@msw/url': 0.1.3
@@ -11181,12 +11181,11 @@ snapshots:
       - '@types/node'
       - supports-color
 
-  music-metadata@13.6.1:
+  music-metadata@13.6.4:
     dependencies:
       '@borewit/text-codec': 0.2.3
       '@tokenizer/token': 1.0.0
       media-typer: 2.0.0
-      obug: 3.0.0
       strtok3: 10.10.1
       token-types: 6.2.1
       win-guid: 0.2.1
@@ -11463,10 +11462,10 @@ snapshots:
 
   path-scurry@3.0.0:
     dependencies:
-      lru-cache: 11.6.0
+      lru-cache: 11.6.4
       minipass: 7.1.3
 
-  path-scurry@4.1.2: {}
+  path-scurry@4.1.4: {}
 
   path-to-regexp@8.4.2: {}
 
@@ -11819,7 +11818,7 @@ snapshots:
       - '@remix-run/data-schema'
       - '@sdxc/cli'
 
-  remix-flat-routes@0.8.6:
+  remix-flat-routes@0.8.7:
     dependencies:
       fs-extra: 11.4.1
       minimatch: 11.0.9
@@ -12532,10 +12531,10 @@ snapshots:
       tsx: 4.23.16
       yaml: 2.9.1
 
-  vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.0(@noble/hashes@2.2.0))(msw@3.0.11(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.0(@noble/hashes@2.2.0))(msw@3.0.13(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(msw@3.0.11(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      '@vitest/mocker': 5.1.2(msw@3.0.13(@types/node@26.6.12)(supports-color@5.5.0)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
