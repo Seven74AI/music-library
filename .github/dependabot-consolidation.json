@@ -15,6 +15,11 @@
       "ecosystem": "npm",
       "dependency": "radix",
       "reason": "the radix group (slider 1.7.0, select 2.5.0, dropdown-menu 2.3.0, popover 1.4.0, tooltip 1.5.0, …) deterministically breaks 2 audio-player tests on vitest shard 3: 'hiding and showing the player keeps the same audio element and its position' (audioEl.currentTime 0 vs 40) and 'full player' (seek aria-valuetext '0:00' vs '1:04 of 2:48'); keep the radix group pinned until the remount regression is resolved"
+    },
+    {
+      "ecosystem": "npm",
+      "dependency": "prisma",
+      "reason": "prisma 8.x is a major upgrade that drops defineConfig/env from prisma/config and requires bumping every @prisma/* package (client, adapter, instrumentation) plus `prisma db sign` in one coordinated migration; the Dependabot PR bumps only the prisma CLI to 8.0.1 and leaves @prisma/client at 7.10.1 (a broken mixed state, CLI.SECOND_PACKAGE_COPY); keep prisma pinned at 7.10.x until the Prisma 8 migration lands as its own change"
     }
   ]
 }
