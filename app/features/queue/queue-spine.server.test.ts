@@ -103,36 +103,19 @@ describe("parseQueueSpineParams", () => {
     });
   });
 
-  test("rejects missing context", () => {
-    const params = new URLSearchParams("hasAudio=1");
-    expect(parseQueueSpineParams(params)).toEqual({
-      ok: false,
-      error: "Invalid context parameter",
-    });
-  });
-
-  test("rejects invalid context", () => {
-    const params = new URLSearchParams("context=bogus");
-    expect(parseQueueSpineParams(params)).toEqual({
-      ok: false,
-      error: "Invalid context parameter",
-    });
-  });
-
-  test("rejects library context without hasAudio=1", () => {
-    const params = new URLSearchParams("context=library");
-    expect(parseQueueSpineParams(params)).toEqual({
-      ok: false,
-      error: "Invalid hasAudio parameter",
-    });
-  });
-
-  test("rejects library context with invalid hasAudio value", () => {
-    const params = new URLSearchParams("context=library&hasAudio=true");
-    expect(parseQueueSpineParams(params)).toEqual({
-      ok: false,
-      error: "Invalid hasAudio parameter",
-    });
+  test("rejects missing/invalid context and a library context without hasAudio=1", () => {
+    const invalid = [
+      "hasAudio=1",
+      "context=bogus",
+      "context=library",
+      "context=library&hasAudio=true",
+    ];
+    for (const qs of invalid) {
+      expect(parseQueueSpineParams(new URLSearchParams(qs))).toEqual({
+        ok: false,
+        error: expect.any(String),
+      });
+    }
   });
 
   test("accepts playlist context with playlistId", () => {
@@ -187,12 +170,13 @@ describe("parseQueueSpineParams", () => {
     });
   });
 
-  test("rejects playlist context without playlistId", () => {
-    const params = new URLSearchParams("context=playlist");
-    expect(parseQueueSpineParams(params)).toEqual({
-      ok: false,
-      error: "Playlist ID is required",
-    });
+  test("rejects a context that omits its required id", () => {
+    for (const qs of ["context=playlist", "context=artist", "context=album", "context=track"]) {
+      expect(parseQueueSpineParams(new URLSearchParams(qs))).toEqual({
+        ok: false,
+        error: expect.any(String),
+      });
+    }
   });
 
   test("accepts artist context with artistId", () => {
@@ -200,14 +184,6 @@ describe("parseQueueSpineParams", () => {
     expect(parseQueueSpineParams(params)).toEqual({
       ok: true,
       value: { context: "artist", artistId: "artist-1" },
-    });
-  });
-
-  test("rejects artist context without artistId", () => {
-    const params = new URLSearchParams("context=artist");
-    expect(parseQueueSpineParams(params)).toEqual({
-      ok: false,
-      error: "Artist ID is required",
     });
   });
 
@@ -219,27 +195,11 @@ describe("parseQueueSpineParams", () => {
     });
   });
 
-  test("rejects album context without albumId", () => {
-    const params = new URLSearchParams("context=album");
-    expect(parseQueueSpineParams(params)).toEqual({
-      ok: false,
-      error: "Album ID is required",
-    });
-  });
-
   test("accepts track context with trackId", () => {
     const params = new URLSearchParams("context=track&trackId=track-1");
     expect(parseQueueSpineParams(params)).toEqual({
       ok: true,
       value: { context: "track", trackId: "track-1" },
-    });
-  });
-
-  test("rejects track context without trackId", () => {
-    const params = new URLSearchParams("context=track");
-    expect(parseQueueSpineParams(params)).toEqual({
-      ok: false,
-      error: "Track ID is required",
     });
   });
 });

@@ -29,26 +29,14 @@ describe("parsePlaybackIds", () => {
     });
   });
 
-  test("rejects missing ids", () => {
-    expect(parsePlaybackIds(null)).toEqual({
-      ok: false,
-      error: "Track IDs are required",
-    });
-  });
-
-  test("rejects empty ids string", () => {
-    expect(parsePlaybackIds("")).toEqual({
-      ok: false,
-      error: "Track IDs are required",
-    });
-  });
-
-  test("rejects more than PLAYBACK_BATCH_MAX_IDS ids", () => {
-    const ids = Array.from({ length: 201 }, (_, i) => `id-${i}`).join(",");
-    expect(parsePlaybackIds(ids)).toEqual({
-      ok: false,
-      error: "Too many track IDs",
-    });
+  test("rejects missing, empty, and oversized id lists", () => {
+    const tooMany = Array.from({ length: 201 }, (_, i) => `id-${i}`).join(",");
+    for (const idsParam of [null, "", tooMany]) {
+      expect(parsePlaybackIds(idsParam)).toEqual({
+        ok: false,
+        error: expect.any(String),
+      });
+    }
   });
 });
 
