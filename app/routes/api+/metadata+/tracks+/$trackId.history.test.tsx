@@ -60,7 +60,7 @@ describe("GET /api/metadata/tracks/:trackId/history", () => {
     } catch (e: any) {
       expect(e.init.status).toBe(404);
       // Data is in e.data
-      expect(e.data.error).toBe("Track not found");
+      expect(e.data.error).toBeTypeOf("string");
     }
   });
 

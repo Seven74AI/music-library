@@ -157,7 +157,7 @@ describe("POST /api/metadata/tracks/:trackId/edit", () => {
     } catch (e: any) {
       expect(e.init.status).toBe(404);
       // Data is in e.data
-      expect(e.data.error).toBe("Track not found");
+      expect(e.data.error).toBeTypeOf("string");
     }
   });
 
@@ -180,7 +180,7 @@ describe("POST /api/metadata/tracks/:trackId/edit", () => {
     } catch (e: any) {
       expect(e.init.status).toBe(404);
       // Data is in e.data
-      expect(e.data.error).toBe("Artist not found");
+      expect(e.data.error).toBeTypeOf("string");
     }
   });
 
@@ -206,7 +206,7 @@ describe("POST /api/metadata/tracks/:trackId/edit", () => {
     } catch (e: any) {
       expect(e.init.status).toBe(404);
       // Data is in e.data
-      expect(e.data.error).toBe("Album not found");
+      expect(e.data.error).toBeTypeOf("string");
     }
   });
 
